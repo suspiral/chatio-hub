@@ -21,7 +21,7 @@ Web Widget 收消息
   -> 后端创建会话并存储消息
   -> Redis 队列异步处理
   -> FAQ 检索 + 最近上下文
-  -> Claude 生成回复
+  -> AI Provider 生成回复
   -> 前端实时展示
   -> 管理后台查看 FAQ、会话和 AI 调用日志
 ```
@@ -41,7 +41,7 @@ Web Widget 收消息
 - `conversations.channel`：默认 `web_widget`，未来可扩展 `email`、`whatsapp`。
 - `messages.external_id`：未来对接外部渠道时做幂等。
 - `ChannelAdapter` 接口：MVP 只有 `WebWidgetAdapter`。
-- AI 回复链路复用：无论入口是什么，后面的队列、FAQ、上下文、Claude 调用、日志都复用。
+- AI 回复链路复用：无论入口是什么，后面的队列、FAQ、上下文、模型调用、日志都复用。
 
 面试表达：
 
@@ -69,7 +69,7 @@ ChatioHub 的机会不是“唯一轻量”，而是：
 | 产品 | 定位 | 部署方式 | 公开价格（调研时） | AI 能力 | 对 ChatioHub 的启发 |
 | --- | --- | --- | --- | --- | --- |
 | Chatwoot | 开源全渠道客服平台，Intercom/Zendesk 替代品 | Cloud + Self-hosted，支持 Docker/K8s/云厂商部署 | Cloud: Hacker 免费；Startups $19/agent/月；Business $39/agent/月；Enterprise $99/agent/月；Self-hosted Community 免费，企业支持另计 | Captain AI，付费计划含 AI credits | 证明开源客服有市场；但功能和部署依赖偏重，ChatioHub 要更轻、更聚焦 AI 主链路。 |
-| Libredesk | 开源自托管 omnichannel support desk | Docker / binary / source；Go + Vue；单二进制应用，依赖 PostgreSQL + Redis | 免费开源，AGPL-3.0 | AI-assist，可改写客服回复 | 这是最重要的轻量开源反例；ChatioHub 不能只说“更轻”，要强调 Web Widget + Claude/FAQ/上下文闭环。 |
+| Libredesk | 开源自托管 omnichannel support desk | Docker / binary / source；Go + Vue；单二进制应用，依赖 PostgreSQL + Redis | 免费开源，AGPL-3.0 | AI-assist，可改写客服回复 | 这是最重要的轻量开源反例；ChatioHub 不能只说“更轻”，要强调 Web Widget + AI Provider/FAQ/上下文闭环。 |
 | Intercom | AI-first 客服与客户沟通平台 | SaaS | Essential $29/seat/月；Advanced $85/seat/月；Expert $132/seat/月；Fin $0.99/outcome | Fin AI Agent，按 outcome 计费 | 学习 AI-first 叙事和 human handoff；但价格复杂，不适合小团队低成本自托管。 |
 | Zendesk | 企业级客服/工单/联络中心平台 | SaaS 为主 | Support Team $19/agent/月；Suite Team $55/agent/月；Suite Professional $115/agent/月；企业版联系销售 | AI agents 按 automated resolutions 计费，Copilot/高级 AI 常作为 add-on | 学习 ticket/message/agent 等底层对象；MVP 不追求企业级工单、报表、合规。 |
 | Crisp | 中小团队客户消息平台 | SaaS | Free；Mini $45/workspace/月；Essentials $95/workspace/月；Plus $295/workspace/月 | AI Agent、AI Copilot、AI credits、自动会话额度 | 最接近轻量 SaaS 对标；ChatioHub 用自托管和开发者友好差异化。 |
@@ -96,7 +96,7 @@ Chatwoot 是成熟开源客服平台，定位是 Intercom / Zendesk 的替代品
 - 部署：Cloud / Docker / Kubernetes / Linux VM / 云厂商模板。
 - 生产部署通常还涉及反向代理、HTTPS、环境变量、数据库迁移、后台任务进程等。
 
-Claude 版调研里提到 Docker 部署约 11 个步骤、AWS 高可用部署约 75 个步骤、升级时资产编译存在失败案例。这些说法适合做“待实测假设”，但正式面试前最好自己部署一次 Chatwoot，把真实步骤、耗时、报错和资源占用记录进 `development-log.md`。
+另一版调研里提到 Docker 部署约 11 个步骤、AWS 高可用部署约 75 个步骤、升级时资产编译存在失败案例。这些说法适合做“待实测假设”，但正式面试前最好自己部署一次 Chatwoot，把真实步骤、耗时、报错和资源占用记录进 `development-log.md`。
 
 ### 3.3 优点
 
@@ -155,7 +155,7 @@ ChatioHub 应该避免和它硬拼“轻量”：
 
 更稳的差异化表达：
 
-> Libredesk 证明轻量自托管 helpdesk 已经存在，所以 ChatioHub 不能只讲轻量。我的差异化是更聚焦 AI 客服闭环：FAQ 检索、Claude prompt 组装、Redis 上下文缓存、AI 调用日志、异步队列和 Web Widget 实时体验。
+> Libredesk 证明轻量自托管 helpdesk 已经存在，所以 ChatioHub 不能只讲轻量。我的差异化是更聚焦 AI 客服闭环：FAQ 检索、prompt 组装、Redis 上下文缓存、AI 调用日志、异步队列和 Web Widget 实时体验。
 
 ---
 
@@ -189,7 +189,7 @@ Intercom 现在的表达非常 AI-first，Fin AI Agent 是核心卖点。
 
 - 学习它的 AI-first 产品表达。
 - 必须设计 human handoff 和 AI 日志。
-- 不照搬 outcome 计费，MVP 阶段让用户自带 Claude API Key，成本更透明。
+- 不照搬 outcome 计费，MVP 阶段让用户配置自己的模型 API Key 或自定义 API，成本更透明。
 
 ### 5.2 Zendesk
 
@@ -261,7 +261,7 @@ Crisp 是中小团队友好的轻量 customer support suite，最接近 ChatioHu
 对 ChatioHub 的启发：
 
 - Crisp 是轻量产品体验参考。
-- ChatioHub 用 Docker 自托管、用户自带 Claude API Key、代码可控来差异化。
+- ChatioHub 用 Docker 自托管、用户自带模型 API Key 或自定义接口、代码可控来差异化。
 
 ---
 
@@ -322,7 +322,7 @@ ChatioHub 的亮点集中在这里：
 - FAQ / Knowledge Base 检索。
 - Prompt 组装。
 - 最近 20 轮上下文管理。
-- Claude API 调用。
+- 模型 API 调用。
 - 超时、重试、失败兜底。
 - API 调用日志。
 - 回复来源和成本可追踪。
@@ -359,7 +359,7 @@ MVP 管理后台只做必要能力：
 - 后端消息接口：接收消息、创建会话、存储消息。
 - WebSocket 或轮询：展示 AI 回复。
 - Redis 队列：异步处理 AI 回复。
-- Claude API 封装：超时、重试、错误兜底。
+- AI Provider 封装：超时、重试、错误兜底。
 - FAQ 检索：关键词匹配，后续可升级 pgvector/embedding。
 - 会话上下文：Redis 缓存最近 20 轮。
 - 管理后台：FAQ 管理、会话查看、AI 日志。
@@ -396,7 +396,7 @@ AIReplyWorker
   - loadRecentContext()
   - searchFAQ()
   - buildPrompt()
-  - callClaude()
+  - callAIProvider()
   - logAPIUsage()
 ```
 
@@ -406,7 +406,7 @@ AIReplyWorker
 
 ### Q1：为什么不用 Chatwoot 直接改？
 
-A：我在 EvoLink 实习期间接触过基于 Chatwoot 的 AI 客服二次开发。Chatwoot 很成熟，但它面向全渠道客服团队，支持邮件、SMS、WhatsApp、Instagram、Help Center、SLA、报表等大量能力。我的项目目标更窄：让中小团队快速给网站接入 AI 客服。所以我选择用 Go + React 自研，把范围裁剪成 Web Widget、FAQ 检索、Claude 回复、会话上下文和简化后台。这样更能讲清楚 AI 客服底层链路，而不是陷在大型 Rails 系统的二开和部署复杂度里。
+A：我在 EvoLink 实习期间接触过基于 Chatwoot 的 AI 客服二次开发。Chatwoot 很成熟，但它面向全渠道客服团队，支持邮件、SMS、WhatsApp、Instagram、Help Center、SLA、报表等大量能力。我的项目目标更窄：让中小团队快速给网站接入 AI 客服。所以我选择用 Go + React 自研，把范围裁剪成 Web Widget、FAQ 检索、AI 回复、会话上下文和简化后台。这样更能讲清楚 AI 客服底层链路，而不是陷在大型 Rails 系统的二开和部署复杂度里。
 
 ### Q2：为什么只做 Web Widget，不做邮件？
 
@@ -414,11 +414,11 @@ A：邮件渠道不是不能做，而是不适合放进 2 周 MVP。邮件要处
 
 ### Q3：为什么说 ChatioHub 是 AI-first？
 
-A：传统 helpdesk 的核心是 ticket/inbox，AI 是后加的辅助能力。ChatioHub 从消息流开始就围绕 AI 回复设计：消息进入后先入库并入队，worker 读取最近上下文和 FAQ，组装 prompt 调 Claude，再把 AI 回复和调用日志落库。FAQ、上下文、幂等、重试和日志都是围绕 AI 回复闭环设计的。
+A：传统 helpdesk 的核心是 ticket/inbox，AI 是后加的辅助能力。ChatioHub 从消息流开始就围绕 AI 回复设计：消息进入后先入库并入队，worker 读取最近上下文和 FAQ，组装 prompt 调用可配置的 AI Provider，再把 AI 回复和调用日志落库。FAQ、上下文、幂等、重试和日志都是围绕 AI 回复闭环设计的。
 
 ### Q4：为什么要用 Redis 队列？
 
-A：Claude API 调用不可控，可能 5-10 秒甚至超时。如果在请求 handler 中同步调用，前端会等待太久，也容易导致重试和重复消息。Redis 队列可以让消息接收快速返回，由 worker 异步处理 AI 回复，并支持重试、幂等和削峰。
+A：模型 API 调用不可控，可能 5-10 秒甚至超时。如果在请求 handler 中同步调用，前端会等待太久，也容易导致重试和重复消息。Redis 队列可以让消息接收快速返回，由 worker 异步处理 AI 回复，并支持重试、幂等和削峰。
 
 ### Q5：为什么不一开始做向量数据库？
 
@@ -426,11 +426,11 @@ A：MVP 的目标是 2 周内完成并能讲清楚工程链路。FAQ 数量初�
 
 ### Q6：和 Libredesk 的区别是什么？
 
-A：Libredesk 是很好的轻量开源 omnichannel support desk，Go + Vue + single binary，已经支持 live chat、email、SLA、自动化等能力。ChatioHub 不和它拼 helpdesk 完整度，而是更聚焦 AI 客服闭环：Web Widget、FAQ 检索、Claude 回复、Redis 上下文缓存、异步队列和 AI 调用日志。它的重点是把 AI 客服主链路讲深。
+A：Libredesk 是很好的轻量开源 omnichannel support desk，Go + Vue + single binary，已经支持 live chat、email、SLA、自动化等能力。ChatioHub 不和它拼 helpdesk 完整度，而是更聚焦 AI 客服闭环：Web Widget、FAQ 检索、AI 回复、Redis 上下文缓存、异步队列和 AI 调用日志。它的重点是把 AI 客服主链路讲深。
 
 ### Q7：和 Crisp 的区别是什么？
 
-A：Crisp 是优秀的轻量 SaaS，按 workspace 收费，也有 AI Agent 和知识库。但它仍然是托管服务，AI credits 和自动会话额度需要理解。ChatioHub 更偏开发者自托管，用户可以控制数据库、Redis、Claude API Key 和部署环境，成本更透明，也更适合展示系统设计能力。
+A：Crisp 是优秀的轻量 SaaS，按 workspace 收费，也有 AI Agent 和知识库。但它仍然是托管服务，AI credits 和自动会话额度需要理解。ChatioHub 更偏开发者自托管，用户可以控制数据库、Redis、模型 API Key 或自定义接口和部署环境，成本更透明，也更适合展示系统设计能力。
 
 ---
 
@@ -463,7 +463,7 @@ A：Crisp 是优秀的轻量 SaaS，按 workspace 收费，也有 AI Agent 和�
 
 - [x] 完成竞品调研。
 - [x] 明确 MVP 不做多渠道，先做 Web Widget 主线。
-- [ ] 开始 `docs/tech-selection.md`，把 Gin、PostgreSQL、Redis、Claude、React 的选型理由写清楚。
+- [ ] 开始 `docs/tech-selection.md`，把 Gin、PostgreSQL、Redis、AI Provider、React 的选型理由写清楚。
 - [ ] 开始 `docs/architecture.md`，画系统架构图和消息处理时序图。
 - [ ] 设计数据库表结构和 API 接口。
 - [ ] 后续实际部署 Chatwoot / Libredesk，补充真实踩坑记录。

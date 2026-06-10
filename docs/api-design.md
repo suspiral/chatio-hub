@@ -13,7 +13,7 @@ API 分三类：
 | 类型 | 前缀 | 使用方 | 说明 |
 | --- | --- | --- | --- |
 | Widget API | `/api/widget` | Web Widget | 创建会话、发送消息、拉历史、读取配置 |
-| Admin API | `/api/admin` | 管理后台 | FAQ、会话、消息、AI 日志、Widget 配置 |
+| Admin API | `/api/admin` | 管理后台 | FAQ、会话、消息、AI 日志、Widget 配置、AI Provider 配置 |
 | System API | `/api/system` | 健康检查/运维 | health、ready、metrics 预留 |
 
 实时通信用 WebSocket：
@@ -111,8 +111,8 @@ API 分三类：
   "id": "log_01hxyz",
   "conversation_id": "conv_01hxyz",
   "message_id": "msg_01hxyz",
-  "provider": "anthropic",
-  "model": "claude-3-5-sonnet-latest",
+  "provider": "openai_compatible",
+  "model": "customer-service-model",
   "status": "success",
   "latency_ms": 2400,
   "input_tokens": 800,
@@ -121,6 +121,28 @@ API 分三类：
   "created_at": "2026-06-09T21:00:03Z"
 }
 ```
+
+### 2.5 AI Provider Setting
+
+```json
+{
+  "id": "aip_01hxyz",
+  "name": "Default Provider",
+  "provider_type": "openai_compatible",
+  "base_url": "https://api.example.com/v1",
+  "model": "customer-service-model",
+  "enabled": true,
+  "timeout_seconds": 30,
+  "created_at": "2026-06-09T21:00:00Z",
+  "updated_at": "2026-06-09T21:00:00Z"
+}
+```
+
+说明：
+
+- `provider_type` 可取 `openai_compatible`、`custom_http`。
+- `api_key` 不在响应中返回，只允许创建或更新时写入。
+- 自定义 HTTP Provider 可通过 `request_template` 和 `response_path` 预留扩展。
 
 ---
 
@@ -238,7 +260,7 @@ Content-Type: application/json
 3. 保存 visitor message。
 4. 更新 conversation 状态为 `pending`。
 5. `XADD ai.reply.requested`。
-6. 立即返回，不等待 Claude。
+6. 立即返回，不等待模型回复。
 
 ### 3.4 获取历史消息
 
@@ -548,8 +570,8 @@ GET /api/admin/api-logs?page=1&page_size=20&conversation_id=conv_01&status=faile
         "id": "log_01",
         "conversation_id": "conv_01",
         "message_id": "msg_01",
-        "provider": "anthropic",
-        "model": "claude-3-5-sonnet-latest",
+        "provider": "openai_compatible",
+        "model": "customer-service-model",
         "status": "success",
         "latency_ms": 2400,
         "input_tokens": 800,
@@ -586,6 +608,53 @@ PUT /api/admin/widget-settings
 }
 ```
 
+### 5.11 AI Provider 配置
+
+```http
+GET /api/admin/ai-provider-settings
+PUT /api/admin/ai-provider-settings
+```
+
+OpenAI-compatible 更新请求：
+
+```json
+{
+  "name": "Default Provider",
+  "provider_type": "openai_compatible",
+  "base_url": "https://api.example.com/v1",
+  "api_key": "sk_xxx",
+  "model": "customer-service-model",
+  "timeout_seconds": 30,
+  "enabled": true
+}
+```
+
+自定义 HTTP Provider 预留请求：
+
+```json
+{
+  "name": "Internal Model Gateway",
+  "provider_type": "custom_http",
+  "base_url": "https://llm.internal.example.com/generate",
+  "headers": {
+    "Authorization": "Bearer ${API_KEY}"
+  },
+  "request_template": {
+    "prompt": "{{prompt}}",
+    "history": "{{messages}}"
+  },
+  "response_path": "data.answer",
+  "timeout_seconds": 30,
+  "enabled": true
+}
+```
+
+说明：
+
+- MVP 可以优先实现 `openai_compatible`。
+- `custom_http` 的字段先进入数据库设计，后续再完善模板渲染和响应解析。
+- `api_key` 应加密保存，接口响应不能返回明文。
+
 ---
 
 ## 六、System API
@@ -619,7 +688,7 @@ GET /api/system/ready
 
 - PostgreSQL 连接。
 - Redis 连接。
-- Claude API key 是否配置。
+- AI Provider 是否配置。
 
 ---
 
@@ -762,6 +831,34 @@ CREATE TABLE admin_users (
 );
 ```
 
+### 7.7 ai_provider_settings
+
+```sql
+CREATE TABLE ai_provider_settings (
+    id UUID PRIMARY KEY,
+    name VARCHAR(128) NOT NULL,
+    provider_type VARCHAR(64) NOT NULL,
+    base_url TEXT NOT NULL,
+    api_key_encrypted TEXT,
+    model VARCHAR(128),
+    headers JSONB NOT NULL DEFAULT '{}'::jsonb,
+    request_template JSONB NOT NULL DEFAULT '{}'::jsonb,
+    response_path VARCHAR(255),
+    timeout_seconds INT NOT NULL DEFAULT 30,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_ai_provider_settings_enabled ON ai_provider_settings(enabled);
+```
+
+MVP 简化：
+
+- 只允许一条启用配置。
+- `provider_type = 'openai_compatible'` 先跑通。
+- `custom_http` 字段先保留，不强行实现完整模板能力。
+
 ---
 
 ## 八、Redis 设计
@@ -857,7 +954,7 @@ MVP 策略：
 | `NOT_FOUND` | 404 | 资源不存在 |
 | `CONFLICT` | 409 | 幂等冲突或状态冲突 |
 | `RATE_LIMITED` | 429 | 触发限流 |
-| `AI_PROVIDER_ERROR` | 502 | Claude API 调用失败 |
+| `AI_PROVIDER_ERROR` | 502 | 模型 API 调用失败 |
 | `INTERNAL_ERROR` | 500 | 未预期错误 |
 
 ---
@@ -902,7 +999,7 @@ timeout
 
 ## 十一、Prompt 组装输入
 
-Worker 调 Claude 前准备：
+Worker 调用 AI Provider 前准备：
 
 ```json
 {
@@ -952,6 +1049,8 @@ Admin：
 - [ ] `GET /api/admin/api-logs`
 - [ ] `GET /api/admin/widget-settings`
 - [ ] `PUT /api/admin/widget-settings`
+- [ ] `GET /api/admin/ai-provider-settings`
+- [ ] `PUT /api/admin/ai-provider-settings`
 
 System：
 
@@ -964,7 +1063,7 @@ System：
 
 ### Q1：数据库表为什么这么设计？
 
-A：MVP 核心对象是 conversation、message、FAQ、API log、widget setting。conversation 管状态和访客，message 存用户和 AI 的每条消息，FAQ 是 AI 回复的知识来源，api_logs 用来追踪模型调用成本、耗时和失败原因。`channel` 字段只是来源标识，MVP 默认 `web_widget`。
+A：MVP 核心对象是 conversation、message、FAQ、API log、widget setting 和 AI provider setting。conversation 管状态和访客，message 存用户和 AI 的每条消息，FAQ 是 AI 回复的知识来源，api_logs 用来追踪模型调用成本、耗时和失败原因，AI provider setting 用来支持用户自定义模型接口。`channel` 字段只是来源标识，MVP 默认 `web_widget`。
 
 ### Q2：怎么保证消息不重复处理？
 

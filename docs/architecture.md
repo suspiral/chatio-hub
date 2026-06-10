@@ -12,7 +12,7 @@
 ChatioHub 的架构要优先满足 5 个目标：
 
 1. **主链路完整**：从网站用户发消息，到 AI 回复展示，再到后台可追踪，形成闭环。
-2. **异步可靠**：Claude API 调用耗时不可控，消息接收和 AI 生成必须解耦。
+2. **异步可靠**：模型 API 调用耗时不可控，消息接收和 AI 生成必须解耦。
 3. **轻量部署**：使用 Docker Compose 启动 backend、frontend、PostgreSQL、Redis。
 4. **面试可讲**：能讲清楚队列、幂等、上下文、FAQ 检索、WebSocket 推送。
 5. **不过度扩展**：不做邮件、WhatsApp、复杂工单、多租户、SSO、报表大屏。
@@ -24,7 +24,7 @@ Web Widget
   -> Backend API
   -> PostgreSQL 保存消息
   -> Redis Streams 投递 AI 任务
-  -> Worker 检索 FAQ + 读取上下文 + 调 Claude
+  -> Worker 检索 FAQ + 读取上下文 + 调模型 API
   -> PostgreSQL 保存 AI 回复和调用日志
   -> WebSocket 推送给 Widget
   -> Admin 查看会话、FAQ、AI 日志
@@ -47,7 +47,7 @@ flowchart LR
 
     Redis --> Worker["AI Reply Worker"]
     Worker --> DB
-    Worker --> Claude["Claude API"]
+    Worker --> LLM["AI Provider / LLM API"]
     Worker --> WS
 
     WS --> Widget
@@ -55,7 +55,7 @@ flowchart LR
 
 外部系统只有一个必需依赖：
 
-- Claude API：生成 AI 客服回复。
+- AI Provider / LLM API：生成 AI 客服回复，可配置为云模型、自定义 HTTP API 或本地模型网关。
 
 内部基础设施：
 
@@ -102,7 +102,7 @@ MVP 可先做单管理员或简单 token 登录，不做复杂 RBAC。
 - 提供历史消息查询。
 - 维护 WebSocket 连接。
 
-Backend 不直接同步调用 Claude，避免请求被模型响应时间拖住。
+Backend 不直接同步调用模型 API，避免请求被模型响应时间拖住。
 
 ### 3.4 AI Reply Worker
 
@@ -113,7 +113,7 @@ Backend 不直接同步调用 Claude，避免请求被模型响应时间拖住�
 - 读取最近会话上下文。
 - 检索 FAQ。
 - 组装 prompt。
-- 调用 Claude API。
+- 调用模型 API。
 - 保存 AI 回复。
 - 保存 API 调用日志。
 - 推送 WebSocket 事件。
@@ -145,6 +145,22 @@ cmd/worker
 
 MVP 中 Realtime Hub 可先运行在单 backend 实例内。多实例部署时，需要引入 Redis Pub/Sub 或独立实时服务。
 
+### 3.7 AI Provider Service
+
+职责：
+
+- 读取当前启用的模型接口配置。
+- 把内部标准 prompt 转换成 provider 请求。
+- 支持 OpenAI-compatible API 和自定义 HTTP API。
+- 统一处理超时、重试、错误码和响应解析。
+- 输出标准化的 `GenerateReplyResponse`，供 worker 保存消息和日志。
+
+设计重点：
+
+- 业务层只依赖 `AIProvider` 接口，不关心具体厂商。
+- API Key 只保存在后端配置或加密后的数据库字段中，不能暴露给 Widget。
+- 自定义 HTTP API 可以先做成配置预留，MVP 优先跑通 OpenAI-compatible provider。
+
 ---
 
 ## 四、后端分层设计
@@ -163,7 +179,7 @@ backend/
     repository/          # database access
     model/               # GORM models
     queue/               # Redis Streams wrapper
-    ai/                  # AIProvider / ClaudeProvider
+    ai/                  # AIProvider implementations
     faq/                 # FAQ search logic
     config/              # env config
     middleware/          # CORS, auth, logging, recovery
@@ -184,7 +200,7 @@ api handler
 - Handler 只处理参数、认证、响应，不写复杂业务。
 - Service 负责事务、状态流转、幂等和队列投递。
 - Repository 隐藏 GORM/raw SQL。
-- AI Provider 通过接口抽象，业务层不直接依赖 Claude SDK/HTTP 细节。
+- AI Provider 通过接口抽象，业务层不直接依赖某个模型厂商或自定义接口细节。
 - Queue 封装 Redis Streams，避免业务层到处写 `XADD` / `XREADGROUP`。
 
 ---
@@ -214,7 +230,7 @@ sequenceDiagram
 
 关键点：
 
-- API 收到消息后立即返回，不等待 Claude。
+- API 收到消息后立即返回，不等待模型回复。
 - `client_message_id` 用于前端重试幂等。
 - user message 先落库，避免 worker 失败时丢消息。
 
@@ -226,15 +242,15 @@ sequenceDiagram
     participant Worker as AI Reply Worker
     participant DB as PostgreSQL
     participant FAQ as FAQ Service
-    participant Claude as Claude API
+    participant LLM as AI Provider
     participant WS as WebSocket Hub
 
     Worker->>R: XREADGROUP ai.reply.requested
     Worker->>DB: 查询 conversation + latest messages
     Worker->>FAQ: 检索相关 FAQ
     Worker->>Worker: 组装 prompt
-    Worker->>Claude: Messages API
-    Claude-->>Worker: AI reply
+    Worker->>LLM: Generate reply
+    LLM-->>Worker: AI reply
     Worker->>DB: 保存 assistant message
     Worker->>DB: 保存 api_log
     Worker->>WS: 推送 assistant message
@@ -243,7 +259,7 @@ sequenceDiagram
 
 失败处理：
 
-- Claude 超时：记录失败日志，任务重试。
+- 模型 API 超时：记录失败日志，任务重试。
 - FAQ 检索为空：仍用通用客服 prompt 回复。
 - 重试超过上限：保存一条系统失败消息或标记 conversation 需要人工查看。
 - Worker 崩溃：Redis Streams pending list 中的任务可恢复。
@@ -444,7 +460,7 @@ MVP 可先做：
 - 单 conversation 每小时消息数。
 - 单次 prompt 最大上下文条数。
 - FAQ 拼接数量。
-- Claude API 超时。
+- 模型 API 超时。
 
 ---
 
@@ -470,10 +486,10 @@ AI 回复：
 建议策略：
 
 ```text
-Claude timeout / 5xx:
+Model API timeout / 5xx:
   retry up to 3 times with backoff
 
-Claude 4xx:
+Model API 4xx:
   do not retry, mark failed
 
 DB error:
@@ -520,7 +536,7 @@ flowchart TB
     API --> Redis
     Worker --> Redis
     Worker --> PG
-    Worker --> Claude["Claude API"]
+    Worker --> LLM["AI Provider / LLM API"]
 ```
 
 MVP 容器：
@@ -564,11 +580,11 @@ MVP 容器：
 
 ### Q1：整个系统架构是怎样的？
 
-A：前端分为 Web Widget 和管理后台。Widget 负责用户聊天入口，后台负责 FAQ、会话和日志管理。后端用 Gin 提供 API 和 WebSocket，PostgreSQL 存会话、消息、FAQ、AI 日志，Redis Streams 做 AI 回复任务队列，同时缓存最近上下文和幂等键。Worker 异步消费任务，检索 FAQ、读取上下文、调用 Claude，保存回复后通过 WebSocket 推给前端。
+A：前端分为 Web Widget 和管理后台。Widget 负责用户聊天入口，后台负责 FAQ、会话和日志管理。后端用 Gin 提供 API 和 WebSocket，PostgreSQL 存会话、消息、FAQ、AI 日志，Redis Streams 做 AI 回复任务队列，同时缓存最近上下文和幂等键。Worker 异步消费任务，检索 FAQ、读取上下文、调用可配置的 AI Provider，保存回复后通过 WebSocket 推给前端。
 
 ### Q2：为什么要把 AI 回复放到 Worker？
 
-A：Claude API 响应时间不可控，如果同步调用会阻塞用户请求，也容易造成重试和重复回复。放到 Redis Streams 后，API 可以快速保存消息并返回，Worker 异步处理，失败可以重试，崩溃后 pending task 也能恢复。
+A：模型 API 响应时间不可控，如果同步调用会阻塞用户请求，也容易造成重试和重复回复。放到 Redis Streams 后，API 可以快速保存消息并返回，Worker 异步处理，失败可以重试，崩溃后 pending task 也能恢复。
 
 ### Q3：为什么保留 channel 字段，但不做多渠道？
 

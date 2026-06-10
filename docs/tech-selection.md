@@ -1,7 +1,7 @@
 # ChatioHub 技术选型
 
 **调研日期**：2026年6月9日  
-**文档目标**：解释 ChatioHub MVP 为什么选择 Go + Gin + PostgreSQL + Redis + Claude API + React，并把选型理由整理成面试可讲的版本。  
+**文档目标**：解释 ChatioHub MVP 为什么选择 Go + Gin + PostgreSQL + Redis + 可配置 AI Provider + React，并把选型理由整理成面试可讲的版本。  
 **项目定位**：轻量级、自托管、AI-first 的 Web 客服系统，MVP 聚焦 Web Widget 到 AI 回复的完整闭环。
 
 ---
@@ -16,7 +16,7 @@
 | ORM/数据访问 | GORM + 必要 raw SQL | CRUD 开发快，适合 2 周 MVP；复杂检索可用 raw SQL 补充 | 全 raw SQL、sqlc |
 | 缓存/队列 | Redis | 同时承担上下文缓存、幂等键、异步队列；部署成本低 | RabbitMQ、Kafka、Postgres queue |
 | 队列模型 | Redis Streams 优先 | 有 consumer group、ack、pending list，适合可靠异步处理 | Redis List-only、Kafka |
-| AI 模型 | Claude API | 长上下文能力强，适合客服多轮对话；API 接入直接 | OpenAI、Gemini、本地模型 |
+| AI 接入 | 可配置 AI Provider | 不绑定单一模型厂商，支持用户自定义 API，适合自托管和成本控制 | 写死某一家模型 API |
 | FAQ 检索 | PostgreSQL 关键词/`pg_trgm` 起步 | MVP 简单可控，后续可平滑升级 pgvector | 一开始上向量数据库 |
 | 实时通信 | WebSocket | 支持 AI 回复实时推送、断线重连、未来人工接管 | SSE、轮询 |
 | 前端 | React + TypeScript + Vite | 组件化强，适合 Widget + Admin；类型约束降低维护成本 | Vue、Next.js |
@@ -32,7 +32,7 @@
 这个项目的目标不是做完整客服套件，而是在 2 周内跑通：
 
 ```text
-Web Widget -> 后端消息接口 -> Redis 队列 -> FAQ 检索 -> Claude 回复 -> WebSocket 推送 -> 管理后台查看
+Web Widget -> 后端消息接口 -> Redis 队列 -> FAQ 检索 -> AI 回复 -> WebSocket 推送 -> 管理后台查看
 ```
 
 所以选型要满足：
@@ -47,7 +47,7 @@ Web Widget -> 后端消息接口 -> Redis 队列 -> FAQ 检索 -> Claude 回复 
 
 传统客服系统的核心是 ticket/inbox，AI 是附加能力。ChatioHub 从第一天就围绕 AI 回复链路设计：
 
-- 消息要异步处理，避免 Claude API 超时拖垮请求。
+- 消息要异步处理，避免模型 API 超时拖垮请求。
 - FAQ 和历史上下文要进入 prompt。
 - API 调用日志要可追踪，便于排查成本和失败。
 - AI 回复要能回写消息表，并推送到前端。
@@ -109,7 +109,7 @@ Gin 的定位是轻量 HTTP Web 框架，适合快速搭 REST API：
 
 - 路由和中间件简单，适合健康检查、webhook、admin API。
 - 社区和示例多，遇到 CORS、日志、错误处理、JWT 等问题容易查。
-- 性能足够好，MVP 的瓶颈不会在框架，而在数据库、Redis 和 Claude API。
+- 性能足够好，MVP 的瓶颈不会在框架，而在数据库、Redis 和模型 API。
 - 和 Go 标准库衔接自然，后续可逐步抽象 service/repository。
 
 ### 4.2 为什么不选 Echo
@@ -160,7 +160,7 @@ PostgreSQL 适合原因：
 
 - **关系模型强**：会话、消息、FAQ、日志之间关系明确。
 - **事务可靠**：消息入库、状态更新、日志记录需要一致性。
-- **JSONB 支持好**：适合存储 widget 配置、访客 metadata、Claude request/response 摘要。
+- **JSONB 支持好**：适合存储 widget 配置、访客 metadata、模型请求/响应摘要。
 - **检索扩展路线好**：MVP 用关键词和 `ILIKE`；后续可用 `pg_trgm` 做模糊匹配，再升级 pgvector 做向量检索。
 - **自托管成熟**：Docker Compose 中很容易启动，备份和迁移路径成熟。
 
@@ -247,7 +247,7 @@ Redis 在 ChatioHub 里承担三个角色：
 
 2. **异步任务队列**
    - webhook/消息接口快速返回。
-   - worker 异步调用 Claude。
+   - worker 异步调用模型 API。
 
 3. **幂等和限流**
    - `message_id` / `external_id` 去重。
@@ -299,56 +299,63 @@ Redis 官方文档也把 Streams 描述为有序历史、consumer groups、pendi
 
 ---
 
-## 八、AI 模型：Claude API
+## 八、AI 接入：可配置 AI Provider
 
-### 8.1 为什么选 Claude
+### 8.1 为什么不写死模型厂商
 
-客服场景需要：
+客服系统的 AI 能力本质上依赖“可调用的模型接口”，不应该在架构上绑定某一家厂商。ChatioHub 的目标是自托管和开发者友好，所以 AI 接入要支持：
+
+- 用户填写自己的模型 API 地址。
+- 用户填写自己的 API Key。
+- 支持 OpenAI-compatible 的接口形态。
+- 支持主流云模型 provider。
+- 支持以后接入本地模型网关或公司内部模型服务。
+
+这样做的好处：
+
+- **成本可控**：用户可以选择自己已有额度或更便宜的模型。
+- **部署灵活**：自托管场景下，模型服务可能在公网，也可能在内网。
+- **风险更低**：某个 provider 不可用时，可以切换配置而不是改业务代码。
+- **面试更好讲**：核心不是“调了某个模型 API”，而是设计了 provider 抽象、超时、重试、日志和 prompt 组装。
+
+### 8.2 客服场景对模型的要求
+
+无论使用哪个 provider，都需要满足：
 
 - 理解用户自然语言。
-- 结合 FAQ 回答。
-- 保持多轮上下文。
+- 能结合 FAQ 回答。
+- 支持多轮上下文。
 - 回复语气稳定、礼貌、可控。
-- 能处理较长的历史对话和知识片段。
+- 有合理的响应延迟和成本。
+- API 返回格式稳定，便于解析和记录日志。
 
-Claude 的优势：
+### 8.3 MVP 支持范围
 
-- 上下文窗口大，适合多轮客服对话和较长 FAQ 内容。
-- Messages API 适合按角色传入历史消息。
-- 对长文本理解、总结和礼貌客服回复比较适合。
-- 用户已有明确项目规划：深度集成 Claude API。
+MVP 建议支持两类配置：
 
-Anthropic 官方帮助中心显示，Claude API 的上下文窗口按模型不同可达到 200K+ token 或更高。MVP 虽然不会把全部历史都塞进去，但这个能力给后续扩展留出空间。
+1. **OpenAI-compatible Chat Completions**
+   - 用户配置 `base_url`、`api_key`、`model`。
+   - 很多云模型服务和本地网关都能兼容这种格式。
 
-### 8.2 为什么不选 OpenAI 作为首选
+2. **Custom HTTP Provider**
+   - 用户配置 endpoint、header、body template。
+   - 后端把标准化后的 prompt 输入映射到自定义请求。
 
-OpenAI 生态成熟，模型质量也强，但本项目选择 Claude 的原因是：
+为了控制开发量，第一版可以先实现 OpenAI-compatible provider，再预留 custom provider 配置结构。
 
-- 项目定位已经围绕 Claude API 展开。
-- 客服多轮对话更强调长上下文和稳定语气。
-- 面试中可以讲“为什么选 Claude、如何抽象 AIProvider，未来可替换 OpenAI”。
+### 8.4 为什么不一开始做本地模型部署
 
-这不是否定 OpenAI，而是 MVP 需要先固定一个 provider。
+本地模型适合隐私和成本控制，但 MVP 不适合把模型推理也纳入部署：
 
-### 8.3 为什么不选 Gemini 作为首选
-
-Gemini 在长上下文和多模态上有优势，但：
-
-- 国内外 API 可用性、账号、计费和稳定性需要额外验证。
-- 本项目不做图片/语音多模态客服。
-- Claude 更贴合项目既定方向。
-
-### 8.4 为什么不选本地模型
-
-本地模型适合隐私和成本控制，但 MVP 不适合一开始上：
-
-- 部署复杂，需要 GPU 或推理服务。
-- 回复质量和延迟难稳定。
+- 需要 GPU 或额外推理服务。
+- 回复质量和延迟不容易稳定。
 - 会把重点从客服系统工程转移到模型部署。
+
+更稳的路线是：ChatioHub 只负责调用模型接口，本地模型可以通过 OpenAI-compatible 网关接进来。
 
 ### 8.5 AI Provider 抽象
 
-代码里不应该把 Claude 直接写死在业务层，建议：
+业务层不应该感知具体模型厂商，建议：
 
 ```go
 type AIProvider interface {
@@ -358,15 +365,15 @@ type AIProvider interface {
 
 MVP 实现：
 
-- `ClaudeProvider`
+- `OpenAICompatibleProvider`
 
 未来可扩展：
 
-- `OpenAIProvider`
-- `GeminiProvider`
-- `LocalLLMProvider`
+- `CustomHTTPProvider`
+- `LocalGatewayProvider`
+- `VendorSpecificProvider`
 
-**结论**：MVP 选择 Claude API，但通过接口保留替换空间。
+**结论**：MVP 选择可配置 AI Provider，不在业务层写死模型厂商。
 
 ---
 
@@ -613,7 +620,7 @@ MVP 做：
 
 面试重点：
 
-> 客服入口暴露在公网，如果没有签名和限流，任何人都可以伪造消息刷 Claude API，造成成本和垃圾会话风险。
+> 客服入口暴露在公网，如果没有签名和限流，任何人都可以伪造消息刷模型 API，造成成本和垃圾会话风险。
 
 ### 14.2 幂等
 
@@ -633,7 +640,7 @@ MVP 做：
 
 必须做：
 
-- Claude API 超时。
+- 模型 API 超时。
 - Redis 消费超时。
 - 数据库操作 context。
 - worker retry count。
@@ -656,7 +663,7 @@ backend/
   internal/api        # route handlers
   internal/service    # business logic
   internal/repository # GORM/raw SQL
-  internal/ai         # ClaudeProvider / AIProvider
+  internal/ai         # AIProvider implementations
   internal/queue      # Redis Streams wrapper
   internal/realtime   # WebSocket hub
   internal/model      # database models
@@ -676,7 +683,7 @@ Widget POST message
   -> Worker XREADGROUP
   -> FAQService 检索 FAQ
   -> ContextService 读取最近 20 轮
-  -> ClaudeProvider 生成回复
+  -> AIProvider 生成回复
   -> MessageService 保存 AI 回复
   -> WebSocketHub 推送给 Widget
   -> APILogService 保存调用日志
@@ -698,9 +705,9 @@ A：客服系统核心是关系数据，PostgreSQL 的事务、JSONB、全文搜
 
 A：MVP 任务类型很少，主要是 AI 回复任务。Redis 已经用于缓存会话上下文和幂等键，用 Redis Streams 做队列可以减少组件数量，同时支持 consumer group、ack、pending list 和重试。相比 RabbitMQ/Kafka，它更轻，符合项目定位。
 
-### Q4：为什么要异步调用 Claude？
+### Q4：为什么要异步调用模型 API？
 
-A：Claude API 调用耗时不稳定，可能超过前端或 webhook 的等待时间。同步调用会导致请求阻塞和重试，甚至重复回复。异步队列可以让消息接收快速返回，由 worker 处理 AI 回复，并通过 WebSocket 推送结果。
+A：模型 API 调用耗时不稳定，可能超过前端或 webhook 的等待时间。同步调用会导致请求阻塞和重试，甚至重复回复。异步队列可以让消息接收快速返回，由 worker 处理 AI 回复，并通过 WebSocket 推送结果。
 
 ### Q5：为什么不一开始上向量数据库？
 
@@ -723,8 +730,7 @@ A：MVP 的目标是轻量自托管，Docker Compose 更符合中小团队和个
 - PostgreSQL JSON Types：https://www.postgresql.org/docs/17/datatype-json.html
 - PostgreSQL pg_trgm：https://www.postgresql.org/docs/17/pgtrgm.html
 - Redis Streams with Go：https://redis.io/docs/latest/develop/use-cases/streaming/go/
-- Claude API Context Window：https://support.claude.com/en/articles/8606395-how-large-is-the-claude-api-s-context-window
-- Claude Messages API：https://platform.claude.com/docs/zh-CN/api/messages
+- OpenAI-compatible API 说明可参考各模型网关或云模型服务文档。
 - React TypeScript Documentation：https://react.dev/learn/typescript
 - Tailwind CSS Documentation：https://tailwindcss.com/docs
 - Vite Documentation：https://vite.dev/guide/
