@@ -7,13 +7,16 @@ import (
 
 	"chatio-hub/backend/internal/config"
 	"chatio-hub/backend/internal/middleware"
+	"chatio-hub/backend/internal/repository"
+	"chatio-hub/backend/internal/service"
 )
 
 type RouterConfig struct {
-	App      config.AppConfig
-	CORS     config.CORSConfig
-	Postgres *pgxpool.Pool
-	Redis    *redis.Client
+	App        config.AppConfig
+	CORS       config.CORSConfig
+	AdminToken string
+	Postgres   *pgxpool.Pool
+	Redis      *redis.Client
 }
 
 func NewRouter(cfg RouterConfig) *gin.Engine {
@@ -32,6 +35,13 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		Postgres: cfg.Postgres,
 		Redis:    cfg.Redis,
 	})
+	repos := repository.New(cfg.Postgres)
+	services := service.NewContainer(service.ContainerConfig{
+		Repos: repos,
+		Redis: cfg.Redis,
+	})
+	widgetHandler := NewWidgetHandler(services.Widget)
+	adminHandler := NewAdminHandler(services.Admin)
 
 	apiGroup := router.Group("/api")
 	{
@@ -39,6 +49,31 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		{
 			system.GET("/health", systemHandler.Health)
 			system.GET("/ready", systemHandler.Ready)
+		}
+		widget := apiGroup.Group("/widget")
+		{
+			widget.GET("/config", widgetHandler.GetConfig)
+			widget.POST("/conversations", widgetHandler.CreateConversation)
+			widget.POST("/messages", widgetHandler.CreateMessage)
+			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
+		}
+		admin := apiGroup.Group("/admin")
+		admin.Use(middleware.AdminToken(cfg.AdminToken))
+		{
+			admin.GET("/faqs", adminHandler.ListFAQs)
+			admin.POST("/faqs", adminHandler.CreateFAQ)
+			admin.PUT("/faqs/:faq_id", adminHandler.UpdateFAQ)
+			admin.DELETE("/faqs/:faq_id", adminHandler.DeleteFAQ)
+
+			admin.GET("/conversations", adminHandler.ListConversations)
+			admin.GET("/conversations/:conversation_id/messages", adminHandler.ListConversationMessages)
+			admin.PATCH("/conversations/:conversation_id", adminHandler.UpdateConversation)
+
+			admin.GET("/api-logs", adminHandler.ListAPILogs)
+			admin.GET("/widget-settings", adminHandler.GetWidgetSettings)
+			admin.PUT("/widget-settings", adminHandler.UpdateWidgetSettings)
+			admin.GET("/ai-provider-settings", adminHandler.GetAIProviderSettings)
+			admin.PUT("/ai-provider-settings", adminHandler.UpdateAIProviderSettings)
 		}
 	}
 

@@ -43,6 +43,7 @@ services:
       REDIS_ADDR: redis:6379
       REDIS_DB: 0
       CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000
+      ADMIN_TOKEN: dev-admin-token
     ports:
       - "8080:8080"
     depends_on:
@@ -56,7 +57,36 @@ services:
       timeout: 5s
       retries: 5
 
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: chatio-hub-worker
+    command: ["/app/worker"]
+    environment:
+      APP_ENV: development
+      APP_VERSION: 0.1.0
+      POSTGRES_DSN: postgres://chatio:chatio@postgres:5432/chatio_hub?sslmode=disable
+      REDIS_ADDR: redis:6379
+      REDIS_DB: 0
+      WORKER_CONSUMER: worker-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: chatio-hub-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_started
+
 volumes:
   postgres_data:
   redis_data:
-

@@ -1,0 +1,103 @@
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+
+type ApiResponse<T> = {
+  success: boolean;
+  data?: T;
+  error?: { code: string; message: string };
+  request_id: string;
+};
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+  const body = (await response.json()) as ApiResponse<T>;
+  if (!response.ok || !body.success) {
+    throw new Error(body.error?.message || `Request failed: ${response.status}`);
+  }
+  return body.data as T;
+}
+
+export type FAQ = {
+  id: string;
+  question: string;
+  answer: string;
+  keywords: string[];
+  enabled: boolean;
+  priority: number;
+};
+
+export type Conversation = {
+  id: string;
+  visitor_id: string;
+  channel: string;
+  status: string;
+  title: string;
+  last_message?: string;
+  last_message_at?: string;
+};
+
+export type Message = {
+  id: string;
+  conversation_id: string;
+  sender_type: "visitor" | "assistant" | "admin" | "system";
+  content: string;
+  status: string;
+  created_at: string;
+};
+
+export type APILog = {
+  id: string;
+  provider: string;
+  model: string;
+  status: string;
+  latency_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  error_message?: string;
+  created_at: string;
+};
+
+export function adminHeaders(token: string) {
+  return { "X-Admin-Token": token };
+}
+
+export const api = {
+  health: () => request<{ status: string; service: string }>("/api/system/health"),
+  ready: () => request<{ status: string; checks: Record<string, { status: string }> }>("/api/system/ready"),
+  listFAQs: (token: string) =>
+    request<{ items: FAQ[]; total: number }>("/api/admin/faqs", { headers: adminHeaders(token) }),
+  createFAQ: (token: string, payload: Partial<FAQ>) =>
+    request<FAQ>("/api/admin/faqs", {
+      method: "POST",
+      headers: adminHeaders(token),
+      body: JSON.stringify(payload),
+    }),
+  listConversations: (token: string) =>
+    request<{ items: Conversation[]; total: number }>("/api/admin/conversations", { headers: adminHeaders(token) }),
+  listAPILogs: (token: string) =>
+    request<{ items: APILog[]; total: number }>("/api/admin/api-logs", { headers: adminHeaders(token) }),
+  createConversation: (visitorId: string) =>
+    request<Conversation>("/api/widget/conversations", {
+      method: "POST",
+      body: JSON.stringify({ site_key: "site_demo", visitor_id: visitorId }),
+    }),
+  sendWidgetMessage: (conversationId: string, visitorId: string, content: string) =>
+    request<{ message_id: string; conversation_id: string; status: string }>("/api/widget/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        site_key: "site_demo",
+        conversation_id: conversationId,
+        visitor_id: visitorId,
+        client_message_id: crypto.randomUUID(),
+        content,
+      }),
+    }),
+  listWidgetMessages: (conversationId: string) =>
+    request<{ items: Message[]; has_more: boolean }>(`/api/widget/conversations/${conversationId}/messages`),
+};
+

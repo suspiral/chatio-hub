@@ -1,0 +1,100 @@
+package model
+
+import "time"
+
+const (
+	ConversationStatusOpen     = "open"
+	ConversationStatusPending  = "pending"
+	ConversationStatusResolved = "resolved"
+	ConversationStatusHandoff  = "handoff"
+	ConversationStatusClosed   = "closed"
+
+	ChannelWebWidget = "web_widget"
+
+	MessageSenderVisitor   = "visitor"
+	MessageSenderAssistant = "assistant"
+	MessageSenderAdmin     = "admin"
+	MessageSenderSystem    = "system"
+
+	MessageStatusSent   = "sent"
+	MessageStatusFailed = "failed"
+)
+
+type Conversation struct {
+	ID            string     `json:"id"`
+	VisitorID     string     `json:"visitor_id"`
+	Channel       string     `json:"channel"`
+	Status        string     `json:"status"`
+	Title         string     `json:"title"`
+	LastMessage   string     `json:"last_message,omitempty"`
+	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+type Message struct {
+	ID               string    `json:"id"`
+	ConversationID   string    `json:"conversation_id"`
+	SenderType       string    `json:"sender_type"`
+	Content          string    `json:"content"`
+	Status           string    `json:"status"`
+	ExternalID       *string   `json:"external_id,omitempty"`
+	ReplyToMessageID *string   `json:"reply_to_message_id,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+type FAQ struct {
+	ID        string    `json:"id"`
+	Question  string    `json:"question"`
+	Answer    string    `json:"answer"`
+	Keywords  []string  `json:"keywords"`
+	Enabled   bool      `json:"enabled"`
+	Priority  int       `json:"priority"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type APILog struct {
+	ID             string    `json:"id"`
+	ConversationID *string   `json:"conversation_id,omitempty"`
+	MessageID      *string   `json:"message_id,omitempty"`
+	Provider       string    `json:"provider"`
+	Model          string    `json:"model"`
+	Status         string    `json:"status"`
+	LatencyMS      int       `json:"latency_ms"`
+	InputTokens    int       `json:"input_tokens"`
+	OutputTokens   int       `json:"output_tokens"`
+	ErrorCode      *string   `json:"error_code,omitempty"`
+	ErrorMessage   *string   `json:"error_message,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type WidgetSettings struct {
+	ID             string    `json:"id"`
+	SiteKey        string    `json:"site_key"`
+	SiteName       string    `json:"site_name"`
+	WelcomeMessage string    `json:"welcome_message"`
+	PrimaryColor   string    `json:"primary_color"`
+	Position       string    `json:"position"`
+	Language       string    `json:"language"`
+	AllowedOrigins []string  `json:"allowed_origins"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type AIProviderSettings struct {
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	ProviderType    string            `json:"provider_type"`
+	BaseURL         string            `json:"base_url"`
+	APIKey          string            `json:"-"`
+	Model           string            `json:"model"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	RequestTemplate map[string]any    `json:"request_template,omitempty"`
+	ResponsePath    string            `json:"response_path,omitempty"`
+	TimeoutSeconds  int               `json:"timeout_seconds"`
+	Enabled         bool              `json:"enabled"`
+	CreatedAt       time.Time         `json:"created_at"`
+	UpdatedAt       time.Time         `json:"updated_at"`
+}

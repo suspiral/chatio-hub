@@ -13,6 +13,7 @@ import (
 
 	"chatio-hub/backend/internal/api"
 	"chatio-hub/backend/internal/config"
+	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/storage"
 )
 
@@ -33,6 +34,9 @@ func main() {
 		log.Fatalf("connect postgres: %v", err)
 	}
 	defer postgresPool.Close()
+	if err := repository.New(postgresPool).Migrate(ctx); err != nil {
+		log.Fatalf("run migrations: %v", err)
+	}
 
 	redisClient, err := storage.NewRedisClient(ctx, cfg.Redis)
 	if err != nil {
@@ -45,10 +49,11 @@ func main() {
 	}()
 
 	router := api.NewRouter(api.RouterConfig{
-		App:      cfg.App,
-		CORS:     cfg.CORS,
-		Postgres: postgresPool,
-		Redis:    redisClient,
+		App:        cfg.App,
+		CORS:       cfg.CORS,
+		AdminToken: cfg.AdminToken,
+		Postgres:   postgresPool,
+		Redis:      redisClient,
 	})
 
 	server := &http.Server{

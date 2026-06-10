@@ -7,6 +7,7 @@ RUN go mod download
 
 COPY backend/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/server ./cmd/server
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/worker ./cmd/worker
 
 FROM alpine:3.21
 
@@ -14,9 +15,9 @@ WORKDIR /app
 
 RUN addgroup -S app && adduser -S app -G app
 COPY --from=builder /out/server /app/server
+COPY --from=builder /out/worker /app/worker
 
 USER app
 EXPOSE 8080
 
-ENTRYPOINT ["/app/server"]
-
+CMD ["/app/server"]

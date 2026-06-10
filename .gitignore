@@ -6,6 +6,8 @@ bin/
 tmp/
 dist/
 coverage/
+node_modules/
+*.tsbuildinfo
 
 *.exe
 *.test
@@ -14,4 +16,3 @@ coverage/
 .idea/
 .vscode/
 .DS_Store
-

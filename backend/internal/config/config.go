@@ -13,6 +13,7 @@ type Config struct {
 	PostgresDSN     string
 	Redis           RedisConfig
 	CORS            CORSConfig
+	AdminToken      string
 	ShutdownTimeout time.Duration
 }
 
@@ -49,6 +50,7 @@ func Load() Config {
 		CORS: CORSConfig{
 			AllowedOrigins: splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000")),
 		},
+		AdminToken:      getEnv("ADMIN_TOKEN", "dev-admin-token"),
 		ShutdownTimeout: getDurationSeconds("SHUTDOWN_TIMEOUT_SECONDS", 10),
 	}
 }

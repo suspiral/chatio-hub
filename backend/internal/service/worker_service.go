@@ -1,0 +1,174 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strconv"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"chatio-hub/backend/internal/ai"
+	"chatio-hub/backend/internal/model"
+	"chatio-hub/backend/internal/queue"
+	"chatio-hub/backend/internal/repository"
+)
+
+type WorkerService struct {
+	repos *repository.Repository
+	queue *queue.AIQueue
+	ai    ai.Provider
+}
+
+func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider) *WorkerService {
+	return &WorkerService{repos: repos, queue: aiQueue, ai: aiProvider}
+}
+
+func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, consumer string) error {
+	if err := s.queue.EnsureGroup(ctx); err != nil {
+		return err
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
+		streams, err := redisClient.XReadGroup(ctx, &redis.XReadGroupArgs{
+			Group:    queue.AIWorkerGroup,
+			Consumer: consumer,
+			Streams:  []string{queue.AIReplyStream, ">"},
+			Count:    1,
+			Block:    5 * time.Second,
+		}).Result()
+		if err != nil {
+			if err == redis.Nil {
+				continue
+			}
+			log.Printf("read ai queue: %v", err)
+			continue
+		}
+
+		for _, stream := range streams {
+			for _, message := range stream.Messages {
+				task := queue.TaskFromMessage(message)
+				if err := s.HandleTask(ctx, task); err != nil {
+					log.Printf("handle ai task %s: %v", task.TaskID, err)
+					continue
+				}
+				if err := redisClient.XAck(ctx, queue.AIReplyStream, queue.AIWorkerGroup, message.ID).Err(); err != nil {
+					log.Printf("ack ai task %s: %v", task.TaskID, err)
+				}
+			}
+		}
+	}
+}
+
+func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) error {
+	exists, err := s.repos.AssistantReplyExists(ctx, task.MessageID)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+
+	messages, err := s.repos.ListRecentMessages(ctx, task.ConversationID, 20)
+	if err != nil {
+		return err
+	}
+	if len(messages) == 0 {
+		return fmt.Errorf("no messages found for conversation %s", task.ConversationID)
+	}
+
+	current := messages[len(messages)-1]
+	faqs, err := s.repos.SearchFAQs(ctx, current.Content, 3)
+	if err != nil {
+		return err
+	}
+
+	settings, err := s.repos.GetAIProviderSettings(ctx)
+	if err != nil {
+		return err
+	}
+
+	history := make([]ai.Message, 0, len(messages))
+	for _, msg := range messages {
+		role := "user"
+		if msg.SenderType == model.MessageSenderAssistant {
+			role = "assistant"
+		}
+		history = append(history, ai.Message{Role: role, Content: msg.Content})
+	}
+
+	resp, err := s.ai.GenerateReply(ctx, ai.GenerateReplyRequest{
+		ProviderSettings: *settings,
+		SystemPrompt:     "你是网站客服助手。回答要简洁、准确、礼貌；如果知识库没有答案，不要编造。",
+		FAQContext:       faqs,
+		History:          history,
+		CurrentMessage:   current.Content,
+	})
+
+	var status = "success"
+	var errorCode *string
+	var errorMessage *string
+	var latencyMS int
+	var inputTokens int
+	var outputTokens int
+	provider := settings.ProviderType
+	modelName := settings.Model
+	if err != nil {
+		status = "failed"
+		code := "AI_PROVIDER_ERROR"
+		message := err.Error()
+		errorCode = &code
+		errorMessage = &message
+	} else {
+		provider = resp.Provider
+		modelName = resp.Model
+		latencyMS = resp.LatencyMS
+		inputTokens = resp.InputTokens
+		outputTokens = resp.OutputTokens
+		replyTo := current.ID
+		if _, createErr := s.repos.CreateMessage(ctx, model.Message{
+			ConversationID:   task.ConversationID,
+			SenderType:       model.MessageSenderAssistant,
+			Content:          resp.Content,
+			Status:           model.MessageStatusSent,
+			ReplyToMessageID: &replyTo,
+		}); createErr != nil {
+			return createErr
+		}
+	}
+
+	messageID := task.MessageID
+	conversationID := task.ConversationID
+	if _, logErr := s.repos.CreateAPILog(ctx, model.APILog{
+		ConversationID: &conversationID,
+		MessageID:      &messageID,
+		Provider:       provider,
+		Model:          modelName,
+		Status:         status,
+		LatencyMS:      latencyMS,
+		InputTokens:    inputTokens,
+		OutputTokens:   outputTokens,
+		ErrorCode:      errorCode,
+		ErrorMessage:   errorMessage,
+	}); logErr != nil {
+		return logErr
+	}
+
+	if err != nil {
+		retryCount, _ := strconv.Atoi(task.RetryCount)
+		if retryCount < 3 {
+			task.RetryCount = strconv.Itoa(retryCount + 1)
+			return s.queue.Enqueue(ctx, task)
+		}
+		return nil
+	}
+
+	return nil
+}

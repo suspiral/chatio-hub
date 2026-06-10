@@ -1,0 +1,737 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"chatio-hub/backend/internal/model"
+)
+
+type Repository struct {
+	db *pgxpool.Pool
+}
+
+func New(db *pgxpool.Pool) *Repository {
+	return &Repository{db: db}
+}
+
+func NewID() string {
+	return uuid.NewString()
+}
+
+func (r *Repository) Migrate(ctx context.Context) error {
+	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_lock(42424201)`); err != nil {
+		return fmt.Errorf("acquire migration lock: %w", err)
+	}
+	defer func() {
+		_, _ = r.db.Exec(context.Background(), `SELECT pg_advisory_unlock(42424201)`)
+	}()
+
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS conversations (
+			id TEXT PRIMARY KEY,
+			visitor_id TEXT NOT NULL,
+			channel TEXT NOT NULL DEFAULT 'web_widget',
+			status TEXT NOT NULL DEFAULT 'open',
+			title TEXT NOT NULL DEFAULT '',
+			metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+			last_message_at TIMESTAMPTZ,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			deleted_at TIMESTAMPTZ
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_visitor_id ON conversations(visitor_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_status ON conversations(status)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_last_message_at ON conversations(last_message_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS messages (
+			id TEXT PRIMARY KEY,
+			conversation_id TEXT NOT NULL REFERENCES conversations(id),
+			sender_type TEXT NOT NULL,
+			content TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'sent',
+			external_id TEXT,
+			reply_to_message_id TEXT REFERENCES messages(id),
+			metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			deleted_at TIMESTAMPTZ
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_external_id ON messages(conversation_id, external_id) WHERE external_id IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to_message_id)`,
+		`CREATE TABLE IF NOT EXISTS faqs (
+			id TEXT PRIMARY KEY,
+			question TEXT NOT NULL,
+			answer TEXT NOT NULL,
+			keywords TEXT[] NOT NULL DEFAULT '{}',
+			enabled BOOLEAN NOT NULL DEFAULT true,
+			priority INT NOT NULL DEFAULT 0,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			deleted_at TIMESTAMPTZ
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_faqs_enabled ON faqs(enabled)`,
+		`CREATE INDEX IF NOT EXISTS idx_faqs_keywords ON faqs USING GIN(keywords)`,
+		`CREATE TABLE IF NOT EXISTS api_logs (
+			id TEXT PRIMARY KEY,
+			conversation_id TEXT REFERENCES conversations(id),
+			message_id TEXT REFERENCES messages(id),
+			provider TEXT NOT NULL,
+			model TEXT NOT NULL,
+			status TEXT NOT NULL,
+			latency_ms INT NOT NULL DEFAULT 0,
+			input_tokens INT NOT NULL DEFAULT 0,
+			output_tokens INT NOT NULL DEFAULT 0,
+			request_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+			response_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+			error_code TEXT,
+			error_message TEXT,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_api_logs_conversation ON api_logs(conversation_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_api_logs_status ON api_logs(status)`,
+		`CREATE INDEX IF NOT EXISTS idx_api_logs_created ON api_logs(created_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS widget_settings (
+			id TEXT PRIMARY KEY,
+			site_key TEXT NOT NULL UNIQUE,
+			site_name TEXT NOT NULL,
+			welcome_message TEXT NOT NULL,
+			primary_color TEXT NOT NULL DEFAULT '#2563eb',
+			position TEXT NOT NULL DEFAULT 'bottom-right',
+			language TEXT NOT NULL DEFAULT 'zh-CN',
+			allowed_origins TEXT[] NOT NULL DEFAULT '{}',
+			metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE TABLE IF NOT EXISTS ai_provider_settings (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			provider_type TEXT NOT NULL,
+			base_url TEXT NOT NULL DEFAULT '',
+			api_key_encrypted TEXT NOT NULL DEFAULT '',
+			model TEXT NOT NULL DEFAULT '',
+			headers JSONB NOT NULL DEFAULT '{}'::jsonb,
+			request_template JSONB NOT NULL DEFAULT '{}'::jsonb,
+			response_path TEXT NOT NULL DEFAULT '',
+			timeout_seconds INT NOT NULL DEFAULT 30,
+			enabled BOOLEAN NOT NULL DEFAULT true,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ai_provider_settings_enabled ON ai_provider_settings(enabled)`,
+	}
+
+	for _, statement := range statements {
+		if _, err := r.db.Exec(ctx, statement); err != nil {
+			return fmt.Errorf("run migration: %w", err)
+		}
+	}
+
+	return r.seedDefaults(ctx)
+}
+
+func (r *Repository) seedDefaults(ctx context.Context) error {
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO widget_settings (
+			id, site_key, site_name, welcome_message, primary_color,
+			position, language, allowed_origins
+		)
+		VALUES ($1, 'site_demo', 'ChatioHub Demo', '你好，有什么可以帮你？', '#2563eb',
+			'bottom-right', 'zh-CN', ARRAY['http://localhost:5173','http://localhost:3000'])
+		ON CONFLICT (site_key) DO NOTHING
+	`, NewID())
+	if err != nil {
+		return fmt.Errorf("seed widget settings: %w", err)
+	}
+
+	_, err = r.db.Exec(ctx, `
+		INSERT INTO ai_provider_settings (
+			id, name, provider_type, base_url, model, enabled, timeout_seconds
+		)
+		SELECT $1, 'Mock Provider', 'mock', '', 'mock-customer-service', true, 15
+		WHERE NOT EXISTS (SELECT 1 FROM ai_provider_settings)
+	`, NewID())
+	if err != nil {
+		return fmt.Errorf("seed ai provider settings: %w", err)
+	}
+
+	return nil
+}
+
+func (r *Repository) GetWidgetSettings(ctx context.Context, siteKey string) (*model.WidgetSettings, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, site_key, site_name, welcome_message, primary_color, position,
+			language, allowed_origins, created_at, updated_at
+		FROM widget_settings
+		WHERE site_key = $1
+	`, siteKey)
+
+	settings, err := scanWidgetSettings(row)
+	if err != nil {
+		return nil, err
+	}
+	return settings, nil
+}
+
+func (r *Repository) GetDefaultWidgetSettings(ctx context.Context) (*model.WidgetSettings, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, site_key, site_name, welcome_message, primary_color, position,
+			language, allowed_origins, created_at, updated_at
+		FROM widget_settings
+		ORDER BY created_at ASC
+		LIMIT 1
+	`)
+	settings, err := scanWidgetSettings(row)
+	if err != nil {
+		return nil, err
+	}
+	return settings, nil
+}
+
+func (r *Repository) UpdateWidgetSettings(ctx context.Context, settings model.WidgetSettings) (*model.WidgetSettings, error) {
+	id := settings.ID
+	if id == "" {
+		current, err := r.GetDefaultWidgetSettings(ctx)
+		if err == nil {
+			id = current.ID
+		}
+	}
+	if id == "" {
+		id = NewID()
+	}
+	if settings.SiteKey == "" {
+		settings.SiteKey = "site_demo"
+	}
+
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO widget_settings (
+			id, site_key, site_name, welcome_message, primary_color,
+			position, language, allowed_origins, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+		ON CONFLICT (site_key) DO UPDATE SET
+			site_name = EXCLUDED.site_name,
+			welcome_message = EXCLUDED.welcome_message,
+			primary_color = EXCLUDED.primary_color,
+			position = EXCLUDED.position,
+			language = EXCLUDED.language,
+			allowed_origins = EXCLUDED.allowed_origins,
+			updated_at = now()
+		RETURNING id, site_key, site_name, welcome_message, primary_color,
+			position, language, allowed_origins, created_at, updated_at
+	`, id, settings.SiteKey, settings.SiteName, settings.WelcomeMessage, settings.PrimaryColor,
+		settings.Position, settings.Language, settings.AllowedOrigins)
+
+	updated, err := scanWidgetSettings(row)
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func (r *Repository) CreateConversation(ctx context.Context, visitorID string, channel string, title string) (*model.Conversation, error) {
+	if channel == "" {
+		channel = model.ChannelWebWidget
+	}
+	id := NewID()
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO conversations (id, visitor_id, channel, status, title, last_message_at)
+		VALUES ($1, $2, $3, $4, $5, now())
+		RETURNING id, visitor_id, channel, status, title, last_message_at, created_at, updated_at
+	`, id, visitorID, channel, model.ConversationStatusOpen, title)
+
+	conversation, err := scanConversation(row)
+	if err != nil {
+		return nil, err
+	}
+	return conversation, nil
+}
+
+func (r *Repository) GetConversation(ctx context.Context, conversationID string) (*model.Conversation, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT c.id, c.visitor_id, c.channel, c.status, c.title, c.last_message_at, c.created_at, c.updated_at
+		FROM conversations c
+		WHERE c.id = $1 AND c.deleted_at IS NULL
+	`, conversationID)
+	return scanConversation(row)
+}
+
+func (r *Repository) ListConversations(ctx context.Context, page int, pageSize int, status string, keyword string) ([]model.Conversation, int, error) {
+	page, pageSize = normalizePage(page, pageSize)
+	offset := (page - 1) * pageSize
+	where := []string{"c.deleted_at IS NULL"}
+	args := []any{}
+	if status != "" {
+		args = append(args, status)
+		where = append(where, fmt.Sprintf("c.status = $%d", len(args)))
+	}
+	if keyword != "" {
+		args = append(args, "%"+keyword+"%")
+		where = append(where, fmt.Sprintf("(c.title ILIKE $%d OR lm.content ILIKE $%d)", len(args), len(args)))
+	}
+	whereSQL := strings.Join(where, " AND ")
+
+	countSQL := fmt.Sprintf(`
+		SELECT COUNT(*)
+		FROM conversations c
+		LEFT JOIN LATERAL (
+			SELECT content FROM messages m
+			WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+			ORDER BY m.created_at DESC
+			LIMIT 1
+		) lm ON true
+		WHERE %s
+	`, whereSQL)
+	var total int
+	if err := r.db.QueryRow(ctx, countSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, pageSize, offset)
+	querySQL := fmt.Sprintf(`
+		SELECT c.id, c.visitor_id, c.channel, c.status, c.title, COALESCE(lm.content, ''),
+			c.last_message_at, c.created_at, c.updated_at
+		FROM conversations c
+		LEFT JOIN LATERAL (
+			SELECT content FROM messages m
+			WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+			ORDER BY m.created_at DESC
+			LIMIT 1
+		) lm ON true
+		WHERE %s
+		ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, len(args)-1, len(args))
+
+	rows, err := r.db.Query(ctx, querySQL, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := []model.Conversation{}
+	for rows.Next() {
+		var item model.Conversation
+		if err := rows.Scan(&item.ID, &item.VisitorID, &item.Channel, &item.Status, &item.Title, &item.LastMessage, &item.LastMessageAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, item)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *Repository) UpdateConversationStatus(ctx context.Context, conversationID string, status string) (*model.Conversation, error) {
+	row := r.db.QueryRow(ctx, `
+		UPDATE conversations
+		SET status = $2, updated_at = now()
+		WHERE id = $1 AND deleted_at IS NULL
+		RETURNING id, visitor_id, channel, status, title, last_message_at, created_at, updated_at
+	`, conversationID, status)
+	return scanConversation(row)
+}
+
+func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*model.Message, error) {
+	if msg.ID == "" {
+		msg.ID = NewID()
+	}
+	if msg.Status == "" {
+		msg.Status = model.MessageStatusSent
+	}
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO messages (
+			id, conversation_id, sender_type, content, status, external_id, reply_to_message_id
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (conversation_id, external_id) WHERE external_id IS NOT NULL
+		DO UPDATE SET updated_at = messages.updated_at
+		RETURNING id, conversation_id, sender_type, content, status, external_id,
+			reply_to_message_id, created_at, updated_at
+	`, msg.ID, msg.ConversationID, msg.SenderType, msg.Content, msg.Status, msg.ExternalID, msg.ReplyToMessageID)
+
+	created, err := scanMessage(row)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = r.db.Exec(ctx, `
+		UPDATE conversations
+		SET status = $2, last_message_at = $3, updated_at = now()
+		WHERE id = $1
+	`, created.ConversationID, conversationStatusAfterMessage(created.SenderType), created.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+
+	return created, nil
+}
+
+func (r *Repository) AssistantReplyExists(ctx context.Context, userMessageID string) (bool, error) {
+	var exists bool
+	err := r.db.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM messages
+			WHERE reply_to_message_id = $1
+				AND sender_type = 'assistant'
+				AND deleted_at IS NULL
+		)
+	`, userMessageID).Scan(&exists)
+	return exists, err
+}
+
+func (r *Repository) ListMessages(ctx context.Context, conversationID string, afterID string, limit int) ([]model.Message, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+
+	args := []any{conversationID}
+	where := "conversation_id = $1 AND deleted_at IS NULL"
+	if afterID != "" {
+		args = append(args, afterID)
+		where += fmt.Sprintf(" AND created_at > (SELECT created_at FROM messages WHERE id = $%d)", len(args))
+	}
+	args = append(args, limit)
+
+	rows, err := r.db.Query(ctx, fmt.Sprintf(`
+		SELECT id, conversation_id, sender_type, content, status, external_id,
+			reply_to_message_id, created_at, updated_at
+		FROM messages
+		WHERE %s
+		ORDER BY created_at ASC
+		LIMIT $%d
+	`, where, len(args)), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []model.Message{}
+	for rows.Next() {
+		item, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *item)
+	}
+	return items, rows.Err()
+}
+
+func (r *Repository) ListRecentMessages(ctx context.Context, conversationID string, limit int) ([]model.Message, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT id, conversation_id, sender_type, content, status, external_id,
+			reply_to_message_id, created_at, updated_at
+		FROM (
+			SELECT *
+			FROM messages
+			WHERE conversation_id = $1 AND deleted_at IS NULL
+			ORDER BY created_at DESC
+			LIMIT $2
+		) recent
+		ORDER BY created_at ASC
+	`, conversationID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []model.Message{}
+	for rows.Next() {
+		item, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *item)
+	}
+	return items, rows.Err()
+}
+
+func (r *Repository) CreateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
+	if faq.ID == "" {
+		faq.ID = NewID()
+	}
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO faqs (id, question, answer, keywords, enabled, priority)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id, question, answer, keywords, enabled, priority, created_at, updated_at
+	`, faq.ID, faq.Question, faq.Answer, faq.Keywords, faq.Enabled, faq.Priority)
+	return scanFAQ(row)
+}
+
+func (r *Repository) UpdateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
+	row := r.db.QueryRow(ctx, `
+		UPDATE faqs
+		SET question = $2, answer = $3, keywords = $4, enabled = $5, priority = $6, updated_at = now()
+		WHERE id = $1 AND deleted_at IS NULL
+		RETURNING id, question, answer, keywords, enabled, priority, created_at, updated_at
+	`, faq.ID, faq.Question, faq.Answer, faq.Keywords, faq.Enabled, faq.Priority)
+	return scanFAQ(row)
+}
+
+func (r *Repository) DeleteFAQ(ctx context.Context, faqID string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE faqs
+		SET deleted_at = now(), updated_at = now()
+		WHERE id = $1 AND deleted_at IS NULL
+	`, faqID)
+	return err
+}
+
+func (r *Repository) ListFAQs(ctx context.Context, page int, pageSize int, keyword string, enabled *bool) ([]model.FAQ, int, error) {
+	page, pageSize = normalizePage(page, pageSize)
+	offset := (page - 1) * pageSize
+	where := []string{"deleted_at IS NULL"}
+	args := []any{}
+	if keyword != "" {
+		args = append(args, "%"+keyword+"%")
+		where = append(where, fmt.Sprintf("(question ILIKE $%d OR answer ILIKE $%d)", len(args), len(args)))
+	}
+	if enabled != nil {
+		args = append(args, *enabled)
+		where = append(where, fmt.Sprintf("enabled = $%d", len(args)))
+	}
+	whereSQL := strings.Join(where, " AND ")
+
+	var total int
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM faqs WHERE "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, pageSize, offset)
+	rows, err := r.db.Query(ctx, fmt.Sprintf(`
+		SELECT id, question, answer, keywords, enabled, priority, created_at, updated_at
+		FROM faqs
+		WHERE %s
+		ORDER BY priority DESC, updated_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, len(args)-1, len(args)), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := []model.FAQ{}
+	for rows.Next() {
+		item, err := scanFAQ(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *item)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *Repository) SearchFAQs(ctx context.Context, query string, limit int) ([]model.FAQ, error) {
+	if limit <= 0 {
+		limit = 3
+	}
+	like := "%" + query + "%"
+	rows, err := r.db.Query(ctx, `
+		SELECT id, question, answer, keywords, enabled, priority, created_at, updated_at
+		FROM faqs
+		WHERE enabled = true
+			AND deleted_at IS NULL
+			AND (question ILIKE $1 OR answer ILIKE $1 OR $2 = ANY(keywords))
+		ORDER BY priority DESC, updated_at DESC
+		LIMIT $3
+	`, like, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []model.FAQ{}
+	for rows.Next() {
+		item, err := scanFAQ(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *item)
+	}
+	return items, rows.Err()
+}
+
+func (r *Repository) CreateAPILog(ctx context.Context, log model.APILog) (*model.APILog, error) {
+	if log.ID == "" {
+		log.ID = NewID()
+	}
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO api_logs (
+			id, conversation_id, message_id, provider, model, status,
+			latency_ms, input_tokens, output_tokens, error_code, error_message
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING id, conversation_id, message_id, provider, model, status,
+			latency_ms, input_tokens, output_tokens, error_code, error_message, created_at
+	`, log.ID, log.ConversationID, log.MessageID, log.Provider, log.Model, log.Status,
+		log.LatencyMS, log.InputTokens, log.OutputTokens, log.ErrorCode, log.ErrorMessage)
+	return scanAPILog(row)
+}
+
+func (r *Repository) ListAPILogs(ctx context.Context, page int, pageSize int, conversationID string, status string) ([]model.APILog, int, error) {
+	page, pageSize = normalizePage(page, pageSize)
+	offset := (page - 1) * pageSize
+	where := []string{"1=1"}
+	args := []any{}
+	if conversationID != "" {
+		args = append(args, conversationID)
+		where = append(where, fmt.Sprintf("conversation_id = $%d", len(args)))
+	}
+	if status != "" {
+		args = append(args, status)
+		where = append(where, fmt.Sprintf("status = $%d", len(args)))
+	}
+	whereSQL := strings.Join(where, " AND ")
+
+	var total int
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM api_logs WHERE "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, pageSize, offset)
+	rows, err := r.db.Query(ctx, fmt.Sprintf(`
+		SELECT id, conversation_id, message_id, provider, model, status,
+			latency_ms, input_tokens, output_tokens, error_code, error_message, created_at
+		FROM api_logs
+		WHERE %s
+		ORDER BY created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, len(args)-1, len(args)), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items := []model.APILog{}
+	for rows.Next() {
+		item, err := scanAPILog(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *item)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *Repository) GetAIProviderSettings(ctx context.Context) (*model.AIProviderSettings, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, name, provider_type, base_url, api_key_encrypted, model, headers,
+			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
+		FROM ai_provider_settings
+		WHERE enabled = true
+		ORDER BY created_at ASC
+		LIMIT 1
+	`)
+	return scanAIProviderSettings(row)
+}
+
+func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings model.AIProviderSettings) (*model.AIProviderSettings, error) {
+	current, err := r.GetAIProviderSettings(ctx)
+	if err == nil && settings.ID == "" {
+		settings.ID = current.ID
+	}
+	if settings.ID == "" {
+		settings.ID = NewID()
+	}
+	headersJSON, _ := json.Marshal(settings.Headers)
+	templateJSON, _ := json.Marshal(settings.RequestTemplate)
+
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO ai_provider_settings (
+			id, name, provider_type, base_url, api_key_encrypted, model, headers,
+			request_template, response_path, timeout_seconds, enabled, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+		ON CONFLICT (id) DO UPDATE SET
+			name = EXCLUDED.name,
+			provider_type = EXCLUDED.provider_type,
+			base_url = EXCLUDED.base_url,
+			api_key_encrypted = COALESCE(NULLIF(EXCLUDED.api_key_encrypted, ''), ai_provider_settings.api_key_encrypted),
+			model = EXCLUDED.model,
+			headers = EXCLUDED.headers,
+			request_template = EXCLUDED.request_template,
+			response_path = EXCLUDED.response_path,
+			timeout_seconds = EXCLUDED.timeout_seconds,
+			enabled = EXCLUDED.enabled,
+			updated_at = now()
+		RETURNING id, name, provider_type, base_url, api_key_encrypted, model, headers,
+			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
+	`, settings.ID, settings.Name, settings.ProviderType, settings.BaseURL, settings.APIKey, settings.Model,
+		headersJSON, templateJSON, settings.ResponsePath, settings.TimeoutSeconds, settings.Enabled)
+	return scanAIProviderSettings(row)
+}
+
+func scanConversation(row pgx.Row) (*model.Conversation, error) {
+	var item model.Conversation
+	err := row.Scan(&item.ID, &item.VisitorID, &item.Channel, &item.Status, &item.Title, &item.LastMessageAt, &item.CreatedAt, &item.UpdatedAt)
+	return &item, err
+}
+
+func scanMessage(row pgx.Row) (*model.Message, error) {
+	var item model.Message
+	err := row.Scan(&item.ID, &item.ConversationID, &item.SenderType, &item.Content, &item.Status, &item.ExternalID, &item.ReplyToMessageID, &item.CreatedAt, &item.UpdatedAt)
+	return &item, err
+}
+
+func scanFAQ(row pgx.Row) (*model.FAQ, error) {
+	var item model.FAQ
+	err := row.Scan(&item.ID, &item.Question, &item.Answer, &item.Keywords, &item.Enabled, &item.Priority, &item.CreatedAt, &item.UpdatedAt)
+	return &item, err
+}
+
+func scanAPILog(row pgx.Row) (*model.APILog, error) {
+	var item model.APILog
+	err := row.Scan(&item.ID, &item.ConversationID, &item.MessageID, &item.Provider, &item.Model, &item.Status, &item.LatencyMS, &item.InputTokens, &item.OutputTokens, &item.ErrorCode, &item.ErrorMessage, &item.CreatedAt)
+	return &item, err
+}
+
+func scanWidgetSettings(row pgx.Row) (*model.WidgetSettings, error) {
+	var item model.WidgetSettings
+	err := row.Scan(&item.ID, &item.SiteKey, &item.SiteName, &item.WelcomeMessage, &item.PrimaryColor, &item.Position, &item.Language, &item.AllowedOrigins, &item.CreatedAt, &item.UpdatedAt)
+	return &item, err
+}
+
+func scanAIProviderSettings(row pgx.Row) (*model.AIProviderSettings, error) {
+	var item model.AIProviderSettings
+	var headers []byte
+	var template []byte
+	err := row.Scan(&item.ID, &item.Name, &item.ProviderType, &item.BaseURL, &item.APIKey, &item.Model, &headers, &template, &item.ResponsePath, &item.TimeoutSeconds, &item.Enabled, &item.CreatedAt, &item.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if len(headers) > 0 {
+		_ = json.Unmarshal(headers, &item.Headers)
+	}
+	if len(template) > 0 {
+		_ = json.Unmarshal(template, &item.RequestTemplate)
+	}
+	return &item, nil
+}
+
+func normalizePage(page int, pageSize int) (int, int) {
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize
+}
+
+func conversationStatusAfterMessage(senderType string) string {
+	if senderType == model.MessageSenderVisitor {
+		return model.ConversationStatusPending
+	}
+	return model.ConversationStatusOpen
+}

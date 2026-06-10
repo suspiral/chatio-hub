@@ -1,0 +1,93 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"chatio-hub/backend/internal/model"
+	"chatio-hub/backend/internal/queue"
+	"chatio-hub/backend/internal/repository"
+)
+
+type WidgetService struct {
+	repos *repository.Repository
+	queue *queue.AIQueue
+}
+
+func NewWidgetService(repos *repository.Repository, aiQueue *queue.AIQueue) *WidgetService {
+	return &WidgetService{repos: repos, queue: aiQueue}
+}
+
+type CreateConversationInput struct {
+	SiteKey   string
+	VisitorID string
+	PageURL   string
+}
+
+type CreateMessageInput struct {
+	SiteKey         string
+	ConversationID  string
+	VisitorID       string
+	ClientMessageID string
+	Content         string
+}
+
+func (s *WidgetService) GetConfig(ctx context.Context, siteKey string) (*model.WidgetSettings, error) {
+	if strings.TrimSpace(siteKey) == "" {
+		return s.repos.GetDefaultWidgetSettings(ctx)
+	}
+	return s.repos.GetWidgetSettings(ctx, siteKey)
+}
+
+func (s *WidgetService) CreateConversation(ctx context.Context, input CreateConversationInput) (*model.Conversation, error) {
+	if strings.TrimSpace(input.VisitorID) == "" {
+		input.VisitorID = repository.NewID()
+	}
+	return s.repos.CreateConversation(ctx, input.VisitorID, model.ChannelWebWidget, "新会话")
+}
+
+func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageInput) (*model.Message, error) {
+	if strings.TrimSpace(input.ConversationID) == "" {
+		return nil, errors.New("conversation_id is required")
+	}
+	if strings.TrimSpace(input.Content) == "" {
+		return nil, errors.New("content is required")
+	}
+
+	externalID := input.ClientMessageID
+	var externalIDPtr *string
+	if strings.TrimSpace(externalID) != "" {
+		externalIDPtr = &externalID
+	}
+
+	message, err := s.repos.CreateMessage(ctx, model.Message{
+		ConversationID: input.ConversationID,
+		SenderType:     model.MessageSenderVisitor,
+		Content:        input.Content,
+		Status:         model.MessageStatusSent,
+		ExternalID:     externalIDPtr,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.queue.EnsureGroup(ctx); err != nil {
+		return nil, err
+	}
+	err = s.queue.Enqueue(ctx, queue.AIReplyTask{
+		TaskID:         repository.NewID(),
+		ConversationID: input.ConversationID,
+		MessageID:      message.ID,
+		RetryCount:     "0",
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return message, nil
+}
+
+func (s *WidgetService) ListMessages(ctx context.Context, conversationID string, afterID string, limit int) ([]model.Message, error) {
+	return s.repos.ListMessages(ctx, conversationID, afterID, limit)
+}
