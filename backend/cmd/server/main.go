@@ -1,0 +1,96 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"chatio-hub/backend/internal/api"
+	"chatio-hub/backend/internal/config"
+	"chatio-hub/backend/internal/storage"
+)
+
+func main() {
+	healthcheck := flag.Bool("healthcheck", false, "run a local healthcheck request")
+	flag.Parse()
+
+	if *healthcheck {
+		runHealthcheck()
+		return
+	}
+
+	cfg := config.Load()
+	ctx := context.Background()
+
+	postgresPool, err := storage.NewPostgresPool(ctx, cfg.PostgresDSN)
+	if err != nil {
+		log.Fatalf("connect postgres: %v", err)
+	}
+	defer postgresPool.Close()
+
+	redisClient, err := storage.NewRedisClient(ctx, cfg.Redis)
+	if err != nil {
+		log.Fatalf("connect redis: %v", err)
+	}
+	defer func() {
+		if err := redisClient.Close(); err != nil {
+			log.Printf("close redis: %v", err)
+		}
+	}()
+
+	router := api.NewRouter(api.RouterConfig{
+		App:      cfg.App,
+		CORS:     cfg.CORS,
+		Postgres: postgresPool,
+		Redis:    redisClient,
+	})
+
+	server := &http.Server{
+		Addr:              ":" + cfg.HTTPPort,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		log.Printf("chatio-hub backend listening on :%s", cfg.HTTPPort)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("http server: %v", err)
+		}
+	}()
+
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	<-shutdownCtx.Done()
+
+	timeoutCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+
+	log.Println("shutting down backend")
+	if err := server.Shutdown(timeoutCtx); err != nil {
+		log.Fatalf("shutdown backend: %v", err)
+	}
+}
+
+func runHealthcheck() {
+	port := os.Getenv("HTTP_PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	client := http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%s/api/system/health", port))
+	if err != nil {
+		log.Fatalf("healthcheck request: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		log.Fatalf("healthcheck failed with status %d", resp.StatusCode)
+	}
+}
