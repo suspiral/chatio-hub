@@ -4,11 +4,13 @@ import { Conversation, FAQ, Message, api } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN_STORAGE_KEY = "chatio_admin_token"
 const DEFAULT_ADMIN_TOKEN = "dev-admin-token"
 
 export function WidgetDemo() {
+  const { t } = useTranslation()
   const visitorId = useMemo(() => {
     const key = "chatio_demo_visitor_id"
     const existing = localStorage.getItem(key)
@@ -68,7 +70,7 @@ export function WidgetDemo() {
         setMessages((prev) => prev.filter((message) => message.id !== tempID))
         setContent(text)
       }
-      setError(err instanceof Error ? err.message : "Failed to send message.")
+      setError(err instanceof Error ? err.message : t("errors.sendFailed"))
     } finally {
       setSending(false)
     }
@@ -91,18 +93,18 @@ export function WidgetDemo() {
         <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-slate-950">Widget sandbox</h3>
+              <h3 className="text-sm font-semibold text-slate-950">{t("widget.title")}</h3>
               <Badge variant="secondary" className="border border-slate-200 bg-slate-50 text-slate-600">
-                Polling
+                {t("widget.polling")}
               </Badge>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              {conversation ? `Conversation ${conversation.id.slice(0, 8)}` : "No active conversation"}
+              {conversation ? `${t("widget.conversation")} ${conversation.id.slice(0, 8)}` : t("widget.noConversation")}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => void refreshMessages()} disabled={!conversation}>
             <RefreshCw className="h-4 w-4" />
-            Refresh
+            {t("common.refresh")}
           </Button>
         </div>
 
@@ -113,8 +115,8 @@ export function WidgetDemo() {
                 <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
                   <MessageSquare className="h-5 w-5" />
                 </div>
-                <p className="text-sm font-medium text-slate-800">No messages yet.</p>
-                <p className="mt-1 text-sm leading-6 text-slate-500">Send a message to start the conversation.</p>
+                <p className="text-sm font-medium text-slate-800">{t("widget.noMessages")}</p>
+                <p className="mt-1 text-sm leading-6 text-slate-500">{t("widget.startChat")}</p>
               </div>
             </div>
           ) : (
@@ -142,12 +144,12 @@ export function WidgetDemo() {
                   void sendMessage()
                 }
               }}
-              placeholder="Ask about private deployment..."
+              placeholder={t("widget.placeholder")}
               className="h-10 flex-1 border-slate-200 bg-slate-50"
             />
             <Button onClick={sendMessage} disabled={sending} className="h-10 px-4">
               <Send className="h-4 w-4" />
-              {sending ? "Sending" : "Send"}
+              {sending ? t("widget.sending") : t("common.send")}
             </Button>
           </div>
         </div>
@@ -183,28 +185,32 @@ function MessageBubble({ message }: { message: Message }) {
 }
 
 function PipelinePanel({ active, messageCount }: { active: boolean; messageCount: number }) {
+  const { t } = useTranslation()
   const steps = [
-    { label: "HTTP message", done: messageCount > 0 },
-    { label: "Redis stream", done: messageCount > 0 },
-    { label: "Worker reply", done: messageCount > 1 },
-    { label: "AI log", done: messageCount > 1 },
+    { label: t("widget.pipelineSteps.httpMessage"), done: messageCount > 0 },
+    { label: t("widget.pipelineSteps.redisStream"), done: messageCount > 0 },
+    { label: t("widget.pipelineSteps.workerReply"), done: messageCount > 1 },
+    { label: t("widget.pipelineSteps.aiLog"), done: messageCount > 1 },
   ]
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-950">Reply pipeline</h3>
-          <p className="mt-1 text-xs leading-5 text-slate-500">{active ? "Conversation active." : "Waiting for first message."}</p>
+          <h3 className="text-sm font-semibold text-slate-950">{t("widget.pipelineTitle")}</h3>
+          <p className="mt-1 text-xs leading-5 text-slate-500">{active ? t("widget.pipelineActive") : t("widget.pipelineWaiting")}</p>
         </div>
-        <Sparkles className="h-4 w-4 text-slate-400" />
+        <Sparkles className={`h-5 w-5 ${active ? "text-blue-500" : "text-slate-300"}`} />
       </div>
-
-      <div className="mt-4 divide-y divide-slate-100">
-        {steps.map((step) => (
-          <div key={step.label} className="flex items-center justify-between py-2.5 text-sm">
-            <span className="text-slate-600">{step.label}</span>
-            {step.done ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Circle className="h-4 w-4 text-slate-300" />}
+      <div className="mt-4 space-y-2.5">
+        {steps.map((step, index) => (
+          <div key={index} className="flex items-center gap-2 text-sm">
+            {step.done ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
+            ) : (
+              <Circle className="h-4 w-4 shrink-0 text-slate-300" />
+            )}
+            <span className={step.done ? "text-slate-800" : "text-slate-400"}>{step.label}</span>
           </div>
         ))}
       </div>
@@ -213,69 +219,41 @@ function PipelinePanel({ active, messageCount }: { active: boolean; messageCount
 }
 
 function FAQSidebar({ onPickQuestion }: { onPickQuestion: (question: string) => void }) {
+  const { t } = useTranslation()
   const [faqs, setFaqs] = useState<FAQ[]>([])
-  const [error, setError] = useState("")
-  const [loading, setLoading] = useState(false)
-
-  async function loadFAQs() {
-    setLoading(true)
-    setError("")
-    try {
-      const token = localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) || DEFAULT_ADMIN_TOKEN
-      const result = await api.listFAQs(token)
-      setFaqs(result.items)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "加载 FAQ 失败")
-    } finally {
-      setLoading(false)
-    }
-  }
 
   useEffect(() => {
-    void loadFAQs()
+    const token = localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) || DEFAULT_ADMIN_TOKEN
+    void api
+      .listFAQs(token)
+      .then((result) => setFaqs(result.items.filter((faq) => faq.enabled)))
+      .catch(() => setFaqs([]))
   }, [])
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-slate-500" />
-            <h3 className="text-sm font-semibold text-slate-950">FAQ knowledge</h3>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">{faqs.length} active entries</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => void loadFAQs()} disabled={loading}>
-          <RefreshCw className="h-4 w-4" />
-        </Button>
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center gap-2">
+        <BookOpen className="h-4 w-4 text-slate-500" />
+        <h3 className="text-sm font-semibold text-slate-950">{t("widget.faqTitle")}</h3>
       </div>
-
-      {error && <div className="border-b border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">{error}</div>}
-
-      <div className="max-h-[360px] overflow-auto">
-        {loading && faqs.length === 0 ? (
-          <EmptyRow text="Loading knowledge..." />
-        ) : faqs.length === 0 ? (
-          <EmptyRow text="No FAQ entries yet." />
+      <p className="mt-1 text-xs text-slate-500">{t("widget.faqSubtitle")}</p>
+      <div className="mt-4 space-y-2">
+        {faqs.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+            {t("widget.faqEmpty")}
+          </p>
         ) : (
           faqs.map((faq) => (
             <button
               key={faq.id}
-              type="button"
-              className="block w-full border-b border-slate-100 px-5 py-3 text-left transition-colors last:border-b-0 hover:bg-slate-50"
               onClick={() => onPickQuestion(faq.question)}
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:border-slate-300 hover:bg-white"
             >
-              <p className="line-clamp-1 text-sm font-medium text-slate-900">{faq.question}</p>
-              <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{faq.answer}</p>
-              <p className="mt-2 text-[11px] text-slate-400">{faq.keywords.join(", ") || "No keywords"}</p>
+              {faq.question}
             </button>
           ))
         )}
       </div>
     </section>
   )
-}
-
-function EmptyRow({ text }: { text: string }) {
-  return <div className="px-5 py-8 text-center text-sm text-slate-500">{text}</div>
 }

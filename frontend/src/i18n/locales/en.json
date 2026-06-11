@@ -1,0 +1,77 @@
+{
+  "common": {
+    "send": "Send",
+    "refresh": "Refresh",
+    "loading": "Loading",
+    "save": "Save",
+    "enabled": "Enabled",
+    "off": "Off",
+    "noKeywords": "No keywords"
+  },
+  "app": {
+    "title": "ChatioHub",
+    "subtitle": "AI support workspace",
+    "consoleTitle": "Product console",
+    "consoleHeading": "Web widget operations",
+    "consoleDesc": "Test the embeddable widget, manage FAQ knowledge, and inspect the AI reply pipeline from one workspace.",
+    "openTestPage": "Open widget test page"
+  },
+  "nav": {
+    "widget": "Widget",
+    "admin": "Admin"
+  },
+  "meta": {
+    "mvpScope": "MVP scope",
+    "replyFlow": "Reply flow",
+    "replyFlowValue": "Async AI",
+    "knowledge": "Knowledge",
+    "knowledgeValue": "FAQ first",
+    "provider": "Provider",
+    "providerValue": "Configurable"
+  },
+  "widget": {
+    "title": "Widget sandbox",
+    "polling": "Polling",
+    "noConversation": "No active conversation",
+    "conversation": "Conversation",
+    "noMessages": "No messages yet.",
+    "startChat": "Send a message to start the conversation.",
+    "placeholder": "Type your question...",
+    "sending": "Sending",
+    "pipelineTitle": "Reply pipeline",
+    "pipelineActive": "Conversation active.",
+    "pipelineWaiting": "Waiting for first message.",
+    "pipelineSteps": {
+      "httpMessage": "HTTP message",
+      "redisStream": "Redis stream",
+      "workerReply": "Worker reply",
+      "aiLog": "AI log"
+    },
+    "faqTitle": "Quick answers",
+    "faqSubtitle": "Pick a question to test FAQ matching.",
+    "faqEmpty": "No FAQ entries configured."
+  },
+  "admin": {
+    "accessTitle": "Admin access",
+    "accessSubtitle": "Local control plane for the widget MVP.",
+    "tokenPlaceholder": "Admin Token",
+    "faqTitle": "FAQ knowledge",
+    "faqEntries": "entries",
+    "questionPlaceholder": "Question",
+    "answerPlaceholder": "Answer",
+    "keywordsPlaceholder": "Keywords, comma separated",
+    "noFaq": "No FAQ entries yet.",
+    "conversationsTitle": "Conversations",
+    "noConversations": "No conversations yet.",
+    "noMessages": "No messages",
+    "logsTitle": "AI logs",
+    "noLogs": "No API logs yet."
+  },
+  "errors": {
+    "tokenRequired": "Admin token is required.",
+    "loadFailed": "Failed to load admin data.",
+    "faqRequired": "Question and answer are required.",
+    "saveFailed": "Failed to save FAQ.",
+    "sendFailed": "Failed to send message."
+  }
+}
