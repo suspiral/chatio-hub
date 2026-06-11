@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestEncryptDecrypt(t *testing.T) {
 	key := "12345678901234567890123456789012" // exactly 32 bytes
@@ -15,6 +18,10 @@ func TestEncryptDecrypt(t *testing.T) {
 		t.Fatal("encrypted should not equal plaintext")
 	}
 
+	if !strings.HasPrefix(encrypted, "enc:v1:") {
+		t.Fatalf("encrypted should have enc:v1: prefix, got: %s", encrypted)
+	}
+
 	decrypted, err := DecryptSecret(encrypted, key)
 	if err != nil {
 		t.Fatalf("decrypt failed: %v", err)
@@ -22,6 +29,21 @@ func TestEncryptDecrypt(t *testing.T) {
 
 	if decrypted != plaintext {
 		t.Fatalf("decrypted mismatch: got %q, want %q", decrypted, plaintext)
+	}
+}
+
+func TestDecryptLegacyPlaintext(t *testing.T) {
+	key := "12345678901234567890123456789012"
+	legacy := "plaintext-api-key-without-prefix"
+
+	// Should return as-is for backward compatibility
+	decrypted, err := DecryptSecret(legacy, key)
+	if err != nil {
+		t.Fatalf("decrypt legacy failed: %v", err)
+	}
+
+	if decrypted != legacy {
+		t.Fatalf("legacy plaintext should return as-is, got %q", decrypted)
 	}
 }
 
