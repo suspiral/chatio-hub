@@ -1,8 +1,10 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -206,24 +208,41 @@ func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 		return
 	}
 
+	apiKeyChanged := strings.TrimSpace(req.APIKey) != ""
 	settings := model.AIProviderSettings{
 		Name:           req.Name,
 		ProviderType:   req.ProviderType,
 		BaseURL:        req.BaseURL,
 		Model:          req.Model,
-		APIKey:         req.APIKey,
+		APIKey:         strings.TrimSpace(req.APIKey),
 		TimeoutSeconds: req.TimeoutSeconds,
 		Enabled:        req.Enabled,
 	}
 
 	item, err := h.admin.UpdateAIProviderSettings(c.Request.Context(), settings)
 	if err != nil {
+		slog.Error("update ai provider settings failed",
+			"provider", req.ProviderType,
+			"model", req.Model,
+			"base_url", req.BaseURL,
+			"enabled", req.Enabled,
+			"api_key_changed", apiKeyChanged,
+			"err", err,
+		)
 		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 	// Mask API key in response
 	hasAPIKey := item.APIKey != ""
 	item.APIKey = ""
+	slog.Info("ai provider settings updated",
+		"provider", item.ProviderType,
+		"model", item.Model,
+		"base_url", item.BaseURL,
+		"enabled", item.Enabled,
+		"has_api_key", hasAPIKey,
+		"api_key_changed", apiKeyChanged,
+	)
 	respondOK(c, gin.H{
 		"id":              item.ID,
 		"name":            item.Name,

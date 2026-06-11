@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"chatio-hub/backend/internal/model"
@@ -104,6 +105,11 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("widget message queued for ai reply",
+		"conversation_id", message.ConversationID,
+		"message_id", message.ID,
+		"content_length", len([]rune(input.Content)),
+	)
 
 	return message, nil
 }

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -83,6 +85,10 @@ var providerMetadata = map[string]ProviderMetadata{
 		Description:    "Google Gemini via generateContent API",
 	},
 }
+
+const maxProviderErrorBodyBytes = 2048
+
+var sensitiveLogValuePattern = regexp.MustCompile(`(?i)((api[_-]?key|authorization|x-api-key|x-goog-api-key|token|secret)"?\s*[:=]\s*"?)[^",\s}]+`)
 
 type Router struct{}
 
@@ -174,12 +180,12 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 	client := http.Client{Timeout: time.Duration(settings.TimeoutSeconds) * time.Second}
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("openai_compatible request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("model api returned status %d", resp.StatusCode)
+		return nil, providerHTTPError("openai_compatible", resp)
 	}
 
 	var parsed struct {
@@ -266,7 +272,7 @@ func callAnthropic(ctx context.Context, req GenerateReplyRequest) (*GenerateRepl
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("anthropic api returned status %d", resp.StatusCode)
+		return nil, providerHTTPError("anthropic", resp)
 	}
 
 	var parsed struct {
@@ -364,7 +370,7 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("gemini api returned status %d", resp.StatusCode)
+		return nil, providerHTTPError("gemini", resp)
 	}
 
 	var parsed struct {
@@ -420,4 +426,35 @@ func estimateTokens(text string) int {
 	}
 	// The mock provider has no tokenizer; this rough estimate is only for demo logs.
 	return len([]rune(text)) / 2
+}
+
+func providerHTTPError(provider string, resp *http.Response) error {
+	body := readProviderErrorBody(resp)
+	if body == "" {
+		return fmt.Errorf("%s api returned status %d", provider, resp.StatusCode)
+	}
+	return fmt.Errorf("%s api returned status %d: %s", provider, resp.StatusCode, body)
+}
+
+func readProviderErrorBody(resp *http.Response) string {
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderErrorBodyBytes+1))
+	if err != nil {
+		return ""
+	}
+
+	truncated := len(data) > maxProviderErrorBodyBytes
+	if truncated {
+		data = data[:maxProviderErrorBodyBytes]
+	}
+
+	body := strings.TrimSpace(string(data))
+	if body == "" {
+		return ""
+	}
+	body = strings.Join(strings.Fields(body), " ")
+	body = sensitiveLogValuePattern.ReplaceAllString(body, "${1}[REDACTED]")
+	if truncated {
+		body += " ...[truncated]"
+	}
+	return body
 }

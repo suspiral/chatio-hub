@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -37,6 +37,11 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 	if err := s.queue.EnsureGroup(ctx); err != nil {
 		return err
 	}
+	slog.Info("ai worker queue ready",
+		"stream", queue.AIReplyStream,
+		"group", queue.AIWorkerGroup,
+		"consumer", consumer,
+	)
 
 	for {
 		select {
@@ -59,23 +64,50 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 			}
 			if err.Error() == "NOGROUP No such key 'ai.reply.requested' or consumer group 'ai-workers' in XREADGROUP with GROUP option" {
 				if initErr := s.queue.EnsureGroup(ctx); initErr != nil {
-					log.Printf("recreate ai queue group: %v", initErr)
+					slog.Error("recreate ai queue group failed",
+						"stream", queue.AIReplyStream,
+						"group", queue.AIWorkerGroup,
+						"err", initErr,
+					)
 				}
 				continue
 			}
-			log.Printf("read ai queue: %v", err)
+			slog.Error("read ai queue failed",
+				"stream", queue.AIReplyStream,
+				"group", queue.AIWorkerGroup,
+				"consumer", consumer,
+				"err", err,
+			)
 			continue
 		}
 
 		for _, stream := range streams {
 			for _, message := range stream.Messages {
 				task := queue.TaskFromMessage(message)
+				slog.Info("ai task received",
+					"stream_id", message.ID,
+					"task_id", task.TaskID,
+					"conversation_id", task.ConversationID,
+					"message_id", task.MessageID,
+					"retry_count", task.RetryCount,
+					"consumer", consumer,
+				)
 				if err := s.HandleTask(ctx, task); err != nil {
-					log.Printf("handle ai task %s: %v", task.TaskID, err)
+					slog.Error("handle ai task failed",
+						"task_id", task.TaskID,
+						"conversation_id", task.ConversationID,
+						"message_id", task.MessageID,
+						"retry_count", task.RetryCount,
+						"err", err,
+					)
 					continue
 				}
 				if err := redisClient.XAck(ctx, queue.AIReplyStream, queue.AIWorkerGroup, message.ID).Err(); err != nil {
-					log.Printf("ack ai task %s: %v", task.TaskID, err)
+					slog.Error("ack ai task failed",
+						"stream_id", message.ID,
+						"task_id", task.TaskID,
+						"err", err,
+					)
 				}
 			}
 		}
@@ -83,11 +115,25 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 }
 
 func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) error {
+	start := time.Now()
+	retryCount, _ := strconv.Atoi(task.RetryCount)
+	slog.Info("ai task started",
+		"task_id", task.TaskID,
+		"conversation_id", task.ConversationID,
+		"message_id", task.MessageID,
+		"retry_count", retryCount,
+	)
+
 	exists, err := s.repos.AssistantReplyExists(ctx, task.MessageID)
 	if err != nil {
 		return err
 	}
 	if exists {
+		slog.Info("ai task skipped because assistant reply already exists",
+			"task_id", task.TaskID,
+			"conversation_id", task.ConversationID,
+			"message_id", task.MessageID,
+		)
 		return nil
 	}
 
@@ -115,6 +161,17 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 	if err != nil {
 		return err
 	}
+	slog.Info("ai provider settings loaded",
+		"task_id", task.TaskID,
+		"provider", settings.ProviderType,
+		"model", settings.Model,
+		"base_url", settings.BaseURL,
+		"enabled", settings.Enabled,
+		"has_api_key", settings.APIKey != "",
+		"timeout_seconds", settings.TimeoutSeconds,
+		"history_messages", len(messages),
+		"faq_matches", len(faqs),
+	)
 	if !settings.Enabled {
 		return fmt.Errorf("ai provider is disabled")
 	}
@@ -153,6 +210,15 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		message := err.Error()
 		errorCode = &code
 		errorMessage = &message
+		slog.Warn("ai reply generation failed",
+			"task_id", task.TaskID,
+			"conversation_id", task.ConversationID,
+			"message_id", task.MessageID,
+			"provider", settings.ProviderType,
+			"model", settings.Model,
+			"retry_count", retryCount,
+			"err", err,
+		)
 	} else {
 		provider = resp.Provider
 		modelName = resp.Model
@@ -171,6 +237,18 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			return createErr
 		}
 		s.publishMessagePush(ctx, assistantMsg)
+		slog.Info("ai reply generated",
+			"task_id", task.TaskID,
+			"conversation_id", task.ConversationID,
+			"message_id", task.MessageID,
+			"assistant_message_id", assistantMsg.ID,
+			"provider", provider,
+			"model", modelName,
+			"latency_ms", latencyMS,
+			"input_tokens", inputTokens,
+			"output_tokens", outputTokens,
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
 	}
 
 	messageID := task.MessageID
@@ -187,16 +265,49 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		ErrorCode:      errorCode,
 		ErrorMessage:   errorMessage,
 	}); logErr != nil {
+		slog.Error("create ai api log failed",
+			"task_id", task.TaskID,
+			"conversation_id", task.ConversationID,
+			"message_id", task.MessageID,
+			"provider", provider,
+			"model", modelName,
+			"status", status,
+			"err", logErr,
+		)
 		return logErr
 	}
 
 	if err != nil {
-		retryCount, _ := strconv.Atoi(task.RetryCount)
 		if retryCount < maxAIReplyRetries {
 			task.RetryCount = strconv.Itoa(retryCount + 1)
 			// Re-enqueue a new task rather than sleeping inside the consumer loop.
-			return s.queue.Enqueue(ctx, task)
+			if enqueueErr := s.queue.Enqueue(ctx, task); enqueueErr != nil {
+				slog.Error("ai retry enqueue failed",
+					"task_id", task.TaskID,
+					"conversation_id", task.ConversationID,
+					"message_id", task.MessageID,
+					"next_retry_count", task.RetryCount,
+					"err", enqueueErr,
+				)
+				return enqueueErr
+			}
+			slog.Warn("ai task retry scheduled",
+				"task_id", task.TaskID,
+				"conversation_id", task.ConversationID,
+				"message_id", task.MessageID,
+				"next_retry_count", task.RetryCount,
+				"max_retries", maxAIReplyRetries,
+			)
+			return nil
 		}
+		slog.Error("ai task exhausted retries; creating fallback reply",
+			"task_id", task.TaskID,
+			"conversation_id", task.ConversationID,
+			"message_id", task.MessageID,
+			"retry_count", retryCount,
+			"max_retries", maxAIReplyRetries,
+			"err", err,
+		)
 		return s.createFallbackReply(ctx, task.MessageID, task.ConversationID)
 	}
 
@@ -205,7 +316,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 
 func (s *WorkerService) createFallbackReply(ctx context.Context, messageID string, conversationID string) error {
 	replyTo := messageID
-	_, err := s.repos.CreateMessage(ctx, model.Message{
+	assistantMsg, err := s.repos.CreateMessage(ctx, model.Message{
 		ConversationID:   conversationID,
 		SenderType:       model.MessageSenderAssistant,
 		Content:          "抱歉，我暂时无法生成回复。你可以稍后再试，或联系人工支持继续处理。",
@@ -213,8 +324,18 @@ func (s *WorkerService) createFallbackReply(ctx context.Context, messageID strin
 		ReplyToMessageID: &replyTo,
 	})
 	if err != nil {
+		slog.Error("create ai fallback reply failed",
+			"conversation_id", conversationID,
+			"message_id", messageID,
+			"err", err,
+		)
 		return err
 	}
+	slog.Info("ai fallback reply created",
+		"conversation_id", conversationID,
+		"message_id", messageID,
+		"assistant_message_id", assistantMsg.ID,
+	)
 	return nil
 }
 
@@ -233,12 +354,19 @@ func (s *WorkerService) publishMessagePush(ctx context.Context, msg *model.Messa
 
 	payload, err := json.Marshal(event)
 	if err != nil {
-		log.Printf("marshal message push event: %v", err)
+		slog.Error("marshal message push event failed",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"err", err,
+		)
 		return
 	}
 
 	if err := s.redis.Publish(ctx, "chatio.message.push", payload).Err(); err != nil {
-		log.Printf("publish message push: %v", err)
+		slog.Error("publish message push failed",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"err", err,
+		)
 	}
 }
-
