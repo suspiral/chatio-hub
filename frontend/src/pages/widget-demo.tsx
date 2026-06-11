@@ -68,7 +68,7 @@ export function WidgetDemo() {
         setMessages((prev) => prev.filter((message) => message.id !== tempID))
         setContent(text)
       }
-      setError(err instanceof Error ? err.message : "发送失败")
+      setError(err instanceof Error ? err.message : "Failed to send message.")
     } finally {
       setSending(false)
     }
@@ -113,8 +113,8 @@ export function WidgetDemo() {
                 <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
                   <MessageSquare className="h-5 w-5" />
                 </div>
-                <p className="text-sm font-medium text-slate-800">No messages yet</p>
-                <p className="mt-1 text-sm leading-6 text-slate-500">Start a widget conversation to inspect the reply flow.</p>
+                <p className="text-sm font-medium text-slate-800">No messages yet.</p>
+                <p className="mt-1 text-sm leading-6 text-slate-500">Send a message to start the conversation.</p>
               </div>
             </div>
           ) : (
@@ -195,7 +195,7 @@ function PipelinePanel({ active, messageCount }: { active: boolean; messageCount
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-950">Reply pipeline</h3>
-          <p className="mt-1 text-xs leading-5 text-slate-500">{active ? "Conversation active" : "Waiting for first message"}</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">{active ? "Conversation active." : "Waiting for first message."}</p>
         </div>
         <Sparkles className="h-4 w-4 text-slate-400" />
       </div>

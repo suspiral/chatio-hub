@@ -23,7 +23,7 @@ export function AdminPanel() {
   async function refreshAll(nextToken = token) {
     const trimmedToken = nextToken.trim()
     if (!trimmedToken) {
-      setError("Admin Token 不能为空")
+      setError("Admin token is required.")
       return
     }
 
@@ -40,7 +40,7 @@ export function AdminPanel() {
       setConversations(conversationResult.items)
       setLogs(logResult.items)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "加载管理数据失败")
+      setError(err instanceof Error ? err.message : "Failed to load admin data.")
     } finally {
       setLoading(false)
     }
@@ -50,7 +50,7 @@ export function AdminPanel() {
     const question = newQuestion.trim()
     const answer = newAnswer.trim()
     if (!question || !answer) {
-      setError("问题和答案都不能为空")
+      setError("Question and answer are required.")
       return
     }
 
@@ -69,7 +69,7 @@ export function AdminPanel() {
       setNewKeywords("")
       await refreshAll()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存 FAQ 失败")
+      setError(err instanceof Error ? err.message : "Failed to save FAQ.")
     } finally {
       setLoading(false)
     }

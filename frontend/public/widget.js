@@ -63,7 +63,7 @@
     "<header class='header'><div><p class='title'></p><p class='status'></p></div><button class='close' type='button' aria-label='Close chat'>x</button></header>",
     "<div class='messages' role='log' aria-live='polite'></div>",
     "<p class='error'></p>",
-    "<form class='composer'><input class='input' autocomplete='off' placeholder='Type your question' maxlength='1000' /><button class='send' type='submit'>Send</button></form>",
+    "<form class='composer'><input class='input' autocomplete='off' placeholder='Type your question...' maxlength='1000' /><button class='send' type='submit'>Send</button></form>",
     "</section>",
     "</div>",
   ].join("");
