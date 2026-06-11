@@ -42,7 +42,8 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 			Consumer: consumer,
 			Streams:  []string{queue.AIReplyStream, ">"},
 			Count:    1,
-			Block:    5 * time.Second,
+			// Blocking keeps the loop idle without busy polling when there is no work.
+			Block: 5 * time.Second,
 		}).Result()
 		if err != nil {
 			if err == redis.Nil {
@@ -76,6 +77,8 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		return nil
 	}
 
+	// The worker rebuilds context from PostgreSQL instead of trusting the queue
+	// payload, because the stream only carries IDs and may be retried later.
 	messages, err := s.repos.ListRecentMessages(ctx, task.ConversationID, 20)
 	if err != nil {
 		return err
@@ -165,6 +168,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		retryCount, _ := strconv.Atoi(task.RetryCount)
 		if retryCount < 3 {
 			task.RetryCount = strconv.Itoa(retryCount + 1)
+			// Re-enqueue a new task rather than sleeping inside the consumer loop.
 			return s.queue.Enqueue(ctx, task)
 		}
 		return nil

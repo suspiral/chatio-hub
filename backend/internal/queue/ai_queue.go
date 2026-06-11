@@ -29,6 +29,8 @@ func NewAIQueue(redisClient *redis.Client) *AIQueue {
 }
 
 func (q *AIQueue) EnsureGroup(ctx context.Context) error {
+	// MkStream lets a fresh Redis instance create the stream lazily on startup.
+	// BUSYGROUP is expected after the first server/worker has initialized it.
 	err := q.redis.XGroupCreateMkStream(ctx, AIReplyStream, AIWorkerGroup, "0").Err()
 	if err != nil && err.Error() != "BUSYGROUP Consumer Group name already exists" {
 		return fmt.Errorf("create ai worker group: %w", err)
@@ -37,6 +39,8 @@ func (q *AIQueue) EnsureGroup(ctx context.Context) error {
 }
 
 func (q *AIQueue) Enqueue(ctx context.Context, task AIReplyTask) error {
+	// The stream stores only task references; conversation/message data stays in
+	// PostgreSQL so retries always read the latest persisted state.
 	_, err := q.redis.XAdd(ctx, &redis.XAddArgs{
 		Stream: AIReplyStream,
 		Values: map[string]any{

@@ -22,6 +22,7 @@ func main() {
 	flag.Parse()
 
 	if *healthcheck {
+		// Docker uses the same binary for health checks, avoiding a second helper image.
 		runHealthcheck()
 		return
 	}
@@ -48,6 +49,7 @@ func main() {
 		}
 	}()
 
+	// The HTTP server owns public/admin APIs; background AI work is handled by worker.
 	router := api.NewRouter(api.RouterConfig{
 		App:        cfg.App,
 		CORS:       cfg.CORS,

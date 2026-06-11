@@ -26,6 +26,8 @@ func NewID() string {
 }
 
 func (r *Repository) Migrate(ctx context.Context) error {
+	// Server and worker may start at the same time in Docker Compose.
+	// The advisory lock keeps schema creation serialized across processes.
 	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_lock(42424201)`); err != nil {
 		return fmt.Errorf("acquire migration lock: %w", err)
 	}
@@ -138,6 +140,8 @@ func (r *Repository) Migrate(ctx context.Context) error {
 }
 
 func (r *Repository) seedDefaults(ctx context.Context) error {
+	// Seed records make the local demo usable immediately after the first boot.
+	// They are no-ops on later starts because of the conflict/exists checks.
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO widget_settings (
 			id, site_key, site_name, welcome_message, primary_color,
@@ -294,6 +298,8 @@ func (r *Repository) ListConversations(ctx context.Context, page int, pageSize i
 		return nil, 0, err
 	}
 
+	// The lateral join reads the latest message once per conversation so the
+	// admin list can show a useful preview without loading every message.
 	args = append(args, pageSize, offset)
 	querySQL := fmt.Sprintf(`
 		SELECT c.id, c.visitor_id, c.channel, c.status, c.title, COALESCE(lm.content, ''),
@@ -373,6 +379,8 @@ func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*mod
 }
 
 func (r *Repository) AssistantReplyExists(ctx context.Context, userMessageID string) (bool, error) {
+	// Worker retries should not create multiple assistant replies for the same
+	// user message, so reply_to_message_id is used as the idempotency anchor.
 	var exists bool
 	err := r.db.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -426,6 +434,8 @@ func (r *Repository) ListRecentMessages(ctx context.Context, conversationID stri
 	if limit <= 0 {
 		limit = 20
 	}
+	// Fetch newest rows first for the limit, then reorder ascending so the
+	// prompt/history is sent to the model in natural conversation order.
 	rows, err := r.db.Query(ctx, `
 		SELECT id, conversation_id, sender_type, content, status, external_id,
 			reply_to_message_id, created_at, updated_at
@@ -654,6 +664,7 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 			name = EXCLUDED.name,
 			provider_type = EXCLUDED.provider_type,
 			base_url = EXCLUDED.base_url,
+			-- Empty api_key means "keep the current secret" when updating settings.
 			api_key_encrypted = COALESCE(NULLIF(EXCLUDED.api_key_encrypted, ''), ai_provider_settings.api_key_encrypted),
 			model = EXCLUDED.model,
 			headers = EXCLUDED.headers,

@@ -49,6 +49,7 @@ func main() {
 		consumer = "worker-1"
 	}
 
+	// The worker process has no HTTP surface; it only consumes Redis Stream jobs.
 	log.Printf("chatio-hub worker started as %s", consumer)
 	if err := services.Worker.Run(ctx, redisClient, consumer); err != nil && err != context.Canceled {
 		log.Fatalf("worker stopped: %v", err)

@@ -47,6 +47,7 @@ func NewRouter() *Router {
 func (r *Router) GenerateReply(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {
 	switch req.ProviderSettings.ProviderType {
 	case "", "mock":
+		// Mock keeps the full product pipeline usable without a real model key.
 		return mockReply(req), nil
 	case "openai_compatible":
 		return callOpenAICompatible(ctx, req)
@@ -84,6 +85,8 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		return nil, fmt.Errorf("model is required")
 	}
 
+	// OpenAI-compatible gateways expect the system instruction and FAQ context
+	// to be sent as a normal chat message list.
 	messages := []Message{{Role: "system", Content: buildSystemPrompt(req)}}
 	messages = append(messages, req.History...)
 	messages = append(messages, Message{Role: "user", Content: req.CurrentMessage})
@@ -167,5 +170,6 @@ func estimateTokens(text string) int {
 	if text == "" {
 		return 0
 	}
+	// The mock provider has no tokenizer; this rough estimate is only for demo logs.
 	return len([]rune(text)) / 2
 }

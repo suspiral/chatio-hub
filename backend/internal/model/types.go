@@ -84,10 +84,11 @@ type WidgetSettings struct {
 }
 
 type AIProviderSettings struct {
-	ID              string            `json:"id"`
-	Name            string            `json:"name"`
-	ProviderType    string            `json:"provider_type"`
-	BaseURL         string            `json:"base_url"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	ProviderType string `json:"provider_type"`
+	BaseURL      string `json:"base_url"`
+	// APIKey is accepted on writes but never returned by JSON responses.
 	APIKey          string            `json:"-"`
 	Model           string            `json:"model"`
 	Headers         map[string]string `json:"headers,omitempty"`

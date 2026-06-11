@@ -29,6 +29,7 @@ export default function App() {
 }
 
 function WidgetDemo() {
+  // The demo keeps a stable local visitor id so refreshes continue the same browser session.
   const visitorId = useMemo(() => {
     const key = "chatio_demo_visitor_id";
     const existing = localStorage.getItem(key);
@@ -70,6 +71,7 @@ function WidgetDemo() {
   }
 
   useEffect(() => {
+    // Polling is a temporary MVP path; the real widget can replace this with WebSocket/SSE.
     const timer = window.setInterval(() => {
       void refreshMessages();
     }, 2000);

@@ -61,6 +61,8 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 		externalIDPtr = &externalID
 	}
 
+	// client_message_id becomes external_id in storage. This gives the widget a
+	// safe retry path if the HTTP request succeeds but the browser misses the response.
 	message, err := s.repos.CreateMessage(ctx, model.Message{
 		ConversationID: input.ConversationID,
 		SenderType:     model.MessageSenderVisitor,
@@ -75,6 +77,8 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	if err := s.queue.EnsureGroup(ctx); err != nil {
 		return nil, err
 	}
+	// AI reply generation is queued after the user message is persisted. The
+	// request can return quickly while the worker handles the slow model call.
 	err = s.queue.Enqueue(ctx, queue.AIReplyTask{
 		TaskID:         repository.NewID(),
 		ConversationID: input.ConversationID,

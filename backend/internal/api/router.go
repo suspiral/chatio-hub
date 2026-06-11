@@ -45,11 +45,13 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 	apiGroup := router.Group("/api")
 	{
+		// System routes are intentionally public for Docker and deployment probes.
 		system := apiGroup.Group("/system")
 		{
 			system.GET("/health", systemHandler.Health)
 			system.GET("/ready", systemHandler.Ready)
 		}
+		// Widget routes are the customer-facing surface used by the embedded chat client.
 		widget := apiGroup.Group("/widget")
 		{
 			widget.GET("/config", widgetHandler.GetConfig)
@@ -57,6 +59,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			widget.POST("/messages", widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
 		}
+		// Admin routes require the shared admin token until a real auth layer is added.
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))
 		{
