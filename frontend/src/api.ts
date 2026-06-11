@@ -10,6 +10,7 @@ type ApiResponse<T> = {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   // Backend responses use one envelope shape, so callers only deal with typed data.
   const response = await fetch(`${API_BASE}${path}`, {
+    mode: 'cors',
     ...options,
     headers: {
       "Content-Type": "application/json",

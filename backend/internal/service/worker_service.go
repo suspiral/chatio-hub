@@ -57,6 +57,12 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 			if err == redis.Nil {
 				continue
 			}
+			if err.Error() == "NOGROUP No such key 'ai.reply.requested' or consumer group 'ai-workers' in XREADGROUP with GROUP option" {
+				if initErr := s.queue.EnsureGroup(ctx); initErr != nil {
+					log.Printf("recreate ai queue group: %v", initErr)
+				}
+				continue
+			}
 			log.Printf("read ai queue: %v", err)
 			continue
 		}
