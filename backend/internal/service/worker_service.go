@@ -109,6 +109,9 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 	if err != nil {
 		return err
 	}
+	if !settings.Enabled {
+		return fmt.Errorf("ai provider is disabled")
+	}
 
 	history := make([]ai.Message, 0, len(messages))
 	for _, msg := range messages {

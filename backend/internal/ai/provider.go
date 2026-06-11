@@ -345,15 +345,16 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 		return nil, err
 	}
 
-	// Gemini uses API key in query parameter
-	endpoint := fmt.Sprintf("%s/models/%s:generateContent?key=%s",
-		strings.TrimRight(baseURL, "/"), settings.Model, settings.APIKey)
+	// Use header for API key to avoid logging in URLs
+	endpoint := fmt.Sprintf("%s/models/%s:generateContent",
+		strings.TrimRight(baseURL, "/"), settings.Model)
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-goog-api-key", settings.APIKey)
 
 	client := http.Client{Timeout: time.Duration(settings.TimeoutSeconds) * time.Second}
 	resp, err := client.Do(httpReq)

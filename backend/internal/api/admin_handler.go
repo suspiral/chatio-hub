@@ -192,12 +192,31 @@ func (h *AdminHandler) GetAIProviderSettings(c *gin.Context) {
 }
 
 func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
-	var req model.AIProviderSettings
+	var req struct {
+		Name           string `json:"name"`
+		ProviderType   string `json:"provider_type"`
+		BaseURL        string `json:"base_url"`
+		Model          string `json:"model"`
+		APIKey         string `json:"api_key"`
+		TimeoutSeconds int    `json:"timeout_seconds"`
+		Enabled        bool   `json:"enabled"`
+	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	item, err := h.admin.UpdateAIProviderSettings(c.Request.Context(), req)
+
+	settings := model.AIProviderSettings{
+		Name:           req.Name,
+		ProviderType:   req.ProviderType,
+		BaseURL:        req.BaseURL,
+		Model:          req.Model,
+		APIKey:         req.APIKey,
+		TimeoutSeconds: req.TimeoutSeconds,
+		Enabled:        req.Enabled,
+	}
+
+	item, err := h.admin.UpdateAIProviderSettings(c.Request.Context(), settings)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return

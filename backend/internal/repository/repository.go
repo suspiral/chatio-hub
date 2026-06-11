@@ -677,8 +677,7 @@ func (r *Repository) GetAIProviderSettings(ctx context.Context) (*model.AIProvid
 		SELECT id, name, provider_type, base_url, api_key_encrypted, model, headers,
 			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
 		FROM ai_provider_settings
-		WHERE enabled = true
-		ORDER BY created_at ASC
+		ORDER BY created_at DESC
 		LIMIT 1
 	`)
 	return scanAIProviderSettings(row)
