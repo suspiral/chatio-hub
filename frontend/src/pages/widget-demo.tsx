@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BookOpen, CheckCircle2, Circle, MessageSquare, RefreshCw, Send, Sparkles } from "lucide-react"
+import { BookOpen, CheckCircle2, Circle, MessageSquare, RefreshCw, Send, Workflow } from "lucide-react"
 import { Conversation, FAQ, Message, api } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -87,16 +87,16 @@ export function WidgetDemo() {
 
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-zinc-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-slate-950">Widget sandbox</h3>
-              <Badge variant="secondary" className="border border-slate-200 bg-slate-50 text-slate-600">
-                Polling
+              <h3 className="text-sm font-semibold text-zinc-950">Web widget channel</h3>
+              <Badge variant="secondary" className="border border-zinc-200 bg-zinc-50 text-zinc-600">
+                Live polling
               </Badge>
             </div>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-zinc-500">
               {conversation ? `Conversation ${conversation.id.slice(0, 8)}` : "No active conversation"}
             </p>
           </div>
@@ -106,15 +106,15 @@ export function WidgetDemo() {
           </Button>
         </div>
 
-        <div className="h-[500px] overflow-auto bg-[#fafafa] px-5 py-5">
+        <div className="h-[240px] overflow-auto bg-[#fbfbfb] px-5 py-5 sm:h-[300px] md:h-[400px]">
           {messages.length === 0 ? (
             <div className="flex h-full items-center justify-center">
               <div className="max-w-sm text-center">
-                <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
+                <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500">
                   <MessageSquare className="h-5 w-5" />
                 </div>
-                <p className="text-sm font-medium text-slate-800">No messages yet</p>
-                <p className="mt-1 text-sm leading-6 text-slate-500">Start a widget conversation to inspect the reply flow.</p>
+                <p className="text-sm font-medium text-zinc-800">No messages yet</p>
+                <p className="mt-1 text-sm leading-6 text-zinc-500">Send a visitor question to inspect the reply flow.</p>
               </div>
             </div>
           ) : (
@@ -131,7 +131,7 @@ export function WidgetDemo() {
           <div className="border-t border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">{error}</div>
         )}
 
-        <div className="border-t border-slate-200 bg-white p-4">
+        <div className="border-t border-zinc-200 bg-white p-4">
           <div className="flex gap-2">
             <Input
               value={content}
@@ -142,8 +142,8 @@ export function WidgetDemo() {
                   void sendMessage()
                 }
               }}
-              placeholder="Ask about private deployment..."
-              className="h-10 flex-1 border-slate-200 bg-slate-50"
+              placeholder="Ask about deployment, pricing, or support..."
+              className="h-10 flex-1 border-zinc-200 bg-zinc-50"
             />
             <Button onClick={sendMessage} disabled={sending} className="h-10 px-4">
               <Send className="h-4 w-4" />
@@ -167,12 +167,12 @@ function MessageBubble({ message }: { message: Message }) {
   return (
     <div className={`flex ${isVisitor ? "justify-end" : "justify-start"}`}>
       <div className={`max-w-[76%] ${isVisitor ? "text-right" : "text-left"}`}>
-        <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">{message.sender_type}</div>
+        <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-zinc-400">{message.sender_type}</div>
         <div
           className={`rounded-2xl px-3.5 py-2.5 text-sm leading-6 shadow-sm ${
             isVisitor
-              ? "rounded-br-md bg-slate-950 text-white"
-              : "rounded-bl-md border border-slate-200 bg-white text-slate-800"
+              ? "rounded-br-md bg-zinc-950 text-white"
+              : "rounded-bl-md border border-zinc-200 bg-white text-zinc-800"
           }`}
         >
           {message.content}
@@ -191,20 +191,20 @@ function PipelinePanel({ active, messageCount }: { active: boolean; messageCount
   ]
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <section className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-950">Reply pipeline</h3>
-          <p className="mt-1 text-xs leading-5 text-slate-500">{active ? "Conversation active" : "Waiting for first message"}</p>
+          <h3 className="text-sm font-semibold text-zinc-950">Reply pipeline</h3>
+          <p className="mt-1 text-xs leading-5 text-zinc-500">{active ? "Conversation active" : "Waiting for first message"}</p>
         </div>
-        <Sparkles className="h-4 w-4 text-slate-400" />
+        <Workflow className="h-4 w-4 text-zinc-400" />
       </div>
 
-      <div className="mt-4 divide-y divide-slate-100">
+      <div className="mt-4 divide-y divide-zinc-100">
         {steps.map((step) => (
           <div key={step.label} className="flex items-center justify-between py-2.5 text-sm">
-            <span className="text-slate-600">{step.label}</span>
-            {step.done ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Circle className="h-4 w-4 text-slate-300" />}
+            <span className="text-zinc-600">{step.label}</span>
+            {step.done ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Circle className="h-4 w-4 text-zinc-300" />}
           </div>
         ))}
       </div>
@@ -236,14 +236,14 @@ function FAQSidebar({ onPickQuestion }: { onPickQuestion: (question: string) => 
   }, [])
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+    <section className="rounded-xl border border-zinc-200 bg-white shadow-sm">
+      <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-5 py-4">
         <div>
           <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-slate-500" />
-            <h3 className="text-sm font-semibold text-slate-950">FAQ knowledge</h3>
+            <BookOpen className="h-4 w-4 text-zinc-500" />
+            <h3 className="text-sm font-semibold text-zinc-950">FAQ knowledge</h3>
           </div>
-          <p className="mt-1 text-xs text-slate-500">{faqs.length} active entries</p>
+          <p className="mt-1 text-xs text-zinc-500">{faqs.length} active entries</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadFAQs()} disabled={loading}>
           <RefreshCw className="h-4 w-4" />
@@ -262,12 +262,12 @@ function FAQSidebar({ onPickQuestion }: { onPickQuestion: (question: string) => 
             <button
               key={faq.id}
               type="button"
-              className="block w-full border-b border-slate-100 px-5 py-3 text-left transition-colors last:border-b-0 hover:bg-slate-50"
+              className="block w-full border-b border-zinc-100 px-5 py-3 text-left transition-colors last:border-b-0 hover:bg-zinc-50"
               onClick={() => onPickQuestion(faq.question)}
             >
-              <p className="line-clamp-1 text-sm font-medium text-slate-900">{faq.question}</p>
-              <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{faq.answer}</p>
-              <p className="mt-2 text-[11px] text-slate-400">{faq.keywords.join(", ") || "No keywords"}</p>
+              <p className="line-clamp-1 text-sm font-medium text-zinc-900">{faq.question}</p>
+              <p className="mt-1 line-clamp-2 text-xs leading-5 text-zinc-500">{faq.answer}</p>
+              <p className="mt-2 text-[11px] text-zinc-400">{faq.keywords.join(", ") || "No keywords"}</p>
             </button>
           ))
         )}
@@ -277,5 +277,5 @@ function FAQSidebar({ onPickQuestion }: { onPickQuestion: (question: string) => 
 }
 
 function EmptyRow({ text }: { text: string }) {
-  return <div className="px-5 py-8 text-center text-sm text-slate-500">{text}</div>
+  return <div className="px-5 py-8 text-center text-sm text-zinc-500">{text}</div>
 }
