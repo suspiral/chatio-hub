@@ -21,6 +21,8 @@ type WorkerService struct {
 	ai    ai.Provider
 }
 
+const maxAIReplyRetries = 3
+
 func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider) *WorkerService {
 	return &WorkerService{repos: repos, queue: aiQueue, ai: aiProvider}
 }
@@ -77,6 +79,11 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		return nil
 	}
 
+	current, err := s.repos.GetMessage(ctx, task.MessageID)
+	if err != nil {
+		return fmt.Errorf("load task message %s: %w", task.MessageID, err)
+	}
+
 	// The worker rebuilds context from PostgreSQL instead of trusting the queue
 	// payload, because the stream only carries IDs and may be retried later.
 	messages, err := s.repos.ListRecentMessages(ctx, task.ConversationID, 20)
@@ -87,7 +94,6 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		return fmt.Errorf("no messages found for conversation %s", task.ConversationID)
 	}
 
-	current := messages[len(messages)-1]
 	faqs, err := s.repos.SearchFAQs(ctx, current.Content, 3)
 	if err != nil {
 		return err
@@ -100,6 +106,9 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 
 	history := make([]ai.Message, 0, len(messages))
 	for _, msg := range messages {
+		if msg.ID == current.ID || msg.CreatedAt.After(current.CreatedAt) {
+			continue
+		}
 		role := "user"
 		if msg.SenderType == model.MessageSenderAssistant {
 			role = "assistant"
@@ -166,13 +175,28 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 
 	if err != nil {
 		retryCount, _ := strconv.Atoi(task.RetryCount)
-		if retryCount < 3 {
+		if retryCount < maxAIReplyRetries {
 			task.RetryCount = strconv.Itoa(retryCount + 1)
 			// Re-enqueue a new task rather than sleeping inside the consumer loop.
 			return s.queue.Enqueue(ctx, task)
 		}
-		return nil
+		return s.createFallbackReply(ctx, task.MessageID, task.ConversationID)
 	}
 
+	return nil
+}
+
+func (s *WorkerService) createFallbackReply(ctx context.Context, messageID string, conversationID string) error {
+	replyTo := messageID
+	_, err := s.repos.CreateMessage(ctx, model.Message{
+		ConversationID:   conversationID,
+		SenderType:       model.MessageSenderAssistant,
+		Content:          "抱歉，我暂时无法生成回复。你可以稍后再试，或联系人工支持继续处理。",
+		Status:           model.MessageStatusFailed,
+		ReplyToMessageID: &replyTo,
+	})
+	if err != nil {
+		return err
+	}
 	return nil
 }

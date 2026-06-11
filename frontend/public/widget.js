@@ -8,7 +8,7 @@
     apiBase: trimTrailingSlash(initialConfig.apiBase || "http://localhost:8080"),
     title: initialConfig.title || "ChatioHub",
     launcherLabel: initialConfig.launcherLabel || "Chat",
-    primaryColor: initialConfig.primaryColor || "#2563eb",
+    primaryColor: initialConfig.primaryColor || "#18181b",
     pollIntervalMs: initialConfig.pollIntervalMs || 2000,
     position: initialConfig.position || "bottom-right",
   };

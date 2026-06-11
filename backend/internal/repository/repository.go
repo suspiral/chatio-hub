@@ -104,7 +104,7 @@ func (r *Repository) Migrate(ctx context.Context) error {
 			site_key TEXT NOT NULL UNIQUE,
 			site_name TEXT NOT NULL,
 			welcome_message TEXT NOT NULL,
-			primary_color TEXT NOT NULL DEFAULT '#2563eb',
+			primary_color TEXT NOT NULL DEFAULT '#18181b',
 			position TEXT NOT NULL DEFAULT 'bottom-right',
 			language TEXT NOT NULL DEFAULT 'zh-CN',
 			allowed_origins TEXT[] NOT NULL DEFAULT '{}',
@@ -147,12 +147,34 @@ func (r *Repository) seedDefaults(ctx context.Context) error {
 			id, site_key, site_name, welcome_message, primary_color,
 			position, language, allowed_origins
 		)
-		VALUES ($1, 'site_demo', 'ChatioHub Demo', '你好，有什么可以帮你？', '#2563eb',
-			'bottom-right', 'zh-CN', ARRAY['http://localhost:5173','http://localhost:3000'])
+		VALUES ($1, 'site_demo', 'ChatioHub Demo', '你好，有什么可以帮你？', '#18181b',
+			'bottom-right', 'zh-CN', ARRAY[
+				'http://localhost:5173',
+				'http://localhost:3000',
+				'http://localhost:3001',
+				'http://localhost:3002',
+				'http://localhost:3003',
+				'http://localhost:3004',
+				'http://127.0.0.1:5173',
+				'http://127.0.0.1:3000',
+				'http://127.0.0.1:3001',
+				'http://127.0.0.1:3002',
+				'http://127.0.0.1:3003',
+				'http://127.0.0.1:3004'
+			])
 		ON CONFLICT (site_key) DO NOTHING
 	`, NewID())
 	if err != nil {
 		return fmt.Errorf("seed widget settings: %w", err)
+	}
+
+	_, err = r.db.Exec(ctx, `
+		UPDATE widget_settings
+		SET primary_color = '#18181b', updated_at = now()
+		WHERE site_key = 'site_demo' AND primary_color = '#2563eb'
+	`)
+	if err != nil {
+		return fmt.Errorf("normalize widget settings: %w", err)
 	}
 
 	_, err = r.db.Exec(ctx, `
@@ -265,6 +287,16 @@ func (r *Repository) GetConversation(ctx context.Context, conversationID string)
 		WHERE c.id = $1 AND c.deleted_at IS NULL
 	`, conversationID)
 	return scanConversation(row)
+}
+
+func (r *Repository) GetMessage(ctx context.Context, messageID string) (*model.Message, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, conversation_id, sender_type, content, status, external_id,
+			reply_to_message_id, created_at, updated_at
+		FROM messages
+		WHERE id = $1 AND deleted_at IS NULL
+	`, messageID)
+	return scanMessage(row)
 }
 
 func (r *Repository) ListConversations(ctx context.Context, page int, pageSize int, status string, keyword string) ([]model.Conversation, int, error) {
@@ -549,7 +581,16 @@ func (r *Repository) SearchFAQs(ctx context.Context, query string, limit int) ([
 		FROM faqs
 		WHERE enabled = true
 			AND deleted_at IS NULL
-			AND (question ILIKE $1 OR answer ILIKE $1 OR $2 = ANY(keywords))
+			AND (
+				question ILIKE $1
+				OR answer ILIKE $1
+				OR EXISTS (
+					SELECT 1
+					FROM unnest(keywords) keyword
+					WHERE keyword <> ''
+						AND ($2 ILIKE '%' || keyword || '%' OR keyword ILIKE $1)
+				)
+			)
 		ORDER BY priority DESC, updated_at DESC
 		LIMIT $3
 	`, like, query, limit)

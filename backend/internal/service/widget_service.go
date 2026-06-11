@@ -41,6 +41,9 @@ func (s *WidgetService) GetConfig(ctx context.Context, siteKey string) (*model.W
 }
 
 func (s *WidgetService) CreateConversation(ctx context.Context, input CreateConversationInput) (*model.Conversation, error) {
+	if err := s.validateSiteKey(ctx, input.SiteKey); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(input.VisitorID) == "" {
 		input.VisitorID = repository.NewID()
 	}
@@ -53,6 +56,19 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	}
 	if strings.TrimSpace(input.Content) == "" {
 		return nil, errors.New("content is required")
+	}
+	if strings.TrimSpace(input.VisitorID) == "" {
+		return nil, errors.New("visitor_id is required")
+	}
+	if err := s.validateSiteKey(ctx, input.SiteKey); err != nil {
+		return nil, err
+	}
+	conversation, err := s.repos.GetConversation(ctx, input.ConversationID)
+	if err != nil {
+		return nil, errors.New("conversation not found")
+	}
+	if conversation.VisitorID != input.VisitorID {
+		return nil, errors.New("conversation does not belong to visitor")
 	}
 
 	externalID := input.ClientMessageID
@@ -94,4 +110,14 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 
 func (s *WidgetService) ListMessages(ctx context.Context, conversationID string, afterID string, limit int) ([]model.Message, error) {
 	return s.repos.ListMessages(ctx, conversationID, afterID, limit)
+}
+
+func (s *WidgetService) validateSiteKey(ctx context.Context, siteKey string) error {
+	if strings.TrimSpace(siteKey) == "" {
+		return errors.New("site_key is required")
+	}
+	if _, err := s.repos.GetWidgetSettings(ctx, siteKey); err != nil {
+		return errors.New("site_key is invalid")
+	}
+	return nil
 }
