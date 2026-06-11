@@ -11,14 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"chatio-hub/backend/internal/model"
+	"chatio-hub/backend/internal/storage"
 )
 
 type Repository struct {
-	db *pgxpool.Pool
+	db            *pgxpool.Pool
+	encryptionKey string
 }
 
-func New(db *pgxpool.Pool) *Repository {
-	return &Repository{db: db}
+func New(db *pgxpool.Pool, encryptionKey string) *Repository {
+	return &Repository{
+		db:            db,
+		encryptionKey: encryptionKey,
+	}
 }
 
 func NewID() string {
@@ -680,7 +685,7 @@ func (r *Repository) GetAIProviderSettings(ctx context.Context) (*model.AIProvid
 		ORDER BY created_at DESC
 		LIMIT 1
 	`)
-	return scanAIProviderSettings(row)
+	return r.scanAIProviderSettingsWithDecryption(row)
 }
 
 func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings model.AIProviderSettings) (*model.AIProviderSettings, error) {
@@ -693,6 +698,15 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 	}
 	headersJSON, _ := json.Marshal(settings.Headers)
 	templateJSON, _ := json.Marshal(settings.RequestTemplate)
+
+	// Encrypt API key if provided
+	encryptedKey := ""
+	if settings.APIKey != "" {
+		encryptedKey, err = storage.EncryptSecret(settings.APIKey, r.encryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encrypt api key: %w", err)
+		}
+	}
 
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO ai_provider_settings (
@@ -715,9 +729,14 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 			updated_at = now()
 		RETURNING id, name, provider_type, base_url, api_key_encrypted, model, headers,
 			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
-	`, settings.ID, settings.Name, settings.ProviderType, settings.BaseURL, settings.APIKey, settings.Model,
+	`, settings.ID, settings.Name, settings.ProviderType, settings.BaseURL, encryptedKey, settings.Model,
 		headersJSON, templateJSON, settings.ResponsePath, settings.TimeoutSeconds, settings.Enabled)
-	return scanAIProviderSettings(row)
+
+	result, err := r.scanAIProviderSettingsWithDecryption(row)
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func scanConversation(row pgx.Row) (*model.Conversation, error) {
@@ -763,6 +782,32 @@ func scanAIProviderSettings(row pgx.Row) (*model.AIProviderSettings, error) {
 	}
 	if len(template) > 0 {
 		_ = json.Unmarshal(template, &item.RequestTemplate)
+	}
+	return &item, nil
+}
+
+func (r *Repository) scanAIProviderSettingsWithDecryption(row pgx.Row) (*model.AIProviderSettings, error) {
+	var item model.AIProviderSettings
+	var headers []byte
+	var template []byte
+	var encryptedKey string
+	err := row.Scan(&item.ID, &item.Name, &item.ProviderType, &item.BaseURL, &encryptedKey, &item.Model, &headers, &template, &item.ResponsePath, &item.TimeoutSeconds, &item.Enabled, &item.CreatedAt, &item.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if len(headers) > 0 {
+		_ = json.Unmarshal(headers, &item.Headers)
+	}
+	if len(template) > 0 {
+		_ = json.Unmarshal(template, &item.RequestTemplate)
+	}
+	// Decrypt API key
+	if encryptedKey != "" {
+		decrypted, err := storage.DecryptSecret(encryptedKey, r.encryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decrypt api key: %w", err)
+		}
+		item.APIKey = decrypted
 	}
 	return &item, nil
 }

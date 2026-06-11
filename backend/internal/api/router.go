@@ -15,12 +15,13 @@ import (
 )
 
 type RouterConfig struct {
-	App        config.AppConfig
-	CORS       config.CORSConfig
-	AdminToken string
-	Postgres   *pgxpool.Pool
-	Redis      *redis.Client
-	WSHub      *websocket.Hub
+	App           config.AppConfig
+	CORS          config.CORSConfig
+	AdminToken    string
+	EncryptionKey string
+	Postgres      *pgxpool.Pool
+	Redis         *redis.Client
+	WSHub         *websocket.Hub
 }
 
 func NewRouter(cfg RouterConfig) *gin.Engine {
@@ -39,7 +40,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		Postgres: cfg.Postgres,
 		Redis:    cfg.Redis,
 	})
-	repos := repository.New(cfg.Postgres)
+	repos := repository.New(cfg.Postgres, cfg.EncryptionKey)
 	services := service.NewContainer(service.ContainerConfig{
 		Repos: repos,
 		Redis: cfg.Redis,

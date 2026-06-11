@@ -35,7 +35,7 @@ func main() {
 		log.Fatalf("connect postgres: %v", err)
 	}
 	defer postgresPool.Close()
-	if err := repository.New(postgresPool).Migrate(ctx); err != nil {
+	if err := repository.New(postgresPool, cfg.EncryptionKey).Migrate(ctx); err != nil {
 		log.Fatalf("run migrations: %v", err)
 	}
 
@@ -51,11 +51,12 @@ func main() {
 
 	// The HTTP server owns public/admin APIs; background AI work is handled by worker.
 	router := api.NewRouter(api.RouterConfig{
-		App:        cfg.App,
-		CORS:       cfg.CORS,
-		AdminToken: cfg.AdminToken,
-		Postgres:   postgresPool,
-		Redis:      redisClient,
+		App:           cfg.App,
+		CORS:          cfg.CORS,
+		AdminToken:    cfg.AdminToken,
+		EncryptionKey: cfg.EncryptionKey,
+		Postgres:      postgresPool,
+		Redis:         redisClient,
 	})
 
 	server := &http.Server{

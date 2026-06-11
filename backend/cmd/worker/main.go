@@ -24,7 +24,7 @@ func main() {
 	}
 	defer postgresPool.Close()
 
-	repos := repository.New(postgresPool)
+	repos := repository.New(postgresPool, cfg.EncryptionKey)
 	if err := repos.Migrate(ctx); err != nil {
 		log.Fatalf("run migrations: %v", err)
 	}
