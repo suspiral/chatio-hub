@@ -81,19 +81,19 @@ export function AdminPanel() {
 
   return (
     <div className="space-y-5">
-      <section className="rounded-xl border border-zinc-200 bg-white shadow-sm">
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-500">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500">
               <KeyRound className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-zinc-950">Admin access</h3>
-              <p className="text-xs text-zinc-500">Local control plane for channels, knowledge, and AI routing.</p>
+              <h3 className="text-sm font-semibold text-slate-950">Admin access</h3>
+              <p className="text-xs text-slate-500">Local control plane for the widget MVP.</p>
             </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row lg:w-[520px]">
-            <Input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Admin Token" className="h-9 bg-zinc-50" />
+            <Input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Admin Token" className="h-9 bg-slate-50" />
             <Button onClick={() => void refreshAll(token)} disabled={loading} className="h-9 sm:w-28">
               <RefreshCw className="h-4 w-4" />
               {loading ? "Loading" : "Refresh"}
@@ -104,11 +104,11 @@ export function AdminPanel() {
       </section>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
-        <section className="rounded-xl border border-zinc-200 bg-white shadow-sm">
+        <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
           <PanelHeader icon={<FileText className="h-4 w-4" />} title="FAQ knowledge" meta={`${faqs.length} entries`} />
 
           <div>
-            <div className="border-b border-zinc-200 bg-zinc-50 p-4">
+            <div className="border-b border-slate-200 bg-slate-50 p-4">
               <div className="grid gap-3 lg:grid-cols-2">
                 <Input placeholder="Question" value={newQuestion} onChange={(e) => setNewQuestion(e.target.value)} className="bg-white" />
                 <Input
@@ -137,17 +137,14 @@ export function AdminPanel() {
                 <EmptyState text="No FAQ entries yet." />
               ) : (
                 faqs.map((faq) => (
-                  <article key={faq.id} className="border-b border-zinc-100 px-5 py-4 last:border-b-0">
+                  <article key={faq.id} className="border-b border-slate-100 px-5 py-4 last:border-b-0">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h4 className="text-sm font-medium text-zinc-950">{faq.question}</h4>
-                        <p className="mt-1 text-sm leading-6 text-zinc-600">{faq.answer}</p>
-                        <p className="mt-2 text-xs text-zinc-400">{faq.keywords.join(", ") || "No keywords"}</p>
+                        <h4 className="text-sm font-medium text-slate-950">{faq.question}</h4>
+                        <p className="mt-1 text-sm leading-6 text-slate-600">{faq.answer}</p>
+                        <p className="mt-2 text-xs text-slate-400">{faq.keywords.join(", ") || "No keywords"}</p>
                       </div>
-                      <Badge
-                        variant="secondary"
-                        className="shrink-0 border border-zinc-200 bg-zinc-50 text-zinc-700"
-                      >
+                      <Badge variant={faq.enabled ? "default" : "secondary"} className="shrink-0">
                         {faq.enabled ? "Enabled" : "Off"}
                       </Badge>
                     </div>
@@ -159,20 +156,20 @@ export function AdminPanel() {
         </section>
 
         <aside className="space-y-5">
-          <section className="rounded-xl border border-zinc-200 bg-white shadow-sm">
+          <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
             <PanelHeader icon={<ListChecks className="h-4 w-4" />} title="Conversations" meta={`${conversations.length} total`} />
             <div className="max-h-[300px] overflow-auto">
               {conversations.length === 0 ? (
                 <EmptyState text="No conversations yet." />
               ) : (
                 conversations.map((conv) => (
-                  <article key={conv.id} className="border-b border-zinc-100 px-5 py-3 last:border-b-0">
+                  <article key={conv.id} className="border-b border-slate-100 px-5 py-3 last:border-b-0">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-zinc-950">{conv.title || conv.id}</p>
-                        <p className="mt-1 line-clamp-1 text-xs text-zinc-500">{conv.last_message || "No message"}</p>
+                        <p className="truncate text-sm font-medium text-slate-950">{conv.title || conv.id}</p>
+                        <p className="mt-1 line-clamp-1 text-xs text-slate-500">{conv.last_message || "No message"}</p>
                       </div>
-                      <Badge variant="secondary" className="shrink-0 border border-zinc-200 bg-zinc-50 text-zinc-700">
+                      <Badge variant="secondary" className="shrink-0">
                         {conv.status}
                       </Badge>
                     </div>
@@ -182,20 +179,20 @@ export function AdminPanel() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-zinc-200 bg-white shadow-sm">
-            <PanelHeader icon={<Activity className="h-4 w-4" />} title="AI routing logs" meta={`${logs.length} latest`} />
+          <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+            <PanelHeader icon={<Activity className="h-4 w-4" />} title="AI logs" meta={`${logs.length} latest`} />
             <div className="max-h-[340px] overflow-auto">
               {logs.length === 0 ? (
                 <EmptyState text="No AI logs yet." />
               ) : (
                 logs.map((log) => (
-                  <article key={log.id} className="border-b border-zinc-100 px-5 py-3 last:border-b-0">
+                  <article key={log.id} className="border-b border-slate-100 px-5 py-3 last:border-b-0">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-sm font-medium text-zinc-950">
+                        <p className="text-sm font-medium text-slate-950">
                           {log.provider} / {log.model}
                         </p>
-                        <p className="mt-1 text-xs text-zinc-500">
+                        <p className="mt-1 text-xs text-slate-500">
                           {log.latency_ms}ms · in {log.input_tokens} / out {log.output_tokens}
                         </p>
                         {log.error_message && <p className="mt-1 text-xs text-red-600">{log.error_message}</p>}
@@ -217,18 +214,18 @@ export function AdminPanel() {
 
 function PanelHeader({ icon, title, meta }: { icon: ReactNode; title: string; meta: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-4">
+    <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
       <div className="flex items-center gap-2">
-        <span className="text-zinc-500">{icon}</span>
-        <h3 className="text-sm font-semibold text-zinc-950">{title}</h3>
+        <span className="text-slate-500">{icon}</span>
+        <h3 className="text-sm font-semibold text-slate-950">{title}</h3>
       </div>
-      <span className="text-xs text-zinc-500">{meta}</span>
+      <span className="text-xs text-slate-500">{meta}</span>
     </div>
   )
 }
 
 function EmptyState({ text }: { text: string }) {
-  return <div className="px-5 py-10 text-center text-sm text-zinc-500">{text}</div>
+  return <div className="px-5 py-10 text-center text-sm text-slate-500">{text}</div>
 }
 
 function parseKeywords(value: string) {
