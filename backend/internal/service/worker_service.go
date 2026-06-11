@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strconv"
@@ -19,12 +20,17 @@ type WorkerService struct {
 	repos *repository.Repository
 	queue *queue.AIQueue
 	ai    ai.Provider
+	redis *redis.Client
 }
 
 const maxAIReplyRetries = 3
 
 func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider) *WorkerService {
 	return &WorkerService{repos: repos, queue: aiQueue, ai: aiProvider}
+}
+
+func (s *WorkerService) SetRedis(redis *redis.Client) {
+	s.redis = redis
 }
 
 func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, consumer string) error {
@@ -145,15 +151,17 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		inputTokens = resp.InputTokens
 		outputTokens = resp.OutputTokens
 		replyTo := current.ID
-		if _, createErr := s.repos.CreateMessage(ctx, model.Message{
+		assistantMsg, createErr := s.repos.CreateMessage(ctx, model.Message{
 			ConversationID:   task.ConversationID,
 			SenderType:       model.MessageSenderAssistant,
 			Content:          resp.Content,
 			Status:           model.MessageStatusSent,
 			ReplyToMessageID: &replyTo,
-		}); createErr != nil {
+		})
+		if createErr != nil {
 			return createErr
 		}
+		s.publishMessagePush(ctx, assistantMsg)
 	}
 
 	messageID := task.MessageID
@@ -200,3 +208,28 @@ func (s *WorkerService) createFallbackReply(ctx context.Context, messageID strin
 	}
 	return nil
 }
+
+func (s *WorkerService) publishMessagePush(ctx context.Context, msg *model.Message) {
+	if s.redis == nil {
+		return
+	}
+
+	event := map[string]any{
+		"conversation_id": msg.ConversationID,
+		"message_id":      msg.ID,
+		"content":         msg.Content,
+		"sender_type":     msg.SenderType,
+		"created_at":      msg.CreatedAt.Format(time.RFC3339),
+	}
+
+	payload, err := json.Marshal(event)
+	if err != nil {
+		log.Printf("marshal message push event: %v", err)
+		return
+	}
+
+	if err := s.redis.Publish(ctx, "chatio.message.push", payload).Err(); err != nil {
+		log.Printf("publish message push: %v", err)
+	}
+}
+

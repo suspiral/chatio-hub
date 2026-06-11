@@ -43,6 +43,7 @@ func main() {
 		Repos: repos,
 		Redis: redisClient,
 	})
+	services.Worker.SetRedis(redisClient)
 
 	consumer := os.Getenv("WORKER_CONSUMER")
 	if consumer == "" {

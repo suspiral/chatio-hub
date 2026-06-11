@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -9,6 +11,7 @@ import (
 	"chatio-hub/backend/internal/middleware"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/service"
+	"chatio-hub/backend/internal/websocket"
 )
 
 type RouterConfig struct {
@@ -17,6 +20,7 @@ type RouterConfig struct {
 	AdminToken string
 	Postgres   *pgxpool.Pool
 	Redis      *redis.Client
+	WSHub      *websocket.Hub
 }
 
 func NewRouter(cfg RouterConfig) *gin.Engine {
@@ -43,6 +47,13 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	widgetHandler := NewWidgetHandler(services.Widget)
 	adminHandler := NewAdminHandler(services.Admin)
 
+	wsHub := cfg.WSHub
+	if wsHub == nil {
+		wsHub = websocket.NewHub()
+		go wsHub.Run()
+		go wsHub.SubscribeToMessagePush(context.Background(), cfg.Redis)
+	}
+
 	apiGroup := router.Group("/api")
 	{
 		// System routes are intentionally public for Docker and deployment probes.
@@ -58,6 +69,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			widget.POST("/conversations", widgetHandler.CreateConversation)
 			widget.POST("/messages", widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
+			widget.GET("/ws/:conversation_id", websocket.HandleWebSocket(wsHub))
 		}
 		// Admin routes require the shared admin token until a real auth layer is added.
 		admin := apiGroup.Group("/admin")

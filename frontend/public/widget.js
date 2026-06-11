@@ -24,6 +24,7 @@
     visitorId: readOrCreateVisitorId(),
     conversationId: getStored(storageKey("conversation_id")),
     pollTimer: null,
+    ws: null,
   };
 
   var host = document.createElement("div");
@@ -174,6 +175,7 @@
   function close() {
     state.open = false;
     stopPolling();
+    disconnectWebSocket();
     renderShell();
   }
 
@@ -255,7 +257,7 @@
       });
       messageAccepted = true;
       await refreshMessages();
-      startPolling();
+      connectWebSocket(conversationId);
     } catch (error) {
       if (!messageAccepted) {
         state.messages = state.messages.filter(function (message) {
@@ -296,6 +298,55 @@
     if (state.pollTimer) {
       window.clearInterval(state.pollTimer);
       state.pollTimer = null;
+    }
+  }
+
+  function connectWebSocket(conversationId) {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) return;
+
+    disconnectWebSocket();
+
+    var wsUrl = config.apiBase.replace(/^http/, "ws") + "/api/widget/ws/" + conversationId;
+    state.ws = new WebSocket(wsUrl);
+
+    state.ws.onmessage = function (event) {
+      try {
+        var data = JSON.parse(event.data);
+        if (data.type === "new_message" && data.message) {
+          var msg = data.message;
+          var exists = state.messages.some(function (m) {
+            return m.id === msg.id;
+          });
+          if (!exists) {
+            state.messages = state.messages.concat({
+              id: msg.id,
+              sender_type: msg.sender_type,
+              content: msg.content,
+              created_at: msg.created_at,
+            });
+            renderShell();
+            scrollToBottom();
+          }
+        }
+      } catch (error) {
+        console.error("WebSocket message parse error:", error);
+      }
+    };
+
+    state.ws.onerror = function (error) {
+      console.error("WebSocket error:", error);
+      startPolling();
+    };
+
+    state.ws.onclose = function () {
+      state.ws = null;
+    };
+  }
+
+  function disconnectWebSocket() {
+    if (state.ws) {
+      state.ws.close();
+      state.ws = null;
     }
   }
 
