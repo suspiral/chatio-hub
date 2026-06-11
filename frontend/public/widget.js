@@ -186,8 +186,7 @@
   }
 
   async function boot() {
-    if (state.booted) return;
-    state.booted = true;
+    if (state.booted || state.loading) return;
     state.loading = true;
     state.error = "";
     renderShell();
@@ -196,7 +195,9 @@
       if (state.conversationId) {
         await refreshMessages();
       }
+      state.booted = true;
     } catch (error) {
+      state.booted = false;
       state.error = error.message || "Failed to load widget.";
     } finally {
       state.loading = false;
@@ -229,8 +230,10 @@
     state.sending = true;
     state.error = "";
     elements.input.value = "";
+    var localID = "local_" + Date.now();
+    var messageAccepted = false;
     state.messages = state.messages.concat({
-      id: "local_" + Date.now(),
+      id: localID,
       sender_type: "visitor",
       content: text,
       status: "sending",
@@ -250,9 +253,16 @@
           content: text,
         }),
       });
+      messageAccepted = true;
       await refreshMessages();
       startPolling();
     } catch (error) {
+      if (!messageAccepted) {
+        state.messages = state.messages.filter(function (message) {
+          return message.id !== localID;
+        });
+        elements.input.value = text;
+      }
       state.error = error.message || "Failed to send message.";
     } finally {
       state.sending = false;
