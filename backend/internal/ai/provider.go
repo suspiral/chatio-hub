@@ -52,6 +52,7 @@ var providers = map[string]ProviderFunc{
 	"mock":              callMock,
 	"openai_compatible": callOpenAICompatible,
 	"anthropic":         callAnthropic,
+	"gemini":            callGemini,
 }
 
 var providerMetadata = map[string]ProviderMetadata{
@@ -73,6 +74,13 @@ var providerMetadata = map[string]ProviderMetadata{
 		DefaultModel:   "claude-3-5-sonnet-20241022",
 		RequiresAPIKey: true,
 		Description:    "Anthropic Claude via Messages API",
+	},
+	"gemini": {
+		Name:           "Google Gemini",
+		DefaultBaseURL: "https://generativelanguage.googleapis.com/v1",
+		DefaultModel:   "gemini-pro",
+		RequiresAPIKey: true,
+		Description:    "Google Gemini via generateContent API",
 	},
 }
 
@@ -285,6 +293,106 @@ func callAnthropic(ctx context.Context, req GenerateReplyRequest) (*GenerateRepl
 		LatencyMS:    int(time.Since(start).Milliseconds()),
 		InputTokens:  parsed.Usage.InputTokens,
 		OutputTokens: parsed.Usage.OutputTokens,
+	}, nil
+}
+
+func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {
+	start := time.Now()
+	settings := req.ProviderSettings
+
+	baseURL := settings.BaseURL
+	if baseURL == "" {
+		baseURL = "https://generativelanguage.googleapis.com/v1"
+	}
+	if settings.Model == "" {
+		return nil, fmt.Errorf("model is required")
+	}
+	if settings.APIKey == "" {
+		return nil, fmt.Errorf("gemini requires api_key")
+	}
+
+	// Build Gemini contents format
+	contents := make([]map[string]any, 0, len(req.History)+1)
+	for _, msg := range req.History {
+		role := msg.Role
+		if role == "assistant" {
+			role = "model" // Gemini uses "model" instead of "assistant"
+		}
+		contents = append(contents, map[string]any{
+			"role": role,
+			"parts": []map[string]string{
+				{"text": msg.Content},
+			},
+		})
+	}
+	contents = append(contents, map[string]any{
+		"role": "user",
+		"parts": []map[string]string{
+			{"text": req.CurrentMessage},
+		},
+	})
+
+	body := map[string]any{
+		"contents": contents,
+		"systemInstruction": map[string]any{
+			"parts": []map[string]string{
+				{"text": buildSystemPrompt(req)},
+			},
+		},
+	}
+	bodyBytes, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	// Gemini uses API key in query parameter
+	endpoint := fmt.Sprintf("%s/models/%s:generateContent?key=%s",
+		strings.TrimRight(baseURL, "/"), settings.Model, settings.APIKey)
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := http.Client{Timeout: time.Duration(settings.TimeoutSeconds) * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("gemini request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("gemini api returned status %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text string `json:"text"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+		UsageMetadata struct {
+			PromptTokenCount     int `json:"promptTokenCount"`
+			CandidatesTokenCount int `json:"candidatesTokenCount"`
+		} `json:"usageMetadata"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil, fmt.Errorf("failed to parse gemini response: %w", err)
+	}
+	if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+		return nil, fmt.Errorf("gemini api returned no candidates")
+	}
+
+	return &GenerateReplyResponse{
+		Content:      parsed.Candidates[0].Content.Parts[0].Text,
+		Provider:     "gemini",
+		Model:        settings.Model,
+		LatencyMS:    int(time.Since(start).Milliseconds()),
+		InputTokens:  parsed.UsageMetadata.PromptTokenCount,
+		OutputTokens: parsed.UsageMetadata.CandidatesTokenCount,
 	}, nil
 }
 

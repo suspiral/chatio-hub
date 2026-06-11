@@ -79,7 +79,8 @@
     "saveProvider": "Save Provider",
     "providerMock": "Mock (no key required)",
     "providerOpenAI": "OpenAI Compatible",
-    "providerAnthropic": "Claude (Anthropic)"
+    "providerAnthropic": "Claude (Anthropic)",
+    "providerGemini": "Google Gemini"
   },
   "errors": {
     "tokenRequired": "Admin token is required.",

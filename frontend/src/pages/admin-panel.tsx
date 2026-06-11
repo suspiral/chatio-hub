@@ -270,6 +270,7 @@ function AIProviderPanel({ provider, token, onUpdate, loading }: { provider: AIP
           <option value="mock">{t("admin.providerMock")}</option>
           <option value="openai_compatible">{t("admin.providerOpenAI")}</option>
           <option value="anthropic">{t("admin.providerAnthropic")}</option>
+          <option value="gemini">{t("admin.providerGemini")}</option>
         </select>
         <Input placeholder={t("admin.baseURL")} value={formData.base_url} onChange={(e) => setFormData({ ...formData, base_url: e.target.value })} />
         <div>

@@ -79,7 +79,8 @@
     "saveProvider": "保存配置",
     "providerMock": "Mock（无需密钥）",
     "providerOpenAI": "OpenAI 兼容",
-    "providerAnthropic": "Claude (Anthropic)"
+    "providerAnthropic": "Claude (Anthropic)",
+    "providerGemini": "Google Gemini"
   },
   "errors": {
     "tokenRequired": "管理员令牌不能为空。",
