@@ -174,7 +174,21 @@ func (h *AdminHandler) GetAIProviderSettings(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	respondOK(c, item)
+	// Mask API key for security
+	hasAPIKey := item.APIKey != ""
+	item.APIKey = ""
+	respondOK(c, gin.H{
+		"id":              item.ID,
+		"name":            item.Name,
+		"provider_type":   item.ProviderType,
+		"base_url":        item.BaseURL,
+		"model":           item.Model,
+		"timeout_seconds": item.TimeoutSeconds,
+		"enabled":         item.Enabled,
+		"has_api_key":     hasAPIKey,
+		"created_at":      item.CreatedAt,
+		"updated_at":      item.UpdatedAt,
+	})
 }
 
 func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
@@ -188,8 +202,21 @@ func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
+	// Mask API key in response
+	hasAPIKey := item.APIKey != ""
 	item.APIKey = ""
-	respondOK(c, item)
+	respondOK(c, gin.H{
+		"id":              item.ID,
+		"name":            item.Name,
+		"provider_type":   item.ProviderType,
+		"base_url":        item.BaseURL,
+		"model":           item.Model,
+		"timeout_seconds": item.TimeoutSeconds,
+		"enabled":         item.Enabled,
+		"has_api_key":     hasAPIKey,
+		"created_at":      item.CreatedAt,
+		"updated_at":      item.UpdatedAt,
+	})
 }
 
 func pagination(c *gin.Context) (int, int) {

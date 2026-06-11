@@ -72,10 +72,14 @@
     "baseURL": "Base URL",
     "apiKey": "API Key",
     "apiKeyPlaceholder": "Enter API key (leave empty to keep current)",
+    "apiKeyConfigured": "API Key configured",
     "model": "Model",
     "timeoutSeconds": "Timeout (seconds)",
     "providerEnabled": "Enabled",
-    "saveProvider": "Save Provider"
+    "saveProvider": "Save Provider",
+    "providerMock": "Mock (no key required)",
+    "providerOpenAI": "OpenAI Compatible",
+    "providerAnthropic": "Claude (Anthropic)"
   },
   "errors": {
     "tokenRequired": "Admin token is required.",

@@ -72,10 +72,14 @@
     "baseURL": "Base URL",
     "apiKey": "API 密钥",
     "apiKeyPlaceholder": "输入 API 密钥（留空保持不变）",
+    "apiKeyConfigured": "API 密钥已配置",
     "model": "模型",
     "timeoutSeconds": "超时时间（秒）",
     "providerEnabled": "已启用",
-    "saveProvider": "保存配置"
+    "saveProvider": "保存配置",
+    "providerMock": "Mock（无需密钥）",
+    "providerOpenAI": "OpenAI 兼容",
+    "providerAnthropic": "Claude (Anthropic)"
   },
   "errors": {
     "tokenRequired": "管理员令牌不能为空。",

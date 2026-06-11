@@ -38,6 +38,44 @@ type Provider interface {
 	GenerateReply(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error)
 }
 
+type ProviderFunc func(context.Context, GenerateReplyRequest) (*GenerateReplyResponse, error)
+
+type ProviderMetadata struct {
+	Name           string
+	DefaultBaseURL string
+	DefaultModel   string
+	RequiresAPIKey bool
+	Description    string
+}
+
+var providers = map[string]ProviderFunc{
+	"mock":              callMock,
+	"openai_compatible": callOpenAICompatible,
+	"anthropic":         callAnthropic,
+}
+
+var providerMetadata = map[string]ProviderMetadata{
+	"mock": {
+		Name:           "Mock Provider",
+		RequiresAPIKey: false,
+		Description:    "Local test provider, no API key required",
+	},
+	"openai_compatible": {
+		Name:           "OpenAI Compatible",
+		DefaultBaseURL: "https://api.openai.com/v1",
+		DefaultModel:   "gpt-4",
+		RequiresAPIKey: true,
+		Description:    "OpenAI or compatible endpoints (vLLM, LocalAI, Ollama)",
+	},
+	"anthropic": {
+		Name:           "Claude (Anthropic)",
+		DefaultBaseURL: "https://api.anthropic.com",
+		DefaultModel:   "claude-3-5-sonnet-20241022",
+		RequiresAPIKey: true,
+		Description:    "Anthropic Claude via Messages API",
+	},
+}
+
 type Router struct{}
 
 func NewRouter() *Router {
@@ -45,18 +83,33 @@ func NewRouter() *Router {
 }
 
 func (r *Router) GenerateReply(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {
-	switch req.ProviderSettings.ProviderType {
-	case "", "mock":
-		// Mock keeps the full product pipeline usable without a real model key.
-		return mockReply(req), nil
-	case "openai_compatible":
-		return callOpenAICompatible(ctx, req)
-	default:
-		return nil, fmt.Errorf("unsupported provider type %q", req.ProviderSettings.ProviderType)
+	providerType := req.ProviderSettings.ProviderType
+	if providerType == "" {
+		providerType = "mock"
 	}
+
+	fn := providers[providerType]
+	if fn == nil {
+		return nil, fmt.Errorf("unsupported provider type %q", providerType)
+	}
+
+	return fn(ctx, req)
 }
 
-func mockReply(req GenerateReplyRequest) *GenerateReplyResponse {
+func GetProviderMetadata(providerType string) (ProviderMetadata, bool) {
+	meta, ok := providerMetadata[providerType]
+	return meta, ok
+}
+
+func ListProviderTypes() []string {
+	types := make([]string, 0, len(providerMetadata))
+	for t := range providerMetadata {
+		types = append(types, t)
+	}
+	return types
+}
+
+func callMock(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {
 	start := time.Now()
 	answer := "我已经收到你的问题。"
 	if len(req.FAQContext) > 0 {
@@ -72,7 +125,7 @@ func mockReply(req GenerateReplyRequest) *GenerateReplyResponse {
 		LatencyMS:    int(time.Since(start).Milliseconds()),
 		InputTokens:  estimateTokens(req.SystemPrompt + req.CurrentMessage),
 		OutputTokens: estimateTokens(answer),
-	}
+	}, nil
 }
 
 func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {
@@ -146,6 +199,92 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		LatencyMS:    int(time.Since(start).Milliseconds()),
 		InputTokens:  parsed.Usage.PromptTokens,
 		OutputTokens: parsed.Usage.CompletionTokens,
+	}, nil
+}
+
+func callAnthropic(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {
+	start := time.Now()
+	settings := req.ProviderSettings
+
+	baseURL := settings.BaseURL
+	if baseURL == "" {
+		baseURL = "https://api.anthropic.com"
+	}
+	if settings.Model == "" {
+		return nil, fmt.Errorf("model is required")
+	}
+	if settings.APIKey == "" {
+		return nil, fmt.Errorf("anthropic requires api_key")
+	}
+
+	// Build messages list (without system message)
+	messages := make([]map[string]string, 0, len(req.History)+1)
+	for _, msg := range req.History {
+		messages = append(messages, map[string]string{
+			"role":    msg.Role,
+			"content": msg.Content,
+		})
+	}
+	messages = append(messages, map[string]string{
+		"role":    "user",
+		"content": req.CurrentMessage,
+	})
+
+	body := map[string]any{
+		"model":      settings.Model,
+		"max_tokens": 4096,
+		"system":     buildSystemPrompt(req),
+		"messages":   messages,
+	}
+	bodyBytes, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	endpoint := strings.TrimRight(baseURL, "/") + "/v1/messages"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-api-key", settings.APIKey)
+	httpReq.Header.Set("anthropic-version", "2023-06-01")
+
+	client := http.Client{Timeout: time.Duration(settings.TimeoutSeconds) * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("anthropic request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("anthropic api returned status %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil, fmt.Errorf("failed to parse anthropic response: %w", err)
+	}
+	if len(parsed.Content) == 0 {
+		return nil, fmt.Errorf("anthropic api returned no content")
+	}
+
+	return &GenerateReplyResponse{
+		Content:      parsed.Content[0].Text,
+		Provider:     "anthropic",
+		Model:        settings.Model,
+		LatencyMS:    int(time.Since(start).Milliseconds()),
+		InputTokens:  parsed.Usage.InputTokens,
+		OutputTokens: parsed.Usage.OutputTokens,
 	}, nil
 }
 

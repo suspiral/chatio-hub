@@ -252,6 +252,7 @@ function AIProviderPanel({ provider, token, onUpdate, loading }: { provider: AIP
     setSaving(true)
     try {
       await api.updateAIProviderSettings(token, formData.api_key ? formData : { ...formData, api_key: undefined })
+      setFormData({ ...formData, api_key: "" })
       onUpdate()
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to save")
@@ -266,11 +267,17 @@ function AIProviderPanel({ provider, token, onUpdate, loading }: { provider: AIP
       <div className="p-4 space-y-3">
         <Input placeholder={t("admin.providerName")} value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
         <select value={formData.provider_type} onChange={(e) => setFormData({ ...formData, provider_type: e.target.value })} className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm">
-          <option value="mock">Mock</option>
-          <option value="openai_compatible">OpenAI Compatible</option>
+          <option value="mock">{t("admin.providerMock")}</option>
+          <option value="openai_compatible">{t("admin.providerOpenAI")}</option>
+          <option value="anthropic">{t("admin.providerAnthropic")}</option>
         </select>
         <Input placeholder={t("admin.baseURL")} value={formData.base_url} onChange={(e) => setFormData({ ...formData, base_url: e.target.value })} />
-        <Input type="password" placeholder={t("admin.apiKeyPlaceholder")} value={formData.api_key} onChange={(e) => setFormData({ ...formData, api_key: e.target.value })} />
+        <div>
+          <Input type="password" placeholder={t("admin.apiKeyPlaceholder")} value={formData.api_key} onChange={(e) => setFormData({ ...formData, api_key: e.target.value })} />
+          {provider?.has_api_key && !formData.api_key && (
+            <p className="mt-1 text-xs text-green-600">✓ {t("admin.apiKeyConfigured")}</p>
+          )}
+        </div>
         <Input placeholder={t("admin.model")} value={formData.model} onChange={(e) => setFormData({ ...formData, model: e.target.value })} />
         <Input type="number" placeholder={t("admin.timeoutSeconds")} value={formData.timeout_seconds} onChange={(e) => setFormData({ ...formData, timeout_seconds: Number(e.target.value) })} />
         <label className="flex items-center gap-2 text-sm">
