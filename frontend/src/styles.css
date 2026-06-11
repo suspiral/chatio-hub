@@ -7,7 +7,7 @@
   --color-card-foreground: #111827;
   --color-popover: #ffffff;
   --color-popover-foreground: #111827;
-  --color-primary: #2563eb;
+  --color-primary: #18181b;
   --color-primary-foreground: #ffffff;
   --color-secondary: #eef2ff;
   --color-secondary-foreground: #1f2937;
@@ -19,7 +19,7 @@
   --color-destructive-foreground: #ffffff;
   --color-border: #e5e7eb;
   --color-input: #d1d5db;
-  --color-ring: #2563eb;
+  --color-ring: #18181b;
 }
 
 * {

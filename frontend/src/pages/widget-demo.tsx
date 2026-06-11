@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { BookOpen, CheckCircle2, Circle, MessageSquare, RefreshCw, Send, Sparkles } from "lucide-react"
 import { Conversation, FAQ, Message, api } from "@/api"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -84,63 +86,129 @@ export function WidgetDemo() {
   }, [conversation?.id])
 
   return (
-    <div className="grid gap-4 md:grid-cols-[1.2fr_0.8fr]">
-      <div className="rounded-lg border bg-white p-6 shadow-sm">
-        <h2 className="mb-1 text-lg font-semibold text-gray-900">Widget Demo</h2>
-        <p className="mb-4 text-sm text-gray-600">当前先用轮询展示 AI 回复，后续可替换成 WebSocket/SSE。</p>
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-950">Widget sandbox</h3>
+              <Badge variant="secondary" className="border border-slate-200 bg-slate-50 text-slate-600">
+                Polling
+              </Badge>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              {conversation ? `Conversation ${conversation.id.slice(0, 8)}` : "No active conversation"}
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void refreshMessages()} disabled={!conversation}>
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </Button>
+        </div>
 
-        <div className="mb-4 h-[420px] overflow-auto rounded-lg border bg-gray-50 p-4">
+        <div className="h-[500px] overflow-auto bg-[#fafafa] px-5 py-5">
           {messages.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-sm text-gray-500">
-              创建会话后发送一条消息试试。
+            <div className="flex h-full items-center justify-center">
+              <div className="max-w-sm text-center">
+                <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500">
+                  <MessageSquare className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-medium text-slate-800">No messages yet</p>
+                <p className="mt-1 text-sm leading-6 text-slate-500">Start a widget conversation to inspect the reply flow.</p>
+              </div>
             </div>
           ) : (
-            <>
+            <div className="space-y-4">
               {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={`mb-3 max-w-[75%] ${message.sender_type === "visitor" ? "ml-auto" : "mr-auto"}`}
-                >
-                  <span className="mb-1 block text-xs text-gray-500">{message.sender_type}</span>
-                  <div
-                    className={`rounded-lg p-3 ${
-                      message.sender_type === "visitor"
-                        ? "rounded-br-sm bg-blue-500 text-white"
-                        : "rounded-bl-sm border border-gray-200 bg-white"
-                    }`}
-                  >
-                    <p className="text-sm leading-relaxed">{message.content}</p>
-                  </div>
-                </div>
+                <MessageBubble key={message.id} message={message} />
               ))}
               <div ref={chatEndRef} />
-            </>
+            </div>
           )}
         </div>
 
-        {error && <p className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {error && (
+          <div className="border-t border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">{error}</div>
+        )}
 
-        <div className="flex gap-2">
-          <Input
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault()
-                void sendMessage()
-              }
-            }}
-            placeholder="输入用户问题"
-            className="flex-1"
-          />
-          <Button onClick={sendMessage} disabled={sending} className="px-6">
-            {sending ? "发送中..." : "发送"}
-          </Button>
+        <div className="border-t border-slate-200 bg-white p-4">
+          <div className="flex gap-2">
+            <Input
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault()
+                  void sendMessage()
+                }
+              }}
+              placeholder="Ask about private deployment..."
+              className="h-10 flex-1 border-slate-200 bg-slate-50"
+            />
+            <Button onClick={sendMessage} disabled={sending} className="h-10 px-4">
+              <Send className="h-4 w-4" />
+              {sending ? "Sending" : "Send"}
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <aside className="space-y-5">
+        <PipelinePanel active={Boolean(conversation)} messageCount={messages.length} />
+        <FAQSidebar onPickQuestion={setContent} />
+      </aside>
+    </div>
+  )
+}
+
+function MessageBubble({ message }: { message: Message }) {
+  const isVisitor = message.sender_type === "visitor"
+
+  return (
+    <div className={`flex ${isVisitor ? "justify-end" : "justify-start"}`}>
+      <div className={`max-w-[76%] ${isVisitor ? "text-right" : "text-left"}`}>
+        <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">{message.sender_type}</div>
+        <div
+          className={`rounded-2xl px-3.5 py-2.5 text-sm leading-6 shadow-sm ${
+            isVisitor
+              ? "rounded-br-md bg-slate-950 text-white"
+              : "rounded-bl-md border border-slate-200 bg-white text-slate-800"
+          }`}
+        >
+          {message.content}
         </div>
       </div>
-
-      <FAQSidebar onPickQuestion={setContent} />
     </div>
+  )
+}
+
+function PipelinePanel({ active, messageCount }: { active: boolean; messageCount: number }) {
+  const steps = [
+    { label: "HTTP message", done: messageCount > 0 },
+    { label: "Redis stream", done: messageCount > 0 },
+    { label: "Worker reply", done: messageCount > 1 },
+    { label: "AI log", done: messageCount > 1 },
+  ]
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-950">Reply pipeline</h3>
+          <p className="mt-1 text-xs leading-5 text-slate-500">{active ? "Conversation active" : "Waiting for first message"}</p>
+        </div>
+        <Sparkles className="h-4 w-4 text-slate-400" />
+      </div>
+
+      <div className="mt-4 divide-y divide-slate-100">
+        {steps.map((step) => (
+          <div key={step.label} className="flex items-center justify-between py-2.5 text-sm">
+            <span className="text-slate-600">{step.label}</span>
+            {step.done ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Circle className="h-4 w-4 text-slate-300" />}
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -168,41 +236,46 @@ function FAQSidebar({ onPickQuestion }: { onPickQuestion: (question: string) => 
   }, [])
 
   return (
-    <div className="rounded-lg border bg-white p-6 shadow-sm">
-      <div className="mb-4 flex items-start justify-between gap-3">
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">FAQ 预览</h2>
-          <p className="mt-1 text-sm text-gray-600">来自 Admin FAQ，可点击问题填入输入框。</p>
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-4 w-4 text-slate-500" />
+            <h3 className="text-sm font-semibold text-slate-950">FAQ knowledge</h3>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">{faqs.length} active entries</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadFAQs()} disabled={loading}>
-          刷新
+          <RefreshCw className="h-4 w-4" />
         </Button>
       </div>
 
-      {error && <p className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {error && <div className="border-b border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">{error}</div>}
 
-      <div className="max-h-[500px] space-y-3 overflow-auto">
+      <div className="max-h-[360px] overflow-auto">
         {loading && faqs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-gray-200 p-4 text-sm text-gray-500">加载中...</div>
+          <EmptyRow text="Loading knowledge..." />
         ) : faqs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-gray-200 p-4 text-sm text-gray-500">
-            暂无 FAQ。可以先到 Admin 添加一条，再回来测试匹配效果。
-          </div>
+          <EmptyRow text="No FAQ entries yet." />
         ) : (
           faqs.map((faq) => (
             <button
               key={faq.id}
               type="button"
-              className="block w-full rounded-lg border border-gray-200 bg-white p-3 text-left transition-colors hover:border-blue-500 hover:bg-blue-50"
+              className="block w-full border-b border-slate-100 px-5 py-3 text-left transition-colors last:border-b-0 hover:bg-slate-50"
               onClick={() => onPickQuestion(faq.question)}
             >
-              <p className="mb-1 text-sm font-medium">{faq.question}</p>
-              <p className="text-xs leading-relaxed text-gray-600">{faq.answer}</p>
-              <p className="mt-2 text-xs text-gray-400">{faq.keywords.join(", ") || "无关键词"}</p>
+              <p className="line-clamp-1 text-sm font-medium text-slate-900">{faq.question}</p>
+              <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{faq.answer}</p>
+              <p className="mt-2 text-[11px] text-slate-400">{faq.keywords.join(", ") || "No keywords"}</p>
             </button>
           ))
         )}
       </div>
-    </div>
+    </section>
   )
+}
+
+function EmptyRow({ text }: { text: string }) {
+  return <div className="px-5 py-8 text-center text-sm text-slate-500">{text}</div>
 }
