@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { useEffect, useState } from "react"
-import { Activity, FileText, KeyRound, ListChecks, RefreshCw, Save } from "lucide-react"
-import { APILog, Conversation, FAQ, api } from "@/api"
+import { Activity, Bot, FileText, KeyRound, ListChecks, RefreshCw, Save } from "lucide-react"
+import { AIProviderSettings, APILog, Conversation, FAQ, api } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -16,6 +16,7 @@ export function AdminPanel() {
   const [faqs, setFaqs] = useState<FAQ[]>([])
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [logs, setLogs] = useState<APILog[]>([])
+  const [provider, setProvider] = useState<AIProviderSettings | null>(null)
   const [newQuestion, setNewQuestion] = useState("")
   const [newAnswer, setNewAnswer] = useState("")
   const [newKeywords, setNewKeywords] = useState("")
@@ -33,14 +34,16 @@ export function AdminPanel() {
     setError("")
     localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, trimmedToken)
     try {
-      const [faqResult, conversationResult, logResult] = await Promise.all([
+      const [faqResult, conversationResult, logResult, providerResult] = await Promise.all([
         api.listFAQs(trimmedToken),
         api.listConversations(trimmedToken),
         api.listAPILogs(trimmedToken),
+        api.getAIProviderSettings(trimmedToken),
       ])
       setFaqs(faqResult.items)
       setConversations(conversationResult.items)
       setLogs(logResult.items)
+      setProvider(providerResult)
     } catch (err) {
       setError(err instanceof Error ? err.message : t("errors.loadFailed"))
     } finally {
@@ -158,6 +161,8 @@ export function AdminPanel() {
         </section>
 
         <div className="space-y-5">
+          <AIProviderPanel provider={provider} token={token} onUpdate={() => void refreshAll()} loading={loading} />
+
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
             <PanelHeader icon={<ListChecks className="h-4 w-4" />} title={t("admin.conversationsTitle")} meta={`${conversations.length}`} />
             <div className="max-h-[420px] overflow-auto">
@@ -229,6 +234,55 @@ function EmptyState({ text }: { text: string }) {
     <div className="px-5 py-8 text-center text-sm text-slate-500">
       {text}
     </div>
+  )
+}
+
+function AIProviderPanel({ provider, token, onUpdate, loading }: { provider: AIProviderSettings | null; token: string; onUpdate: () => void; loading: boolean }) {
+  const { t } = useTranslation()
+  const [formData, setFormData] = useState({ name: "", provider_type: "openai_compatible", base_url: "", api_key: "", model: "", timeout_seconds: 30, enabled: true })
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (provider) {
+      setFormData({ name: provider.name, provider_type: provider.provider_type, base_url: provider.base_url, api_key: "", model: provider.model, timeout_seconds: provider.timeout_seconds, enabled: provider.enabled })
+    }
+  }, [provider])
+
+  async function saveProvider() {
+    setSaving(true)
+    try {
+      await api.updateAIProviderSettings(token, formData.api_key ? formData : { ...formData, api_key: undefined })
+      onUpdate()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to save")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <PanelHeader icon={<Bot className="h-4 w-4" />} title={t("admin.aiProviderTitle")} meta={provider?.enabled ? t("common.enabled") : t("common.off")} />
+      <div className="p-4 space-y-3">
+        <Input placeholder={t("admin.providerName")} value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
+        <select value={formData.provider_type} onChange={(e) => setFormData({ ...formData, provider_type: e.target.value })} className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm">
+          <option value="mock">Mock</option>
+          <option value="openai_compatible">OpenAI Compatible</option>
+        </select>
+        <Input placeholder={t("admin.baseURL")} value={formData.base_url} onChange={(e) => setFormData({ ...formData, base_url: e.target.value })} />
+        <Input type="password" placeholder={t("admin.apiKeyPlaceholder")} value={formData.api_key} onChange={(e) => setFormData({ ...formData, api_key: e.target.value })} />
+        <Input placeholder={t("admin.model")} value={formData.model} onChange={(e) => setFormData({ ...formData, model: e.target.value })} />
+        <Input type="number" placeholder={t("admin.timeoutSeconds")} value={formData.timeout_seconds} onChange={(e) => setFormData({ ...formData, timeout_seconds: Number(e.target.value) })} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={formData.enabled} onChange={(e) => setFormData({ ...formData, enabled: e.target.checked })} />
+          {t("admin.providerEnabled")}
+        </label>
+        <Button onClick={saveProvider} disabled={saving || loading} className="w-full">
+          <Save className="h-4 w-4" />
+          {t("admin.saveProvider")}
+        </Button>
+      </div>
+    </section>
   )
 }
 

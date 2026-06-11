@@ -65,7 +65,17 @@
     "noConversations": "尚无会话。",
     "noMessages": "无消息",
     "logsTitle": "AI 日志",
-    "noLogs": "尚无 API 日志。"
+    "noLogs": "尚无 API 日志。",
+    "aiProviderTitle": "AI 供应商",
+    "providerType": "供应商类型",
+    "providerName": "名称",
+    "baseURL": "Base URL",
+    "apiKey": "API 密钥",
+    "apiKeyPlaceholder": "输入 API 密钥（留空保持不变）",
+    "model": "模型",
+    "timeoutSeconds": "超时时间（秒）",
+    "providerEnabled": "已启用",
+    "saveProvider": "保存配置"
   },
   "errors": {
     "tokenRequired": "管理员令牌不能为空。",

@@ -65,7 +65,17 @@
     "noConversations": "No conversations yet.",
     "noMessages": "No messages",
     "logsTitle": "AI logs",
-    "noLogs": "No API logs yet."
+    "noLogs": "No API logs yet.",
+    "aiProviderTitle": "AI Provider",
+    "providerType": "Provider Type",
+    "providerName": "Name",
+    "baseURL": "Base URL",
+    "apiKey": "API Key",
+    "apiKeyPlaceholder": "Enter API key (leave empty to keep current)",
+    "model": "Model",
+    "timeoutSeconds": "Timeout (seconds)",
+    "providerEnabled": "Enabled",
+    "saveProvider": "Save Provider"
   },
   "errors": {
     "tokenRequired": "Admin token is required.",

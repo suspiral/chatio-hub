@@ -63,6 +63,18 @@ export type APILog = {
   created_at: string;
 };
 
+export type AIProviderSettings = {
+  id: string;
+  name: string;
+  provider_type: string;
+  base_url: string;
+  model: string;
+  timeout_seconds: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 export function adminHeaders(token: string) {
   return { "X-Admin-Token": token };
 }
@@ -82,6 +94,14 @@ export const api = {
     request<{ items: Conversation[]; total: number }>("/api/admin/conversations", { headers: adminHeaders(token) }),
   listAPILogs: (token: string) =>
     request<{ items: APILog[]; total: number }>("/api/admin/api-logs", { headers: adminHeaders(token) }),
+  getAIProviderSettings: (token: string) =>
+    request<AIProviderSettings>("/api/admin/ai-provider-settings", { headers: adminHeaders(token) }),
+  updateAIProviderSettings: (token: string, payload: Partial<AIProviderSettings> & { api_key?: string }) =>
+    request<AIProviderSettings>("/api/admin/ai-provider-settings", {
+      method: "PUT",
+      headers: adminHeaders(token),
+      body: JSON.stringify(payload),
+    }),
   createConversation: (visitorId: string) =>
     request<Conversation>("/api/widget/conversations", {
       method: "POST",
