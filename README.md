@@ -76,6 +76,24 @@ Open the demo UI:
 http://localhost:5173
 ```
 
+Open the standalone widget test page:
+
+```text
+http://localhost:5173/examples/widget-test.html
+```
+
+Embed the widget on a test page:
+
+```html
+<script>
+  window.ChatioHub = {
+    siteKey: "site_demo",
+    apiBase: "http://localhost:8080"
+  };
+</script>
+<script async src="http://localhost:5173/widget.js"></script>
+```
+
 Local backend development:
 
 ```powershell

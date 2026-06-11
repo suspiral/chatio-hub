@@ -1,0 +1,382 @@
+(function () {
+  if (window.__CHATIO_HUB_WIDGET_LOADED__) return;
+  window.__CHATIO_HUB_WIDGET_LOADED__ = true;
+
+  var initialConfig = window.ChatioHub || {};
+  var config = {
+    siteKey: initialConfig.siteKey || "site_demo",
+    apiBase: trimTrailingSlash(initialConfig.apiBase || "http://localhost:8080"),
+    title: initialConfig.title || "ChatioHub",
+    launcherLabel: initialConfig.launcherLabel || "Chat",
+    primaryColor: initialConfig.primaryColor || "#2563eb",
+    pollIntervalMs: initialConfig.pollIntervalMs || 2000,
+    position: initialConfig.position || "bottom-right",
+  };
+
+  var state = {
+    open: false,
+    booted: false,
+    loading: false,
+    sending: false,
+    error: "",
+    settings: null,
+    messages: [],
+    visitorId: readOrCreateVisitorId(),
+    conversationId: getStored(storageKey("conversation_id")),
+    pollTimer: null,
+  };
+
+  var host = document.createElement("div");
+  host.id = "chatio-hub-widget";
+  var shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = [
+    "<style>",
+    ":host{--chatio-color:" + escapeCss(config.primaryColor) + ";font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827}",
+    ".wrap{position:fixed;z-index:2147483000;right:20px;bottom:20px}",
+    ".wrap[data-side='left']{left:20px;right:auto}",
+    ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px}",
+    ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
+    ".panel[data-open='true']{display:flex;flex-direction:column}",
+    ".header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--chatio-color);color:#fff}",
+    ".title{margin:0;font-size:15px;font-weight:800;line-height:1.2}",
+    ".status{margin:4px 0 0;font-size:12px;opacity:.85}",
+    ".close{width:32px;height:32px;border:0;border-radius:8px;background:rgba(255,255,255,.16);color:#fff;font-size:20px;line-height:1;cursor:pointer}",
+    ".messages{flex:1;overflow:auto;padding:16px;background:#f8fafc}",
+    ".empty{padding:12px;border:1px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:13px;line-height:1.5;background:#fff}",
+    ".bubble{max-width:82%;margin:0 0 10px;padding:10px 12px;border-radius:14px;font-size:14px;line-height:1.45;word-wrap:break-word;white-space:pre-wrap}",
+    ".bubble.visitor{margin-left:auto;background:var(--chatio-color);color:#fff;border-bottom-right-radius:4px}",
+    ".bubble.assistant,.bubble.system,.bubble.admin{margin-right:auto;background:#fff;color:#111827;border:1px solid #e5e7eb;border-bottom-left-radius:4px}",
+    ".meta{display:block;margin-bottom:4px;font-size:11px;font-weight:700;opacity:.64;text-transform:uppercase;letter-spacing:.04em}",
+    ".error{display:none;margin:0;padding:8px 12px;background:#fef2f2;color:#991b1b;font-size:12px;border-top:1px solid #fecaca}",
+    ".error[data-show='true']{display:block}",
+    ".composer{display:flex;gap:8px;padding:12px;border-top:1px solid #e5e7eb;background:#fff}",
+    ".input{flex:1;min-width:0;height:40px;border:1px solid #d1d5db;border-radius:10px;padding:0 12px;font-size:14px;outline:none}",
+    ".input:focus{border-color:var(--chatio-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--chatio-color) 20%,transparent)}",
+    ".send{width:72px;height:40px;border:0;border-radius:10px;background:var(--chatio-color);color:#fff;font-weight:700;cursor:pointer}",
+    ".send:disabled{opacity:.6;cursor:not-allowed}",
+    "@media (max-width:480px){.wrap{right:16px;bottom:16px}.wrap[data-side='left']{left:16px}.panel{width:calc(100vw - 32px);height:calc(100vh - 88px)}}",
+    "</style>",
+    "<div class='wrap' data-side='right'>",
+    "<button class='launcher' type='button' aria-label='Open chat'></button>",
+    "<section class='panel' data-open='false' role='dialog' aria-label='Chat support' aria-hidden='true'>",
+    "<header class='header'><div><p class='title'></p><p class='status'></p></div><button class='close' type='button' aria-label='Close chat'>x</button></header>",
+    "<div class='messages' role='log' aria-live='polite'></div>",
+    "<p class='error'></p>",
+    "<form class='composer'><input class='input' autocomplete='off' placeholder='Type your question' maxlength='1000' /><button class='send' type='submit'>Send</button></form>",
+    "</section>",
+    "</div>",
+  ].join("");
+
+  var elements = {
+    wrap: shadow.querySelector(".wrap"),
+    launcher: shadow.querySelector(".launcher"),
+    panel: shadow.querySelector(".panel"),
+    title: shadow.querySelector(".title"),
+    status: shadow.querySelector(".status"),
+    close: shadow.querySelector(".close"),
+    messages: shadow.querySelector(".messages"),
+    error: shadow.querySelector(".error"),
+    form: shadow.querySelector(".composer"),
+    input: shadow.querySelector(".input"),
+    send: shadow.querySelector(".send"),
+  };
+
+  elements.launcher.addEventListener("click", toggle);
+  elements.close.addEventListener("click", close);
+  elements.form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    sendMessage();
+  });
+
+  document.addEventListener("DOMContentLoaded", mount);
+  if (document.readyState !== "loading") mount();
+
+  window.ChatioHub = Object.assign({}, initialConfig, {
+    open: open,
+    close: close,
+    toggle: toggle,
+    refresh: refreshMessages,
+  });
+
+  function mount() {
+    if (!document.body || document.getElementById("chatio-hub-widget")) return;
+    document.body.appendChild(host);
+    renderShell();
+  }
+
+  function renderShell() {
+    var settings = state.settings || {};
+    var title = initialConfig.title || settings.site_name || config.title;
+    var color = initialConfig.primaryColor || settings.primary_color || config.primaryColor;
+    var side = getSide(initialConfig.position || settings.position || config.position);
+
+    host.style.setProperty("--chatio-color", color);
+    elements.wrap.dataset.side = side;
+    elements.launcher.textContent = config.launcherLabel;
+    elements.title.textContent = title;
+    elements.status.textContent = state.loading ? "Connecting..." : state.error ? "Offline" : "Online";
+    elements.panel.dataset.open = String(state.open);
+    elements.panel.setAttribute("aria-hidden", String(!state.open));
+    renderMessages();
+    renderError();
+    renderComposer();
+  }
+
+  function renderMessages() {
+    elements.messages.textContent = "";
+
+    if (!state.messages.length) {
+      var empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = getWelcomeMessage();
+      elements.messages.appendChild(empty);
+      return;
+    }
+
+    state.messages.forEach(function (message) {
+      var bubble = document.createElement("div");
+      bubble.className = "bubble " + normalizeSender(message.sender_type);
+
+      var meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = normalizeSender(message.sender_type);
+
+      var content = document.createElement("span");
+      content.textContent = message.content;
+
+      bubble.appendChild(meta);
+      bubble.appendChild(content);
+      elements.messages.appendChild(bubble);
+    });
+
+    elements.messages.scrollTop = elements.messages.scrollHeight;
+  }
+
+  function renderError() {
+    elements.error.textContent = state.error;
+    elements.error.dataset.show = String(Boolean(state.error));
+  }
+
+  function renderComposer() {
+    elements.send.disabled = state.sending;
+    elements.input.disabled = state.sending;
+    elements.send.textContent = state.sending ? "..." : "Send";
+  }
+
+  async function open() {
+    state.open = true;
+    renderShell();
+    await boot();
+    startPolling();
+    elements.input.focus();
+  }
+
+  function close() {
+    state.open = false;
+    stopPolling();
+    renderShell();
+  }
+
+  function toggle() {
+    if (state.open) {
+      close();
+    } else {
+      open();
+    }
+  }
+
+  async function boot() {
+    if (state.booted) return;
+    state.booted = true;
+    state.loading = true;
+    state.error = "";
+    renderShell();
+    try {
+      state.settings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
+      if (state.conversationId) {
+        await refreshMessages();
+      }
+    } catch (error) {
+      state.error = error.message || "Failed to load widget.";
+    } finally {
+      state.loading = false;
+      renderShell();
+    }
+  }
+
+  async function ensureConversation() {
+    if (state.conversationId) return state.conversationId;
+    var conversation = await fetchJson("/api/widget/conversations", {
+      method: "POST",
+      body: JSON.stringify({
+        site_key: config.siteKey,
+        visitor_id: state.visitorId,
+        metadata: {
+          page_url: window.location.href,
+          page_title: document.title,
+        },
+      }),
+    });
+    state.conversationId = conversation.id;
+    setStored(storageKey("conversation_id"), conversation.id);
+    return conversation.id;
+  }
+
+  async function sendMessage() {
+    var text = elements.input.value.trim();
+    if (!text || state.sending) return;
+
+    state.sending = true;
+    state.error = "";
+    elements.input.value = "";
+    state.messages = state.messages.concat({
+      id: "local_" + Date.now(),
+      sender_type: "visitor",
+      content: text,
+      status: "sending",
+      created_at: new Date().toISOString(),
+    });
+    renderShell();
+
+    try {
+      var conversationId = await ensureConversation();
+      await fetchJson("/api/widget/messages", {
+        method: "POST",
+        body: JSON.stringify({
+          site_key: config.siteKey,
+          conversation_id: conversationId,
+          visitor_id: state.visitorId,
+          client_message_id: createId("client_msg"),
+          content: text,
+        }),
+      });
+      await refreshMessages();
+      startPolling();
+    } catch (error) {
+      state.error = error.message || "Failed to send message.";
+    } finally {
+      state.sending = false;
+      renderShell();
+    }
+  }
+
+  async function refreshMessages() {
+    if (!state.conversationId) return;
+    try {
+      var result = await fetchJson(
+        "/api/widget/conversations/" + encodeURIComponent(state.conversationId) + "/messages?limit=50"
+      );
+      state.messages = result.items || [];
+      state.error = "";
+      renderShell();
+    } catch (error) {
+      state.error = error.message || "Failed to refresh messages.";
+      renderShell();
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    state.pollTimer = window.setInterval(function () {
+      if (state.open && state.conversationId) refreshMessages();
+    }, config.pollIntervalMs);
+  }
+
+  function stopPolling() {
+    if (state.pollTimer) {
+      window.clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  async function fetchJson(path, options) {
+    var requestOptions = Object.assign({}, options || {});
+    var headers = Object.assign({}, requestOptions.headers || {});
+    if (requestOptions.body && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+    requestOptions.headers = headers;
+
+    var response;
+    try {
+      response = await fetch(config.apiBase + path, requestOptions);
+    } catch (error) {
+      throw new Error("Cannot connect to ChatioHub backend.");
+    }
+
+    var body;
+    try {
+      body = await response.json();
+    } catch (error) {
+      throw new Error("Invalid response from ChatioHub backend.");
+    }
+
+    if (!response.ok || !body.success) {
+      throw new Error((body.error && body.error.message) || "Request failed: " + response.status);
+    }
+    return body.data;
+  }
+
+  function getWelcomeMessage() {
+    return (
+      initialConfig.welcomeMessage ||
+      (state.settings && state.settings.welcome_message) ||
+      "Hi, ask us anything."
+    );
+  }
+
+  function readOrCreateVisitorId() {
+    var key = storageKey("visitor_id");
+    var existing = getStored(key);
+    if (existing) return existing;
+    var created = createId("visitor");
+    setStored(key, created);
+    return created;
+  }
+
+  function getStored(key) {
+    try {
+      return localStorage.getItem(key) || "";
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function setStored(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch (error) {
+      // Storage can be blocked in embedded contexts; the widget still works for the current page.
+    }
+  }
+
+  function storageKey(name) {
+    return "chatio_hub:" + config.siteKey + ":" + name;
+  }
+
+  function createId(prefix) {
+    if (window.crypto && window.crypto.randomUUID) {
+      return prefix + "_" + window.crypto.randomUUID();
+    }
+    return prefix + "_" + Date.now() + "_" + Math.random().toString(16).slice(2);
+  }
+
+  function getSide(position) {
+    return String(position).indexOf("left") >= 0 ? "left" : "right";
+  }
+
+  function normalizeSender(sender) {
+    if (sender === "visitor") return "visitor";
+    if (sender === "admin") return "admin";
+    if (sender === "system") return "system";
+    return "assistant";
+  }
+
+  function trimTrailingSlash(value) {
+    return String(value).replace(/\/+$/, "");
+  }
+
+  function escapeCss(value) {
+    return String(value).replace(/[<>"']/g, "");
+  }
+})();
