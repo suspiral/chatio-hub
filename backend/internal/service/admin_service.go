@@ -96,15 +96,35 @@ func (s *AdminService) UpdateWidgetSettings(ctx context.Context, settings model.
 }
 
 func normalizeIconType(app *model.WidgetAppearance) {
-	if app.IconType != "text" {
+	if app.IconType == "" {
+		app.IconType = "text"
+	}
+	if app.IconType != "text" && app.IconType != "preset" {
 		app.IconType = "text"
 	}
 	if app.IconContent == "" {
-		app.IconContent = "AI"
+		if app.IconType == "preset" {
+			app.IconContent = "chat"
+		} else {
+			app.IconContent = "AI"
+		}
 	}
 }
 
 func validateIconContent(app *model.WidgetAppearance) error {
+	if app.IconType == "preset" {
+		validPresets := map[string]bool{
+			"chat":     true,
+			"bot":      true,
+			"headset":  true,
+			"sparkles": true,
+			"help":     true,
+		}
+		if !validPresets[app.IconContent] {
+			return fmt.Errorf("icon_content must be a supported preset icon")
+		}
+		return nil
+	}
 	if len(app.IconContent) > 4 {
 		return fmt.Errorf("icon_content must be 4 characters or less")
 	}

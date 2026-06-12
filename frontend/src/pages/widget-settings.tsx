@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react"
-import { Palette, Save } from "lucide-react"
+import { Bot, CircleHelp, Headphones, MessageCircle, Palette, Save, Sparkles } from "lucide-react"
 import { api, WidgetSettings as IWidgetSettings, WidgetAppearance } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
+
+const ICON_OPTIONS = [
+  { key: "chat", label: "Chat", Icon: MessageCircle },
+  { key: "bot", label: "Bot", Icon: Bot },
+  { key: "headset", label: "Support", Icon: Headphones },
+  { key: "sparkles", label: "AI", Icon: Sparkles },
+  { key: "help", label: "Help", Icon: CircleHelp },
+]
 
 export function WidgetSettings() {
   const [settings, setSettings] = useState<IWidgetSettings | null>(null)
@@ -157,8 +165,54 @@ export function WidgetSettings() {
             <h3 className="font-semibold text-slate-950 pb-4 border-b border-slate-200">Icon</h3>
             <div className="mt-4 space-y-4">
               <div>
-                <label className="text-sm font-medium text-slate-700">Icon Text (1-4 characters)</label>
-                <Input value={app.icon_content || ""} onChange={(e) => updateAppearance({ icon_content: e.target.value })} className="mt-1" placeholder="AI" maxLength={4} />
+                <label className="text-sm font-medium text-slate-700">Icon Type</label>
+                <select
+                  value={app.icon_type || "text"}
+                  onChange={(e) => {
+                    const iconType = e.target.value
+                    updateAppearance({
+                      icon_type: iconType,
+                      icon_content: iconType === "preset" ? "chat" : "AI",
+                    })
+                  }}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option value="preset">Built-in Icon</option>
+                  <option value="text">Text Mark</option>
+                </select>
+              </div>
+
+              {(app.icon_type || "text") === "preset" ? (
+                <div>
+                  <label className="text-sm font-medium text-slate-700">Built-in Icon</label>
+                  <div className="mt-2 grid grid-cols-5 gap-2">
+                    {ICON_OPTIONS.map(({ key, label, Icon }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        title={label}
+                        aria-label={label}
+                        onClick={() => updateAppearance({ icon_content: key })}
+                        className={`flex aspect-square items-center justify-center rounded-md border transition-colors ${
+                          app.icon_content === key
+                            ? "border-slate-950 bg-slate-950 text-white"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
+                        }`}
+                      >
+                        <Icon className="h-5 w-5" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="text-sm font-medium text-slate-700">Icon Text (1-4 characters)</label>
+                  <Input value={app.icon_content || ""} onChange={(e) => updateAppearance({ icon_content: e.target.value })} className="mt-1" placeholder="AI" maxLength={4} />
+                </div>
+              )}
+
+              <div className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-500">
+                Use Transparent background with Wordmark Ring when you want only the ring text plus a bare icon/text in the center.
               </div>
             </div>
           </div>
@@ -184,9 +238,15 @@ export function WidgetSettings() {
 function WidgetPreview({ appearance }: { appearance: WidgetAppearance }) {
   const isWordmark = appearance.launcher_type === "wordmark-ring"
   const isPill = appearance.launcher_type === "pill"
+  const isTransparent = appearance.background_style === "transparent"
 
-  const renderIcon = (size: number) => {
-    return appearance.icon_content || "AI"
+  const renderIcon = () => {
+    if (appearance.icon_type === "preset") {
+      const option = ICON_OPTIONS.find((item) => item.key === appearance.icon_content) || ICON_OPTIONS[0]
+      const Icon = option.Icon
+      return <Icon className="h-[58%] w-[58%]" strokeWidth={2.25} />
+    }
+    return <span>{appearance.icon_content || "AI"}</span>
   }
 
   return (
@@ -223,12 +283,15 @@ function WidgetPreview({ appearance }: { appearance: WidgetAppearance }) {
             style={{
               width: `${appearance.size * 0.6}px`,
               height: `${appearance.size * 0.6}px`,
-              background: appearance.background_style === "transparent" ? "rgba(255,255,255,0.9)" : appearance.background_style === "translucent" ? `${appearance.primary_color}cc` : appearance.primary_color,
-              color: appearance.background_style === "transparent" ? appearance.primary_color : "#fff",
+              background: isTransparent ? "transparent" : appearance.background_style === "translucent" ? `${appearance.primary_color}cc` : appearance.primary_color,
+              color: isTransparent ? appearance.primary_color : "#fff",
+              boxShadow: isTransparent ? "none" : undefined,
+              border: isTransparent ? "0" : undefined,
               fontSize: `${appearance.size * 0.16}px`,
+              fontWeight: 800,
             }}
           >
-            {renderIcon(appearance.size * 0.6)}
+            {renderIcon()}
           </div>
         </div>
       ) : (
@@ -240,12 +303,13 @@ function WidgetPreview({ appearance }: { appearance: WidgetAppearance }) {
             minWidth: isPill ? `${appearance.size * 2}px` : `${appearance.size}px`,
             paddingLeft: isPill ? `${appearance.size * 0.4}px` : 0,
             paddingRight: isPill ? `${appearance.size * 0.4}px` : 0,
-            background: appearance.background_style === "transparent" ? "transparent" : appearance.background_style === "translucent" ? `${appearance.primary_color}cc` : appearance.primary_color,
-            color: appearance.background_style === "transparent" ? appearance.primary_color : "#fff",
+            background: isTransparent ? "transparent" : appearance.background_style === "translucent" ? `${appearance.primary_color}cc` : appearance.primary_color,
+            color: isTransparent ? appearance.primary_color : "#fff",
+            boxShadow: isTransparent ? "none" : undefined,
             fontSize: `${appearance.size * 0.3}px`,
           }}
         >
-          {renderIcon(appearance.size)}
+          {renderIcon()}
         </button>
       )}
     </div>

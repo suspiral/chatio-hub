@@ -86,8 +86,8 @@ export type WidgetAppearance = {
   enable_rotation: boolean;
   rotation_speed: number;
   rotation_text: string;
-  icon_type: string; // "text"
-  icon_content: string; // 1-4 characters
+  icon_type: string; // "text" | "preset"
+  icon_content: string; // text mark or preset icon key
   primary_color: string;
 };
 

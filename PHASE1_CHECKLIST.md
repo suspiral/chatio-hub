@@ -100,7 +100,19 @@
 | 查看设置 | Admin Dashboard → Widget Settings | 显示当前配置 | | |
 | 修改 Welcome Message | 修改欢迎语并保存 | 刷新 widget 页面，显示新欢迎语 | | |
 | 修改 Primary Color | 修改主题色并保存 | Widget 颜色变化 | | |
-| 修改 Icon | 修改 launcher icon（1-4 字符） | Widget launcher 图标变化 | | |
+| 修改 Icon Type | 切换 Text / Preset Icons | 预览和实际 widget 正确显示 | | |
+| 选择内置图标 | 选择 chat/bot/headset/sparkles/help | 图标正确显示在 launcher 上 | | |
+| 修改文字图标 | Icon Type=Text，输入 1-4 字符 | Widget launcher 显示文字 | | |
+| Launcher Style Circle | 选择 Circle 样式 | launcher 显示为圆形按钮 | | |
+| Launcher Style Pill | 选择 Pill 样式 | launcher 显示为胶囊形按钮 | | |
+| Launcher Style Wordmark Ring | 选择 Wordmark Ring 样式 | launcher 显示环绕文字 + 中心图标 | | |
+| Background Style Solid | 选择 Solid | launcher 背景为纯色 | | |
+| Background Style Translucent | 选择 Translucent | launcher 背景半透明 | | |
+| Background Style Transparent | 选择 Transparent | launcher 背景透明 | | 仅 wordmark-ring 推荐 |
+| Transparent + Wordmark Ring | Transparent + Wordmark Ring | 中心图标无背景圆盘，纯图标 + 环绕文字 | | |
+| Launcher 初次加载动画 | 刷新页面，观察 launcher 出现 | 轻微旋转缩放 intro 动画 | | |
+| 动画尊重用户设置 | 系统开启"减少动效"，刷新页面 | 无 intro 动画 | | macOS/Windows 辅助功能 |
+| 预览一致性 | 修改设置，观察预览 | 预览与实际 widget 一致 | | 预览不显示 intro 动画 |
 
 ## 错误处理验收
 

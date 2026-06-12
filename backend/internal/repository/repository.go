@@ -947,8 +947,8 @@ func ensureAppearanceDefaults(settings *model.WidgetSettings) {
 			EnableRotation:  settings.RotatingText != "",
 			RotationSpeed:   0.5,
 			RotationText:    settings.RotatingText,
-			IconType:        "text",
-			IconContent:     "AI",
+			IconType:        "preset",
+			IconContent:     "chat",
 			PrimaryColor:    settings.PrimaryColor,
 		}
 		if settings.LauncherStyle == "circle-with-text" {

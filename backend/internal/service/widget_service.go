@@ -49,11 +49,18 @@ func (s *WidgetService) GetConfig(ctx context.Context, siteKey string) (*model.W
 }
 
 func normalizeIconTypeForRead(app *model.WidgetAppearance) {
-	if app.IconType != "text" {
+	if app.IconType == "" {
+		app.IconType = "text"
+	}
+	if app.IconType != "text" && app.IconType != "preset" {
 		app.IconType = "text"
 	}
 	if app.IconContent == "" {
-		app.IconContent = "AI"
+		if app.IconType == "preset" {
+			app.IconContent = "chat"
+		} else {
+			app.IconContent = "AI"
+		}
 	}
 }
 

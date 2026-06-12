@@ -31,6 +31,8 @@
     ws: null,
     launcherScrollBound: false,
     launcherScrollFrame: 0,
+    launcherIntro: true,
+    launcherIntroTimer: null,
     rotationSpeed: 0.5,
   };
 
@@ -44,13 +46,19 @@
     ".wrap[data-side='left']{left:20px;right:auto}",
     ".wrap[data-open='true'] .launcher{display:none}",
     ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px;transition:transform .2s,box-shadow .2s}",
+    ".wrap[data-intro='true'] .launcher{animation:chatioLauncherIntro .82s cubic-bezier(.2,.92,.2,1) both;transform-origin:center}",
+    "@keyframes chatioLauncherIntro{0%{transform:rotate(-24deg) scale(1.24);opacity:0}45%{transform:rotate(10deg) scale(.94);opacity:1}72%{transform:rotate(-4deg) scale(1.04)}100%{transform:rotate(0) scale(1)}}",
     ".launcher:hover{transform:scale(1.05)}",
     ".launcher.circle-with-text{width:118px;height:118px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;background:transparent;border:0;box-shadow:none;color:var(--chatio-color);overflow:visible}",
     ".launcher.circle-with-text:hover{transform:scale(1.04)}",
     ".launcher.circle-with-text .icon{z-index:1;position:relative;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.82);border:1px solid color-mix(in srgb,var(--chatio-color) 24%,transparent);color:var(--chatio-color);font-size:12px;font-weight:900;line-height:1;box-shadow:0 10px 30px rgba(15,23,42,.12);transition:transform .2s,background .2s,box-shadow .2s}",
+    ".launcher.circle-with-text .icon[data-clear='true']{background:transparent!important;border:0!important;box-shadow:none!important}",
     ".launcher.circle-with-text:hover .icon{transform:scale(1.06);background:#fff;box-shadow:0 14px 34px rgba(15,23,42,.16)}",
+    ".launcher.circle-with-text:hover .icon[data-clear='true']{background:transparent!important;box-shadow:none!important}",
     ".launcher.circle-with-text svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;will-change:transform;transition:opacity .3s}",
     ".launcher.circle-with-text text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-transform:uppercase}",
+    ".chatio-icon{display:block;width:1.25em;height:1.25em;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}",
+    ".launcher.circle-with-text .chatio-icon{width:58%;height:58%}",
     ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
     ".panel[data-open='true']{display:flex;flex-direction:column}",
     ".header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--chatio-color);color:#fff}",
@@ -70,7 +78,7 @@
     ".input:focus{border-color:var(--chatio-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--chatio-color) 20%,transparent)}",
     ".send{width:72px;height:40px;border:0;border-radius:10px;background:var(--chatio-color);color:#fff;font-weight:700;cursor:pointer}",
     ".send:disabled{opacity:.6;cursor:not-allowed}",
-    "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none}.launcher.circle-with-text svg{transform:none!important}}",
+    "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none;animation:none!important}.launcher.circle-with-text svg{transform:none!important}}",
     "@media (max-width:480px){.wrap{right:16px;bottom:16px}.wrap[data-side='left']{left:16px}.launcher.circle-with-text{width:92px;height:92px}.launcher.circle-with-text .icon{width:34px;height:34px;font-size:10px}.panel{width:calc(100vw - 32px);height:calc(100vh - 88px)}}",
     "</style>",
     "<div class='wrap' data-side='right'>",
@@ -118,8 +126,19 @@
   function mount() {
     if (!document.body || document.getElementById("chatio-hub-widget")) return;
     document.body.appendChild(host);
+    startLauncherIntro();
     fetchInitialSettings();
     renderShell();
+  }
+
+  function startLauncherIntro() {
+    state.launcherIntro = true;
+    if (state.launcherIntroTimer) window.clearTimeout(state.launcherIntroTimer);
+    state.launcherIntroTimer = window.setTimeout(function () {
+      state.launcherIntro = false;
+      state.launcherIntroTimer = null;
+      renderShell();
+    }, 900);
   }
 
   async function fetchInitialSettings() {
@@ -141,6 +160,7 @@
     host.style.setProperty("--chatio-color", color);
     elements.wrap.dataset.side = side;
     elements.wrap.dataset.open = String(state.open);
+    elements.wrap.dataset.intro = String(state.launcherIntro);
     renderLauncher();
     elements.title.textContent = title;
     elements.status.textContent = state.loading ? "Connecting..." : state.error ? "Offline" : "Online";
@@ -159,6 +179,8 @@
     var size = app.size || 60;
     var bgStyle = app.background_style || "solid";
     var primaryColor = app.primary_color || settings.primary_color || config.primaryColor;
+
+    elements.launcher.removeAttribute("style");
 
     if (style === "wordmark-ring" || style === "circle-with-text" || style === "rotating") {
       elements.launcher.className = "launcher circle-with-text";
@@ -205,8 +227,11 @@
       iconSpan.style.height = (size * 0.6) + "px";
       iconSpan.style.fontSize = (size * 0.2) + "px";
       if (bgStyle === "transparent") {
-        iconSpan.style.background = "rgba(255,255,255,0.9)";
+        iconSpan.dataset.clear = "true";
+        iconSpan.style.background = "transparent";
         iconSpan.style.color = primaryColor;
+        iconSpan.style.border = "0";
+        iconSpan.style.boxShadow = "none";
       } else if (bgStyle === "translucent") {
         iconSpan.style.background = primaryColor + "cc";
         iconSpan.style.color = "#fff";
@@ -214,7 +239,7 @@
         iconSpan.style.background = primaryColor;
         iconSpan.style.color = "#fff";
       }
-      iconSpan.appendChild(renderIconElement(app.icon_content));
+      iconSpan.appendChild(renderIconElement(app.icon_type, app.icon_content));
 
       elements.launcher.appendChild(svg);
       elements.launcher.appendChild(iconSpan);
@@ -233,8 +258,9 @@
       elements.launcher.style.padding = "0";
       elements.launcher.style.borderRadius = "50%";
       if (bgStyle === "transparent") {
-        elements.launcher.style.background = "rgba(255,255,255,0.9)";
+        elements.launcher.style.background = "transparent";
         elements.launcher.style.color = primaryColor;
+        elements.launcher.style.boxShadow = "none";
       } else if (bgStyle === "translucent") {
         elements.launcher.style.background = primaryColor + "cc";
         elements.launcher.style.color = "#fff";
@@ -242,7 +268,7 @@
         elements.launcher.style.background = primaryColor;
         elements.launcher.style.color = "#fff";
       }
-      elements.launcher.appendChild(renderIconElement(app.icon_content));
+      elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content));
       elements.launcher.setAttribute("aria-label", "Open chat");
     } else {
       elements.launcher.className = "launcher";
@@ -251,8 +277,9 @@
       elements.launcher.style.height = (size && size !== 48) ? size + "px" : "";
       elements.launcher.style.borderRadius = "";
       if (bgStyle === "transparent") {
-        elements.launcher.style.background = "rgba(255,255,255,0.9)";
+        elements.launcher.style.background = "transparent";
         elements.launcher.style.color = primaryColor;
+        elements.launcher.style.boxShadow = "none";
       } else if (bgStyle === "translucent") {
         elements.launcher.style.background = primaryColor + "cc";
         elements.launcher.style.color = "#fff";
@@ -261,7 +288,7 @@
         elements.launcher.style.color = "#fff";
       }
       if (app.icon_content) {
-        elements.launcher.appendChild(renderIconElement(app.icon_content));
+        elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content));
       } else {
         elements.launcher.textContent = config.launcherLabel;
       }
@@ -279,8 +306,55 @@
     if (svg) svg.style.transform = "";
   }
 
-  function renderIconElement(iconContent) {
-    return document.createTextNode(iconContent || "AI");
+  function renderIconElement(iconType, iconContent) {
+    if (iconType === "preset") {
+      return renderPresetIcon(iconContent);
+    }
+    var span = document.createElement("span");
+    span.textContent = iconContent || "AI";
+    return span;
+  }
+
+  function renderPresetIcon(iconContent) {
+    var icon = iconContent || "chat";
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("chatio-icon");
+
+    if (icon === "bot") {
+      appendSvgChild(svg, "path", { d: "M12 8V4" });
+      appendSvgChild(svg, "rect", { x: "5", y: "8", width: "14", height: "12", rx: "4" });
+      appendSvgChild(svg, "circle", { cx: "9", cy: "14", r: "1" });
+      appendSvgChild(svg, "circle", { cx: "15", cy: "14", r: "1" });
+      appendSvgChild(svg, "path", { d: "M9 18h6" });
+    } else if (icon === "headset") {
+      appendSvgChild(svg, "path", { d: "M4 13a8 8 0 0 1 16 0" });
+      appendSvgChild(svg, "path", { d: "M4 13v3a2 2 0 0 0 2 2h1v-5H6a2 2 0 0 0-2 2" });
+      appendSvgChild(svg, "path", { d: "M20 13v3a2 2 0 0 1-2 2h-1v-5h1a2 2 0 0 1 2 2" });
+      appendSvgChild(svg, "path", { d: "M16 20c-1 .7-2.3 1-4 1" });
+    } else if (icon === "sparkles") {
+      appendSvgChild(svg, "path", { d: "M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z" });
+      appendSvgChild(svg, "path", { d: "M5 15l.9 2.1L8 18l-2.1.9L5 21l-.9-2.1L2 18l2.1-.9L5 15z" });
+      appendSvgChild(svg, "path", { d: "M19 13l.7 1.6L21 15l-1.3.4L19 17l-.7-1.6L17 15l1.3-.4L19 13z" });
+    } else if (icon === "help") {
+      appendSvgChild(svg, "circle", { cx: "12", cy: "12", r: "9" });
+      appendSvgChild(svg, "path", { d: "M9.8 9a2.5 2.5 0 0 1 4.4 1.7c0 1.7-2.2 2-2.2 3.6" });
+      appendSvgChild(svg, "path", { d: "M12 17h.01" });
+    } else {
+      appendSvgChild(svg, "path", { d: "M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" });
+    }
+
+    return svg;
+  }
+
+  function appendSvgChild(svg, tagName, attrs) {
+    var child = document.createElementNS("http://www.w3.org/2000/svg", tagName);
+    Object.keys(attrs).forEach(function (key) {
+      child.setAttribute(key, attrs[key]);
+    });
+    svg.appendChild(child);
+    return child;
   }
 
   function initScrollRotation(speed) {

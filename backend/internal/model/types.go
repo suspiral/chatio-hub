@@ -80,8 +80,8 @@ type WidgetAppearance struct {
 	EnableRotation  bool    `json:"enable_rotation"`
 	RotationSpeed   float64 `json:"rotation_speed"`
 	RotationText    string  `json:"rotation_text"`
-	IconType        string  `json:"icon_type"`    // "text"
-	IconContent     string  `json:"icon_content"` // 1-4 characters
+	IconType        string  `json:"icon_type"`    // "text" | "preset"
+	IconContent     string  `json:"icon_content"` // text mark or preset icon key
 	PrimaryColor    string  `json:"primary_color"`
 }
 
