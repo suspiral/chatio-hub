@@ -4,7 +4,7 @@ import { api, Conversation } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 
-const ADMIN_TOKEN = localStorage.getItem("chatio_admin_token") || "dev-admin-token"
+const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function Conversations() {
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -13,13 +13,22 @@ export function Conversations() {
 
   useEffect(() => {
     loadConversations()
-  }, [])
+  }, [keyword])
 
   async function loadConversations() {
     setLoading(true)
     try {
-      const result = await api.listConversations(ADMIN_TOKEN)
-      setConversations(result.items)
+      const result = await api.listConversations(ADMIN_TOKEN())
+      let filtered = result.items
+      if (keyword.trim()) {
+        const kw = keyword.toLowerCase()
+        filtered = filtered.filter(c =>
+          c.title?.toLowerCase().includes(kw) ||
+          c.visitor_id?.toLowerCase().includes(kw) ||
+          c.id.toLowerCase().includes(kw)
+        )
+      }
+      setConversations(filtered)
     } catch (error) {
       console.error("Failed to load conversations", error)
     } finally {

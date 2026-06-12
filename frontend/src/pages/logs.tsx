@@ -3,7 +3,7 @@ import { Activity } from "lucide-react"
 import { api, APILog } from "@/api"
 import { Badge } from "@/components/ui/badge"
 
-const ADMIN_TOKEN = localStorage.getItem("chatio_admin_token") || "dev-admin-token"
+const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function Logs() {
   const [logs, setLogs] = useState<APILog[]>([])
@@ -16,7 +16,7 @@ export function Logs() {
   async function loadLogs() {
     setLoading(true)
     try {
-      const result = await api.listAPILogs(ADMIN_TOKEN)
+      const result = await api.listAPILogs(ADMIN_TOKEN())
       setLogs(result.items)
     } catch (error) {
       console.error("Failed to load logs", error)

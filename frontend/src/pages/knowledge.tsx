@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
-const ADMIN_TOKEN = localStorage.getItem("chatio_admin_token") || "dev-admin-token"
+const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function Knowledge() {
   const [faqs, setFaqs] = useState<FAQ[]>([])
@@ -20,7 +20,7 @@ export function Knowledge() {
 
   async function loadFAQs() {
     try {
-      const result = await api.listFAQs(ADMIN_TOKEN)
+      const result = await api.listFAQs(ADMIN_TOKEN())
       setFaqs(result.items)
     } catch (error) {
       console.error("Failed to load FAQs", error)
@@ -31,7 +31,7 @@ export function Knowledge() {
     if (!newQuestion.trim() || !newAnswer.trim()) return
     setLoading(true)
     try {
-      await api.createFAQ(ADMIN_TOKEN, {
+      await api.createFAQ(ADMIN_TOKEN(), {
         question: newQuestion.trim(),
         answer: newAnswer.trim(),
         keywords: newKeywords.split(",").map((k) => k.trim()).filter(Boolean),

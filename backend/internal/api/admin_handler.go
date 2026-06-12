@@ -185,6 +185,7 @@ func (h *AdminHandler) GetAIProviderSettings(c *gin.Context) {
 			"model":           item.Model,
 			"timeout_seconds": item.TimeoutSeconds,
 			"enabled":         item.Enabled,
+			"is_default":      item.IsDefault,
 			"has_api_key":     item.APIKey != "",
 			"created_at":      item.CreatedAt,
 			"updated_at":      item.UpdatedAt,
@@ -203,6 +204,7 @@ func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 		APIKey         string `json:"api_key"`
 		TimeoutSeconds int    `json:"timeout_seconds"`
 		Enabled        bool   `json:"enabled"`
+		IsDefault      bool   `json:"is_default"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
@@ -218,6 +220,7 @@ func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 		APIKey:         strings.TrimSpace(req.APIKey),
 		TimeoutSeconds: req.TimeoutSeconds,
 		Enabled:        req.Enabled,
+		IsDefault:      req.IsDefault,
 	}
 
 	updated, err := h.admin.UpdateAIProviderSettings(c.Request.Context(), settings)

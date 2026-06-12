@@ -72,6 +72,7 @@ export type AIProviderSettings = {
   model: string;
   timeout_seconds: number;
   enabled: boolean;
+  is_default: boolean;
   has_api_key: boolean;
   created_at: string;
   updated_at: string;

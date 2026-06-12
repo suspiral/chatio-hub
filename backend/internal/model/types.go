@@ -112,6 +112,7 @@ type AIProviderSettings struct {
 	ResponsePath    string            `json:"response_path,omitempty"`
 	TimeoutSeconds  int               `json:"timeout_seconds"`
 	Enabled         bool              `json:"enabled"`
+	IsDefault       bool              `json:"is_default"`
 	CreatedAt       time.Time         `json:"created_at"`
 	UpdatedAt       time.Time         `json:"updated_at"`
 }

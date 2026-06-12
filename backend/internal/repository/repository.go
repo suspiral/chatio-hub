@@ -692,10 +692,10 @@ func (r *Repository) ListAPILogs(ctx context.Context, page int, pageSize int, co
 func (r *Repository) GetAIProviderSettings(ctx context.Context) (*model.AIProviderSettings, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, name, provider_type, base_url, api_key_encrypted, model, headers,
-			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
+			request_template, response_path, timeout_seconds, enabled, is_default, created_at, updated_at
 		FROM ai_provider_settings
 		WHERE enabled = true
-		ORDER BY created_at DESC
+		ORDER BY is_default DESC, created_at DESC
 		LIMIT 1
 	`)
 	return r.scanAIProviderSettingsWithDecryption(row)
@@ -704,9 +704,9 @@ func (r *Repository) GetAIProviderSettings(ctx context.Context) (*model.AIProvid
 func (r *Repository) ListAIProviderSettings(ctx context.Context) ([]model.AIProviderSettings, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT id, name, provider_type, base_url, api_key_encrypted, model, headers,
-			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
+			request_template, response_path, timeout_seconds, enabled, is_default, created_at, updated_at
 		FROM ai_provider_settings
-		ORDER BY created_at DESC
+		ORDER BY is_default DESC, created_at DESC
 	`)
 	if err != nil {
 		return nil, err
@@ -740,12 +740,16 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 		}
 	}
 
+	if settings.IsDefault {
+		_, _ = r.db.Exec(ctx, `UPDATE ai_provider_settings SET is_default = false WHERE is_default = true`)
+	}
+
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO ai_provider_settings (
 			id, name, provider_type, base_url, api_key_encrypted, model, headers,
-			request_template, response_path, timeout_seconds, enabled, updated_at
+			request_template, response_path, timeout_seconds, enabled, is_default, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
 		ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
 			provider_type = EXCLUDED.provider_type,
@@ -757,11 +761,12 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 			response_path = EXCLUDED.response_path,
 			timeout_seconds = EXCLUDED.timeout_seconds,
 			enabled = EXCLUDED.enabled,
+			is_default = EXCLUDED.is_default,
 			updated_at = now()
 		RETURNING id, name, provider_type, base_url, api_key_encrypted, model, headers,
-			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
+			request_template, response_path, timeout_seconds, enabled, is_default, created_at, updated_at
 	`, settings.ID, settings.Name, settings.ProviderType, settings.BaseURL, encryptedKey, settings.Model,
-		headersJSON, templateJSON, settings.ResponsePath, settings.TimeoutSeconds, settings.Enabled)
+		headersJSON, templateJSON, settings.ResponsePath, settings.TimeoutSeconds, settings.Enabled, settings.IsDefault)
 
 	result, err := r.scanAIProviderSettingsWithDecryption(row)
 	if err != nil {
@@ -851,7 +856,7 @@ func scanAIProviderSettings(row pgx.Row) (*model.AIProviderSettings, error) {
 	var item model.AIProviderSettings
 	var headers []byte
 	var template []byte
-	err := row.Scan(&item.ID, &item.Name, &item.ProviderType, &item.BaseURL, &item.APIKey, &item.Model, &headers, &template, &item.ResponsePath, &item.TimeoutSeconds, &item.Enabled, &item.CreatedAt, &item.UpdatedAt)
+	err := row.Scan(&item.ID, &item.Name, &item.ProviderType, &item.BaseURL, &item.APIKey, &item.Model, &headers, &template, &item.ResponsePath, &item.TimeoutSeconds, &item.Enabled, &item.IsDefault, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -869,7 +874,7 @@ func (r *Repository) scanAIProviderSettingsWithDecryption(row pgx.Row) (*model.A
 	var headers []byte
 	var template []byte
 	var encryptedKey string
-	err := row.Scan(&item.ID, &item.Name, &item.ProviderType, &item.BaseURL, &encryptedKey, &item.Model, &headers, &template, &item.ResponsePath, &item.TimeoutSeconds, &item.Enabled, &item.CreatedAt, &item.UpdatedAt)
+	err := row.Scan(&item.ID, &item.Name, &item.ProviderType, &item.BaseURL, &encryptedKey, &item.Model, &headers, &template, &item.ResponsePath, &item.TimeoutSeconds, &item.Enabled, &item.IsDefault, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}

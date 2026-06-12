@@ -1,5 +1,8 @@
-import { Bot, LayoutDashboard, MessageSquare, BookOpen, Palette, Zap, Activity, Globe } from "lucide-react"
+import { Bot, LayoutDashboard, MessageSquare, BookOpen, Palette, Zap, Activity, Globe, Key } from "lucide-react"
+import { useState, useEffect } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
 import { Overview } from "@/pages/overview"
 import { Conversations } from "@/pages/conversations"
 import { Knowledge } from "@/pages/knowledge"
@@ -10,6 +13,45 @@ import { useTranslation } from "@/i18n"
 
 export default function App() {
   const { locale, setLocale } = useTranslation()
+  const [token, setToken] = useState(() => localStorage.getItem("chatio_admin_token") || "")
+  const [tokenInput, setTokenInput] = useState(token)
+  const [showTokenInput, setShowTokenInput] = useState(!token)
+
+  useEffect(() => {
+    if (token) {
+      localStorage.setItem("chatio_admin_token", token)
+      setShowTokenInput(false)
+    }
+  }, [token])
+
+  if (showTokenInput) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-950 text-white">
+              <Key className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-semibold">Admin Access</h1>
+              <p className="text-sm text-slate-500">Enter your admin token</p>
+            </div>
+          </div>
+          <Input
+            type="password"
+            placeholder="Admin Token"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && tokenInput && setToken(tokenInput)}
+            className="mb-3"
+          />
+          <Button onClick={() => tokenInput && setToken(tokenInput)} className="w-full" disabled={!tokenInput}>
+            Continue
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <Tabs defaultValue="overview" className="min-h-screen bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
@@ -51,19 +93,25 @@ export default function App() {
           </TabsTrigger>
         </TabsList>
 
-        <div className="mt-6 flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Globe className="h-4 w-4" />
-            Language
-          </div>
-          <select
-            value={locale}
-            onChange={(e) => setLocale(e.target.value as "en" | "zh-CN")}
-            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
-          >
-            <option value="en">English</option>
-            <option value="zh-CN">中文</option>
+        <div className="mt-6 space-y-3">
+          <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Globe className="h-4 w-4" />
+              Language
+            </div>
+            <select
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as "en" | "zh-CN")}
+              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
+            >
+              <option value="en">English</option>
+              <option value="zh-CN">中文</option>
           </select>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => { localStorage.removeItem("chatio_admin_token"); setToken(""); setShowTokenInput(true) }} className="w-full text-xs">
+          <Key className="h-3 w-3" />
+          Change Token
+        </Button>
         </div>
       </aside>
 

@@ -156,27 +156,35 @@
     var app = settings.appearance || {};
     var style = app.launcher_type || initialConfig.launcherStyle || settings.launcher_style || config.launcherStyle;
     var rotatingText = app.rotation_text || initialConfig.rotatingText || settings.rotating_text || config.launcherLabel;
+    var size = app.size || 60;
+    var bgStyle = app.background_style || "solid";
+    var primaryColor = app.primary_color || settings.primary_color || config.primaryColor;
 
     if (style === "wordmark-ring" || style === "circle-with-text" || style === "rotating") {
       elements.launcher.className = "launcher circle-with-text";
       elements.launcher.textContent = "";
+      elements.launcher.style.width = size + "px";
+      elements.launcher.style.height = size + "px";
 
       var displayText = normalizeLauncherText(rotatingText || config.launcherLabel || config.title);
       var repeatedText = buildRingText(displayText);
       elements.launcher.setAttribute("aria-label", "Open " + displayText + " chat");
 
       var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 120 120");
+      svg.setAttribute("viewBox", "0 0 " + size + " " + size);
       svg.id = "chatio-launcher-svg";
       svg.setAttribute("aria-hidden", "true");
+      svg.style.color = primaryColor;
 
+      var radius = size * 0.4;
+      var center = size / 2;
       var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("id", "circlePath");
-      path.setAttribute("d", "M 60,60 m -48,0 a 48,48 0 1,1 96,0 a 48,48 0 1,1 -96,0");
+      path.setAttribute("d", "M " + center + "," + center + " m -" + radius + ",0 a " + radius + "," + radius + " 0 1,1 " + (radius * 2) + ",0 a " + radius + "," + radius + " 0 1,1 -" + (radius * 2) + ",0");
       path.setAttribute("fill", "none");
 
       var text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      text.setAttribute("font-size", "10.5");
+      text.setAttribute("font-size", (size * 0.08).toFixed(1));
       text.setAttribute("font-weight", "900");
       text.setAttribute("fill", "currentColor");
       text.setAttribute("letter-spacing", "0");
@@ -193,6 +201,19 @@
 
       var iconSpan = document.createElement("span");
       iconSpan.className = "icon";
+      iconSpan.style.width = (size * 0.6) + "px";
+      iconSpan.style.height = (size * 0.6) + "px";
+      iconSpan.style.fontSize = (size * 0.2) + "px";
+      if (bgStyle === "transparent") {
+        iconSpan.style.background = "rgba(255,255,255,0.9)";
+        iconSpan.style.color = primaryColor;
+      } else if (bgStyle === "translucent") {
+        iconSpan.style.background = primaryColor + "cc";
+        iconSpan.style.color = "#fff";
+      } else {
+        iconSpan.style.background = primaryColor;
+        iconSpan.style.color = "#fff";
+      }
       var iconContent = app.icon_content || (app.icon_type === "ai-mark" ? getLauncherMark() : "💬");
       iconSpan.textContent = iconContent;
 
@@ -201,12 +222,48 @@
 
       if (app.enable_rotation !== false && (app.enable_rotation || rotatingText)) {
         initScrollRotation(app.rotation_speed || 0.5);
+      } else {
+        cleanupScrollRotation();
       }
+    } else if (style === "circle") {
+      elements.launcher.className = "launcher";
+      elements.launcher.textContent = "";
+      elements.launcher.style.width = size + "px";
+      elements.launcher.style.height = size + "px";
+      elements.launcher.style.borderRadius = "50%";
+      if (bgStyle === "transparent") {
+        elements.launcher.style.background = "rgba(255,255,255,0.9)";
+        elements.launcher.style.color = primaryColor;
+      } else if (bgStyle === "translucent") {
+        elements.launcher.style.background = primaryColor + "cc";
+        elements.launcher.style.color = "#fff";
+      } else {
+        elements.launcher.style.background = primaryColor;
+        elements.launcher.style.color = "#fff";
+      }
+      var iconContent = app.icon_content || (app.icon_type === "ai-mark" ? getLauncherMark() : "💬");
+      elements.launcher.textContent = iconContent;
+      elements.launcher.setAttribute("aria-label", "Open chat");
     } else {
       elements.launcher.className = "launcher";
       elements.launcher.textContent = config.launcherLabel;
+      elements.launcher.style.width = "";
+      elements.launcher.style.height = "";
+      elements.launcher.style.borderRadius = "";
+      elements.launcher.style.background = "";
+      elements.launcher.style.color = "";
       elements.launcher.setAttribute("aria-label", "Open chat");
+      cleanupScrollRotation();
     }
+  }
+
+  function cleanupScrollRotation() {
+    if (state.launcherScrollBound) {
+      window.removeEventListener("scroll", handleLauncherScroll);
+      state.launcherScrollBound = false;
+    }
+    var svg = shadow.getElementById("chatio-launcher-svg");
+    if (svg) svg.style.transform = "";
   }
 
   function initScrollRotation(speed) {

@@ -4,7 +4,7 @@ import { api, WidgetSettings as IWidgetSettings, WidgetAppearance } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
-const ADMIN_TOKEN = localStorage.getItem("chatio_admin_token") || "dev-admin-token"
+const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function WidgetSettings() {
   const [settings, setSettings] = useState<IWidgetSettings | null>(null)
@@ -16,7 +16,7 @@ export function WidgetSettings() {
 
   async function loadSettings() {
     try {
-      const result = await api.getWidgetSettings(ADMIN_TOKEN)
+      const result = await api.getWidgetSettings(ADMIN_TOKEN())
       setSettings(result)
     } catch (error) {
       console.error("Failed to load widget settings", error)
@@ -27,7 +27,7 @@ export function WidgetSettings() {
     if (!settings) return
     setLoading(true)
     try {
-      await api.updateWidgetSettings(ADMIN_TOKEN, settings)
+      await api.updateWidgetSettings(ADMIN_TOKEN(), settings)
       await loadSettings()
     } catch (error) {
       console.error("Failed to save settings", error)

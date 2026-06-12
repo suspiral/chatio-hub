@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
-const ADMIN_TOKEN = localStorage.getItem("chatio_admin_token") || "dev-admin-token"
+const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function AIProviders() {
   const [providers, setProviders] = useState<AIProviderSettings[]>([])
@@ -19,7 +19,7 @@ export function AIProviders() {
 
   async function loadProviders() {
     try {
-      const result = await api.getAIProviderSettings(ADMIN_TOKEN)
+      const result = await api.getAIProviderSettings(ADMIN_TOKEN())
       setProviders(result)
     } catch (error) {
       console.error("Failed to load providers", error)
@@ -30,7 +30,7 @@ export function AIProviders() {
     if (!form.name || !form.provider_type || !form.model) return
     setLoading(true)
     try {
-      await api.updateAIProviderSettings(ADMIN_TOKEN, form)
+      await api.updateAIProviderSettings(ADMIN_TOKEN(), form)
       setEditing(null)
       setForm({})
       await loadProviders()
@@ -45,7 +45,7 @@ export function AIProviders() {
     if (!confirm("Delete this provider?")) return
     setLoading(true)
     try {
-      await api.deleteAIProviderSettings(ADMIN_TOKEN, id)
+      await api.deleteAIProviderSettings(ADMIN_TOKEN(), id)
       await loadProviders()
     } catch (error) {
       console.error("Failed to delete provider", error)
@@ -91,6 +91,10 @@ export function AIProviders() {
               <input type="checkbox" checked={form.enabled || false} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="h-4 w-4" />
               <label className="text-sm text-slate-700">Enable this provider</label>
             </div>
+            <div className="flex items-center gap-2">
+              <input type="checkbox" checked={form.is_default || false} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} className="h-4 w-4" />
+              <label className="text-sm text-slate-700">Set as default provider</label>
+            </div>
           </div>
           <div className="mt-4 flex gap-2">
             <Button onClick={saveProvider} disabled={loading}>
@@ -116,6 +120,7 @@ export function AIProviders() {
                   <div className="flex items-center gap-2">
                     <p className="font-medium text-slate-950">{provider.name}</p>
                     <Badge variant={provider.enabled ? "default" : "secondary"}>{provider.enabled ? "Active" : "Inactive"}</Badge>
+                    {provider.is_default && <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200">Default</Badge>}
                     <Badge variant="outline">{provider.provider_type}</Badge>
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-3 text-sm text-slate-600">
