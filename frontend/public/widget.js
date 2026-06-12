@@ -26,6 +26,7 @@
     visitorId: readOrCreateVisitorId(),
     conversationId: getStored(storageKey("conversation_id")),
     pollTimer: null,
+    configPollTimer: null,
     ws: null,
   };
 
@@ -191,12 +192,14 @@
     renderShell();
     await boot();
     startPolling();
+    startConfigPolling();
     elements.input.focus();
   }
 
   function close() {
     state.open = false;
     stopPolling();
+    stopConfigPolling();
     disconnectWebSocket();
     renderShell();
   }
@@ -320,6 +323,26 @@
     if (state.pollTimer) {
       window.clearInterval(state.pollTimer);
       state.pollTimer = null;
+    }
+  }
+
+  function startConfigPolling() {
+    stopConfigPolling();
+    state.configPollTimer = window.setInterval(async function () {
+      try {
+        var newSettings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
+        state.settings = newSettings;
+        renderShell();
+      } catch (error) {
+        console.error("Config poll failed:", error);
+      }
+    }, 30000);
+  }
+
+  function stopConfigPolling() {
+    if (state.configPollTimer) {
+      window.clearInterval(state.configPollTimer);
+      state.configPollTimer = null;
     }
   }
 

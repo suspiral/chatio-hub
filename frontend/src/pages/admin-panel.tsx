@@ -255,7 +255,7 @@ function WidgetSettingsPanel({ settings, token, onUpdate, loading }: { settings:
   async function saveSettings() {
     setSaving(true)
     try {
-      await api.updateWidgetSettings(token, formData)
+      await api.updateWidgetSettings(token, { ...formData, allowed_origins: settings?.allowed_origins || [] })
       onUpdate()
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to save")

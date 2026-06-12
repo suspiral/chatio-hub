@@ -87,6 +87,7 @@ export type WidgetSettings = {
   launcher_style: string;
   rotating_text: string;
   language: string;
+  allowed_origins: string[];
   created_at: string;
   updated_at: string;
 };
