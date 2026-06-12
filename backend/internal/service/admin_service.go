@@ -111,27 +111,13 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 	}
 
 	// Check conversation exists
-	conv, err := s.repos.GetConversation(ctx, conversationID)
+	_, err := s.repos.GetConversation(ctx, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("conversation not found: %w", err)
 	}
 
-	msg := model.Message{
+	return s.repos.CreateAdminMessage(ctx, model.Message{
 		ConversationID: conversationID,
-		SenderType:     model.MessageSenderAdmin,
 		Content:        content,
-		Status:         model.MessageStatusSent,
-	}
-
-	created, err := s.repos.CreateMessage(ctx, msg)
-	if err != nil {
-		return nil, err
-	}
-
-	// Update conversation status to human_active if currently needs_human or open
-	if conv.Status == model.ConversationStatusNeedsHuman || conv.Status == model.ConversationStatusOpen || conv.Status == model.ConversationStatusPending {
-		_, _ = s.repos.UpdateConversationStatus(ctx, conversationID, model.ConversationStatusHumanActive)
-	}
-
-	return created, nil
+	})
 }

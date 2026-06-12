@@ -342,7 +342,7 @@ func (r *Repository) ListConversations(ctx context.Context, page int, pageSize i
 	}
 	if keyword != "" {
 		args = append(args, "%"+keyword+"%")
-		where = append(where, fmt.Sprintf("(c.title ILIKE $%d OR lm.content ILIKE $%d)", len(args), len(args)))
+		where = append(where, fmt.Sprintf("(c.title ILIKE $%d OR c.visitor_id ILIKE $%d OR lm.content ILIKE $%d)", len(args), len(args), len(args)))
 	}
 	whereSQL := strings.Join(where, " AND ")
 
@@ -435,6 +435,36 @@ func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*mod
 		SET status = $2, last_message_at = $3, updated_at = now()
 		WHERE id = $1
 	`, created.ConversationID, conversationStatusAfterMessage(created.SenderType), created.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+
+	return created, nil
+}
+
+func (r *Repository) CreateAdminMessage(ctx context.Context, msg model.Message) (*model.Message, error) {
+	msg.ID = NewID()
+	msg.SenderType = model.MessageSenderAdmin
+	msg.Status = model.MessageStatusSent
+
+	created := &model.Message{}
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO messages (id, conversation_id, sender_type, content, status, external_id, reply_to_message_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
+		RETURNING id, conversation_id, sender_type, content, status, external_id, reply_to_message_id, created_at, updated_at
+	`, msg.ID, msg.ConversationID, msg.SenderType, msg.Content, msg.Status, msg.ExternalID, msg.ReplyToMessageID).Scan(
+		&created.ID, &created.ConversationID, &created.SenderType, &created.Content,
+		&created.Status, &created.ExternalID, &created.ReplyToMessageID, &created.CreatedAt, &created.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = r.db.Exec(ctx, `
+		UPDATE conversations
+		SET status = $2, last_message_at = $3, updated_at = now()
+		WHERE id = $1
+	`, created.ConversationID, model.ConversationStatusHumanActive, created.CreatedAt)
 	if err != nil {
 		return nil, err
 	}

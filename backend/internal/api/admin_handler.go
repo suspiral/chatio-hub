@@ -266,7 +266,14 @@ func (h *AdminHandler) SendMessage(c *gin.Context) {
 
 	msg, err := h.admin.CreateAdminMessage(c.Request.Context(), conversationID, req.Content)
 	if err != nil {
-		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		errMsg := err.Error()
+		if errMsg == "content cannot be empty" || errMsg == "content must be 2000 characters or less" {
+			respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", errMsg)
+		} else if errMsg == "conversation not found" || strings.Contains(errMsg, "conversation not found") {
+			respondError(c, http.StatusNotFound, "NOT_FOUND", "conversation not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", errMsg)
+		}
 		return
 	}
 
