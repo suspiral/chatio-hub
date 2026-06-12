@@ -39,9 +39,9 @@
     ".wrap{position:fixed;z-index:2147483000;right:20px;bottom:20px}",
     ".wrap[data-side='left']{left:20px;right:auto}",
     ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px}",
-    ".launcher.circle-with-text{width:80px;height:80px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}",
+    ".launcher.circle-with-text{width:100px;height:100px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}",
     ".launcher.circle-with-text svg{position:absolute;top:0;left:0;width:100%;height:100%;animation:spin 20s linear infinite}",
-    ".launcher.circle-with-text .icon{font-size:28px;z-index:1}",
+    ".launcher.circle-with-text .icon{font-size:32px;z-index:1;position:relative}",
     "@keyframes spin{to{transform:rotate(360deg)}}",
     ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
     ".panel[data-open='true']{display:flex;flex-direction:column}",
@@ -109,7 +109,17 @@
   function mount() {
     if (!document.body || document.getElementById("chatio-hub-widget")) return;
     document.body.appendChild(host);
+    fetchInitialSettings();
     renderShell();
+  }
+
+  async function fetchInitialSettings() {
+    try {
+      state.settings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
+      renderShell();
+    } catch (error) {
+      console.error("Failed to load initial settings:", error);
+    }
   }
 
   function renderShell() {
@@ -137,9 +147,39 @@
 
     if (style === "circle-with-text" || style === "rotating") {
       elements.launcher.className = "launcher circle-with-text";
+      elements.launcher.textContent = "";
+
       var displayText = rotatingText || config.launcherLabel;
-      var repeatedText = escapeCss(displayText) + ' • ' + escapeCss(displayText) + ' • ' + escapeCss(displayText) + ' •';
-      elements.launcher.innerHTML = '<svg viewBox="0 0 100 100"><path id="circlePath" d="M 50,50 m -35,0 a 35,35 0 1,1 70,0 a 35,35 0 1,1 -70,0" fill="none"/><text font-size="10" font-weight="700" fill="#fff"><textPath href="#circlePath" startOffset="0%">' + repeatedText + '</textPath></text></svg><span class="icon">💬</span>';
+      var repeatedText = displayText + ' • ' + displayText + ' • ' + displayText + ' •';
+
+      var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 100 100");
+
+      var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("id", "circlePath");
+      path.setAttribute("d", "M 50,50 m -40,0 a 40,40 0 1,1 80,0 a 40,40 0 1,1 -80,0");
+      path.setAttribute("fill", "none");
+
+      var text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      text.setAttribute("font-size", "8");
+      text.setAttribute("font-weight", "700");
+      text.setAttribute("fill", "#fff");
+
+      var textPath = document.createElementNS("http://www.w3.org/2000/svg", "textPath");
+      textPath.setAttributeNS("http://www.w3.org/1999/xlink", "href", "#circlePath");
+      textPath.setAttribute("startOffset", "0%");
+      textPath.textContent = repeatedText;
+
+      text.appendChild(textPath);
+      svg.appendChild(path);
+      svg.appendChild(text);
+
+      var iconSpan = document.createElement("span");
+      iconSpan.className = "icon";
+      iconSpan.textContent = "💬";
+
+      elements.launcher.appendChild(svg);
+      elements.launcher.appendChild(iconSpan);
     } else {
       elements.launcher.className = "launcher";
       elements.launcher.textContent = config.launcherLabel;
@@ -370,7 +410,6 @@
               created_at: msg.created_at,
             });
             renderShell();
-            scrollToBottom();
           }
         }
       } catch (error) {
