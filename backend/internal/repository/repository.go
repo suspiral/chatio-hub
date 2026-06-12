@@ -136,6 +136,7 @@ func (r *Repository) Migrate(ctx context.Context) error {
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_ai_provider_settings_enabled ON ai_provider_settings(enabled)`,
+		`ALTER TABLE ai_provider_settings ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false`,
 	}
 
 	for _, statement := range statements {
@@ -187,13 +188,27 @@ func (r *Repository) seedDefaults(ctx context.Context) error {
 
 	_, err = r.db.Exec(ctx, `
 		INSERT INTO ai_provider_settings (
-			id, name, provider_type, base_url, model, enabled, timeout_seconds
+			id, name, provider_type, base_url, model, enabled, is_default, timeout_seconds
 		)
-		SELECT $1, 'Mock Provider', 'mock', '', 'mock-customer-service', true, 15
+		SELECT $1, 'Mock Provider', 'mock', '', 'mock-customer-service', true, true, 15
 		WHERE NOT EXISTS (SELECT 1 FROM ai_provider_settings)
 	`, NewID())
 	if err != nil {
 		return fmt.Errorf("seed ai provider settings: %w", err)
+	}
+
+	_, err = r.db.Exec(ctx, `
+		UPDATE ai_provider_settings
+		SET is_default = true
+		WHERE id = (
+			SELECT id FROM ai_provider_settings
+			WHERE NOT EXISTS (SELECT 1 FROM ai_provider_settings WHERE is_default = true)
+			ORDER BY created_at ASC
+			LIMIT 1
+		)
+	`)
+	if err != nil {
+		return fmt.Errorf("set default provider: %w", err)
 	}
 
 	return nil
@@ -740,11 +755,17 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 		}
 	}
 
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
 	if settings.IsDefault {
-		_, _ = r.db.Exec(ctx, `UPDATE ai_provider_settings SET is_default = false WHERE is_default = true`)
+		_, _ = tx.Exec(ctx, `UPDATE ai_provider_settings SET is_default = false WHERE is_default = true`)
 	}
 
-	row := r.db.QueryRow(ctx, `
+	row := tx.QueryRow(ctx, `
 		INSERT INTO ai_provider_settings (
 			id, name, provider_type, base_url, api_key_encrypted, model, headers,
 			request_template, response_path, timeout_seconds, enabled, is_default, updated_at
@@ -772,12 +793,41 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 	if err != nil {
 		return nil, err
 	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
 	return result, nil
 }
 
 func (r *Repository) DeleteAIProviderSettings(ctx context.Context, id string) error {
-	_, err := r.db.Exec(ctx, `DELETE FROM ai_provider_settings WHERE id = $1`, id)
-	return err
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var wasDefault bool
+	err = tx.QueryRow(ctx, `DELETE FROM ai_provider_settings WHERE id = $1 RETURNING is_default`, id).Scan(&wasDefault)
+	if err != nil {
+		return err
+	}
+
+	if wasDefault {
+		_, _ = tx.Exec(ctx, `
+			UPDATE ai_provider_settings
+			SET is_default = true
+			WHERE id = (
+				SELECT id FROM ai_provider_settings
+				WHERE enabled = true
+				ORDER BY created_at DESC
+				LIMIT 1
+			)
+		`)
+	}
+
+	return tx.Commit(ctx)
 }
 
 func scanConversation(row pgx.Row) (*model.Conversation, error) {

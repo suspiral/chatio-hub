@@ -18,17 +18,8 @@ export function Conversations() {
   async function loadConversations() {
     setLoading(true)
     try {
-      const result = await api.listConversations(ADMIN_TOKEN())
-      let filtered = result.items
-      if (keyword.trim()) {
-        const kw = keyword.toLowerCase()
-        filtered = filtered.filter(c =>
-          c.title?.toLowerCase().includes(kw) ||
-          c.visitor_id?.toLowerCase().includes(kw) ||
-          c.id.toLowerCase().includes(kw)
-        )
-      }
-      setConversations(filtered)
+      const result = await api.listConversations(ADMIN_TOKEN(), { keyword: keyword.trim() })
+      setConversations(result.items)
     } catch (error) {
       console.error("Failed to load conversations", error)
     } finally {

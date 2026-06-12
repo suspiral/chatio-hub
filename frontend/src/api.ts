@@ -122,8 +122,15 @@ export const api = {
       headers: adminHeaders(token),
       body: JSON.stringify(payload),
     }),
-  listConversations: (token: string) =>
-    request<{ items: Conversation[]; total: number }>("/api/admin/conversations", { headers: adminHeaders(token) }),
+  listConversations: (token: string, params?: { keyword?: string; status?: string }) => {
+    const query = new URLSearchParams()
+    if (params?.keyword) query.set("keyword", params.keyword)
+    if (params?.status) query.set("status", params.status)
+    return request<{ items: Conversation[]; total: number }>(
+      `/api/admin/conversations${query.toString() ? "?" + query.toString() : ""}`,
+      { headers: adminHeaders(token) }
+    )
+  },
   listAPILogs: (token: string) =>
     request<{ items: APILog[]; total: number }>("/api/admin/api-logs", { headers: adminHeaders(token) }),
   getAIProviderSettings: (token: string) =>
