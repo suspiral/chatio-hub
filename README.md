@@ -50,9 +50,9 @@ This starts:
 
 ### Access the Application
 
-- **Widget Demo**: http://localhost:5173
-- **Admin Dashboard**: http://localhost:5173/admin
-- **Admin Token**: `admin-secret-token-2024`
+- **Admin Dashboard**: http://localhost:5173
+- **Widget Demo**: http://localhost:5173/examples/widget-test.html
+- **Admin Token**: `dev-admin-token`
 
 ### Health Check
 
@@ -213,7 +213,7 @@ GET /api/widget/conversations/:id/messages?after_id=&limit=50
 
 **WebSocket:**
 ```
-ws://localhost:8080/ws?conversation_id=conv-xyz
+ws://localhost:8080/api/widget/ws/:conversation_id
 ```
 
 ### Admin API
@@ -249,12 +249,11 @@ PATCH  /api/admin/faqs/:id
 DELETE /api/admin/faqs/:id
 ```
 
-**Manage AI Providers:**
+**Manage AI Provider Settings:**
 ```
-GET    /api/admin/ai-providers
-POST   /api/admin/ai-providers
-PATCH  /api/admin/ai-providers/:id
-DELETE /api/admin/ai-providers/:id
+GET    /api/admin/ai-provider-settings
+PUT    /api/admin/ai-provider-settings
+DELETE /api/admin/ai-provider-settings/:id
 ```
 
 ## 🏗️ Architecture
