@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,8 @@ import (
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/storage"
 )
+
+var ErrNotFound = errors.New("not found")
 
 type Repository struct {
 	db            *pgxpool.Pool
