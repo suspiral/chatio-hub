@@ -248,10 +248,18 @@
       elements.launcher.className = "launcher";
       elements.launcher.textContent = config.launcherLabel;
       elements.launcher.style.width = "";
-      elements.launcher.style.height = "";
+      elements.launcher.style.height = (size && size !== 48) ? size + "px" : "";
       elements.launcher.style.borderRadius = "";
-      elements.launcher.style.background = "";
-      elements.launcher.style.color = "";
+      if (bgStyle === "transparent") {
+        elements.launcher.style.background = "rgba(255,255,255,0.9)";
+        elements.launcher.style.color = primaryColor;
+      } else if (bgStyle === "translucent") {
+        elements.launcher.style.background = primaryColor + "cc";
+        elements.launcher.style.color = "#fff";
+      } else {
+        elements.launcher.style.background = primaryColor;
+        elements.launcher.style.color = "#fff";
+      }
       elements.launcher.setAttribute("aria-label", "Open chat");
       cleanupScrollRotation();
     }
