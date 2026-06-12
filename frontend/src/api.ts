@@ -126,12 +126,17 @@ export const api = {
   listAPILogs: (token: string) =>
     request<{ items: APILog[]; total: number }>("/api/admin/api-logs", { headers: adminHeaders(token) }),
   getAIProviderSettings: (token: string) =>
-    request<AIProviderSettings>("/api/admin/ai-provider-settings", { headers: adminHeaders(token) }),
+    request<AIProviderSettings[]>("/api/admin/ai-provider-settings", { headers: adminHeaders(token) }),
   updateAIProviderSettings: (token: string, payload: Partial<AIProviderSettings> & { api_key?: string }) =>
     request<AIProviderSettings>("/api/admin/ai-provider-settings", {
       method: "PUT",
       headers: adminHeaders(token),
       body: JSON.stringify(payload),
+    }),
+  deleteAIProviderSettings: (token: string, id: string) =>
+    request<{ deleted: boolean }>(`/api/admin/ai-provider-settings/${id}`, {
+      method: "DELETE",
+      headers: adminHeaders(token),
     }),
   getWidgetSettings: (token: string) =>
     request<WidgetSettings>("/api/admin/widget-settings", { headers: adminHeaders(token) }),

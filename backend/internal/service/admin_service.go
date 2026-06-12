@@ -59,6 +59,14 @@ func (s *AdminService) GetAIProviderSettings(ctx context.Context) (*model.AIProv
 	return s.repos.GetAIProviderSettings(ctx)
 }
 
+func (s *AdminService) ListAIProviderSettings(ctx context.Context) ([]model.AIProviderSettings, error) {
+	return s.repos.ListAIProviderSettings(ctx)
+}
+
 func (s *AdminService) UpdateAIProviderSettings(ctx context.Context, settings model.AIProviderSettings) (*model.AIProviderSettings, error) {
 	return s.repos.UpdateAIProviderSettings(ctx, settings)
+}
+
+func (s *AdminService) DeleteAIProviderSettings(ctx context.Context, id string) error {
+	return s.repos.DeleteAIProviderSettings(ctx, id)
 }

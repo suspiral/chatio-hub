@@ -694,26 +694,46 @@ func (r *Repository) GetAIProviderSettings(ctx context.Context) (*model.AIProvid
 		SELECT id, name, provider_type, base_url, api_key_encrypted, model, headers,
 			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
 		FROM ai_provider_settings
+		WHERE enabled = true
 		ORDER BY created_at DESC
 		LIMIT 1
 	`)
 	return r.scanAIProviderSettingsWithDecryption(row)
 }
 
-func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings model.AIProviderSettings) (*model.AIProviderSettings, error) {
-	current, err := r.GetAIProviderSettings(ctx)
-	if err == nil && settings.ID == "" {
-		settings.ID = current.ID
+func (r *Repository) ListAIProviderSettings(ctx context.Context) ([]model.AIProviderSettings, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, name, provider_type, base_url, api_key_encrypted, model, headers,
+			request_template, response_path, timeout_seconds, enabled, created_at, updated_at
+		FROM ai_provider_settings
+		ORDER BY created_at DESC
+	`)
+	if err != nil {
+		return nil, err
 	}
+	defer rows.Close()
+
+	var items []model.AIProviderSettings
+	for rows.Next() {
+		item, err := r.scanAIProviderSettingsWithDecryption(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *item)
+	}
+	return items, rows.Err()
+}
+
+func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings model.AIProviderSettings) (*model.AIProviderSettings, error) {
 	if settings.ID == "" {
 		settings.ID = NewID()
 	}
 	headersJSON, _ := json.Marshal(settings.Headers)
 	templateJSON, _ := json.Marshal(settings.RequestTemplate)
 
-	// Encrypt API key if provided
 	encryptedKey := ""
 	if settings.APIKey != "" {
+		var err error
 		encryptedKey, err = storage.EncryptSecret(settings.APIKey, r.encryptionKey)
 		if err != nil {
 			return nil, fmt.Errorf("failed to encrypt api key: %w", err)
@@ -730,7 +750,6 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 			name = EXCLUDED.name,
 			provider_type = EXCLUDED.provider_type,
 			base_url = EXCLUDED.base_url,
-			-- Empty api_key means "keep the current secret" when updating settings.
 			api_key_encrypted = COALESCE(NULLIF(EXCLUDED.api_key_encrypted, ''), ai_provider_settings.api_key_encrypted),
 			model = EXCLUDED.model,
 			headers = EXCLUDED.headers,
@@ -749,6 +768,11 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 		return nil, err
 	}
 	return result, nil
+}
+
+func (r *Repository) DeleteAIProviderSettings(ctx context.Context, id string) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM ai_provider_settings WHERE id = $1`, id)
+	return err
 }
 
 func scanConversation(row pgx.Row) (*model.Conversation, error) {

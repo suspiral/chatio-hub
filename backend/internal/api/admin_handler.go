@@ -1,7 +1,6 @@
 package api
 
 import (
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -171,30 +170,32 @@ func (h *AdminHandler) UpdateWidgetSettings(c *gin.Context) {
 }
 
 func (h *AdminHandler) GetAIProviderSettings(c *gin.Context) {
-	item, err := h.admin.GetAIProviderSettings(c.Request.Context())
+	items, err := h.admin.ListAIProviderSettings(c.Request.Context())
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	// Mask API key for security
-	hasAPIKey := item.APIKey != ""
-	item.APIKey = ""
-	respondOK(c, gin.H{
-		"id":              item.ID,
-		"name":            item.Name,
-		"provider_type":   item.ProviderType,
-		"base_url":        item.BaseURL,
-		"model":           item.Model,
-		"timeout_seconds": item.TimeoutSeconds,
-		"enabled":         item.Enabled,
-		"has_api_key":     hasAPIKey,
-		"created_at":      item.CreatedAt,
-		"updated_at":      item.UpdatedAt,
-	})
+	result := make([]gin.H, len(items))
+	for i, item := range items {
+		result[i] = gin.H{
+			"id":              item.ID,
+			"name":            item.Name,
+			"provider_type":   item.ProviderType,
+			"base_url":        item.BaseURL,
+			"model":           item.Model,
+			"timeout_seconds": item.TimeoutSeconds,
+			"enabled":         item.Enabled,
+			"has_api_key":     item.APIKey != "",
+			"created_at":      item.CreatedAt,
+			"updated_at":      item.UpdatedAt,
+		}
+	}
+	respondOK(c, result)
 }
 
 func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 	var req struct {
+		ID             string `json:"id"`
 		Name           string `json:"name"`
 		ProviderType   string `json:"provider_type"`
 		BaseURL        string `json:"base_url"`
@@ -208,8 +209,8 @@ func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 		return
 	}
 
-	apiKeyChanged := strings.TrimSpace(req.APIKey) != ""
 	settings := model.AIProviderSettings{
+		ID:             req.ID,
 		Name:           req.Name,
 		ProviderType:   req.ProviderType,
 		BaseURL:        req.BaseURL,
@@ -219,42 +220,33 @@ func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 		Enabled:        req.Enabled,
 	}
 
-	item, err := h.admin.UpdateAIProviderSettings(c.Request.Context(), settings)
+	updated, err := h.admin.UpdateAIProviderSettings(c.Request.Context(), settings)
 	if err != nil {
-		slog.Error("update ai provider settings failed",
-			"provider", req.ProviderType,
-			"model", req.Model,
-			"base_url", req.BaseURL,
-			"enabled", req.Enabled,
-			"api_key_changed", apiKeyChanged,
-			"err", err,
-		)
 		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	// Mask API key in response
-	hasAPIKey := item.APIKey != ""
-	item.APIKey = ""
-	slog.Info("ai provider settings updated",
-		"provider", item.ProviderType,
-		"model", item.Model,
-		"base_url", item.BaseURL,
-		"enabled", item.Enabled,
-		"has_api_key", hasAPIKey,
-		"api_key_changed", apiKeyChanged,
-	)
+
 	respondOK(c, gin.H{
-		"id":              item.ID,
-		"name":            item.Name,
-		"provider_type":   item.ProviderType,
-		"base_url":        item.BaseURL,
-		"model":           item.Model,
-		"timeout_seconds": item.TimeoutSeconds,
-		"enabled":         item.Enabled,
-		"has_api_key":     hasAPIKey,
-		"created_at":      item.CreatedAt,
-		"updated_at":      item.UpdatedAt,
+		"id":              updated.ID,
+		"name":            updated.Name,
+		"provider_type":   updated.ProviderType,
+		"base_url":        updated.BaseURL,
+		"model":           updated.Model,
+		"timeout_seconds": updated.TimeoutSeconds,
+		"enabled":         updated.Enabled,
+		"has_api_key":     updated.APIKey != "",
+		"created_at":      updated.CreatedAt,
+		"updated_at":      updated.UpdatedAt,
 	})
+}
+
+func (h *AdminHandler) DeleteAIProviderSettings(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.admin.DeleteAIProviderSettings(c.Request.Context(), id); err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	respondOK(c, gin.H{"deleted": true})
 }
 
 func pagination(c *gin.Context) (int, int) {

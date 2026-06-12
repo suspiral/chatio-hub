@@ -90,6 +90,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			admin.PUT("/widget-settings", adminHandler.UpdateWidgetSettings)
 			admin.GET("/ai-provider-settings", adminHandler.GetAIProviderSettings)
 			admin.PUT("/ai-provider-settings", adminHandler.UpdateAIProviderSettings)
+			admin.DELETE("/ai-provider-settings/:id", adminHandler.DeleteAIProviderSettings)
 		}
 	}
 

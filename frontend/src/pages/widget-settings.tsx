@@ -180,12 +180,12 @@ export function WidgetSettings() {
           </Button>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-6">
+        <div className="rounded-lg border border-slate-200 bg-white p-6">
           <h3 className="font-semibold text-slate-950 mb-4">Live Preview</h3>
-          <div className="relative aspect-video rounded-lg bg-gradient-to-br from-slate-100 to-slate-200 overflow-hidden">
-            <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-500">Preview will be rendered here</div>
+          <div className="relative aspect-video rounded-lg bg-gradient-to-br from-purple-50 to-blue-50 overflow-hidden">
             <WidgetPreview appearance={app} />
           </div>
+          <p className="mt-3 text-xs text-slate-500">Preview shows launcher appearance (rotation effect not shown)</p>
         </div>
       </div>
     </div>
