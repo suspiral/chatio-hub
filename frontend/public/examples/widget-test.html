@@ -3,65 +3,123 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ChatioHub Widget Test</title>
+    <title>ChatioHub Widget Preview</title>
     <style>
       :root {
-        color: #18181b;
-        background: #f6f6f7;
+        color: #111111;
+        background: #f7f6f1;
         font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
       }
 
       body {
         margin: 0;
+        min-height: 260vh;
       }
 
       main {
-        width: min(1040px, calc(100% - 48px));
+        width: min(1120px, calc(100% - 48px));
         margin: 0 auto;
-        padding: 64px 0;
       }
 
-      header {
-        max-width: 680px;
+      .nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        padding: 28px 0;
+        border-bottom: 1px solid rgba(17, 17, 17, 0.14);
+        font-size: 13px;
+        font-weight: 800;
       }
 
-      h1 {
-        margin: 0 0 16px;
-        font-size: 44px;
-        line-height: 1.05;
-      }
-
-      p {
-        color: #52525b;
-        font-size: 17px;
-        line-height: 1.7;
+      .nav span {
+        color: rgba(17, 17, 17, 0.58);
+        font-weight: 650;
       }
 
       .hero {
         display: grid;
-        grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
-        gap: 32px;
-        align-items: start;
+        grid-template-columns: minmax(0, 1.08fr) minmax(300px, 0.72fr);
+        gap: 48px;
+        min-height: 78vh;
+        align-items: end;
+        padding: 74px 0 52px;
+        border-bottom: 1px solid rgba(17, 17, 17, 0.14);
       }
 
-      .panel {
-        border: 1px solid #e4e4e7;
-        border-radius: 12px;
-        background: #fff;
-        padding: 24px;
-        box-shadow: 0 18px 50px rgba(24, 24, 27, 0.08);
+      .eyebrow {
+        margin: 0 0 18px;
+        color: rgba(17, 17, 17, 0.52);
+        font-size: 13px;
+        font-weight: 850;
+        text-transform: uppercase;
       }
 
-      .panel h2 {
+      h1 {
+        max-width: 780px;
+        margin: 0;
+        font-size: 76px;
+        line-height: 0.96;
+        font-weight: 900;
+        letter-spacing: 0;
+      }
+
+      .lead {
+        max-width: 650px;
+        margin: 28px 0 0;
+        color: rgba(17, 17, 17, 0.68);
+        font-size: 20px;
+        line-height: 1.55;
+      }
+
+      .facts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 30px;
+      }
+
+      .facts span {
+        border: 1px solid rgba(17, 17, 17, 0.18);
+        border-radius: 999px;
+        padding: 8px 12px;
+        background: rgba(255, 255, 255, 0.44);
+        color: rgba(17, 17, 17, 0.72);
+        font-size: 13px;
+        font-weight: 760;
+      }
+
+      .snippet {
+        align-self: center;
+        border: 1px solid rgba(17, 17, 17, 0.14);
+        border-radius: 8px;
+        background: #ffffff;
+        padding: 22px;
+        box-shadow: 0 18px 50px rgba(17, 17, 17, 0.08);
+      }
+
+      .snippet h2 {
         margin: 0 0 12px;
-        font-size: 18px;
+        font-size: 17px;
+        line-height: 1.2;
+      }
+
+      .snippet p {
+        margin: 0 0 18px;
+        color: rgba(17, 17, 17, 0.62);
+        font-size: 14px;
+        line-height: 1.55;
       }
 
       code {
         display: block;
         overflow: auto;
         border-radius: 8px;
-        background: #18181b;
+        background: #111111;
         color: #fafafa;
         padding: 16px;
         font-size: 13px;
@@ -69,49 +127,203 @@
         white-space: pre-wrap;
       }
 
-      @media (max-width: 760px) {
+      .section {
+        display: grid;
+        grid-template-columns: 0.38fr 1fr;
+        gap: 48px;
+        padding: 68px 0;
+        border-bottom: 1px solid rgba(17, 17, 17, 0.14);
+      }
+
+      .section h2 {
+        margin: 0;
+        font-size: 42px;
+        line-height: 1.08;
+        letter-spacing: 0;
+      }
+
+      .section p {
+        max-width: 690px;
+        margin: 0;
+        color: rgba(17, 17, 17, 0.68);
+        font-size: 18px;
+        line-height: 1.72;
+      }
+
+      .feature-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+        padding: 56px 0;
+        border-bottom: 1px solid rgba(17, 17, 17, 0.14);
+      }
+
+      .feature {
+        min-height: 210px;
+        border: 1px solid rgba(17, 17, 17, 0.14);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.42);
+        padding: 22px;
+      }
+
+      .feature strong {
+        display: block;
+        margin-bottom: 18px;
+        font-size: 16px;
+      }
+
+      .feature p {
+        margin: 0;
+        color: rgba(17, 17, 17, 0.64);
+        font-size: 15px;
+        line-height: 1.65;
+      }
+
+      .long-form {
+        min-height: 82vh;
+        display: flex;
+        align-items: end;
+        padding: 72px 0;
+      }
+
+      .long-form p {
+        max-width: 620px;
+        margin: 0;
+        color: rgba(17, 17, 17, 0.64);
+        font-size: 18px;
+        line-height: 1.7;
+      }
+
+      @media (max-width: 820px) {
         main {
-          width: min(100% - 32px, 1040px);
-          padding: 40px 0;
+          width: min(100% - 32px, 1120px);
+        }
+
+        .nav {
+          padding: 22px 0;
         }
 
         .hero {
           grid-template-columns: 1fr;
+          gap: 34px;
+          min-height: auto;
+          padding: 54px 0 44px;
         }
 
         h1 {
-          font-size: 34px;
+          font-size: 48px;
+        }
+
+        .lead {
+          font-size: 17px;
+        }
+
+        .section {
+          grid-template-columns: 1fr;
+          gap: 20px;
+          padding: 48px 0;
+        }
+
+        .section h2 {
+          font-size: 32px;
+        }
+
+        .section p,
+        .long-form p {
+          font-size: 16px;
+        }
+
+        .feature-grid {
+          grid-template-columns: 1fr;
+          padding: 42px 0;
         }
       }
     </style>
   </head>
   <body>
     <main>
-      <section class="hero">
-        <header>
-          <h1>Widget test page</h1>
-          <p>
-            This page behaves like a customer website. The chat widget is loaded through a standalone script and talks
-            to the local ChatioHub backend.
-          </p>
-          <p>
-            Open the chat bubble in the lower corner and ask a question such as "Do you support private deployment?"
-          </p>
-        </header>
+      <nav class="nav">
+        <strong>ChatioHub</strong>
+        <span>AI-first support hub</span>
+      </nav>
 
-        <aside class="panel">
-          <h2>Embed snippet</h2>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Widget preview</p>
+          <h1>Lightweight support that starts with AI.</h1>
+          <p class="lead">
+            ChatioHub gives a product site a small, branded support entry point backed by an AI agent, conversation
+            history, and admin-managed provider settings.
+          </p>
+          <div class="facts" aria-label="Project highlights">
+            <span>AI-first</span>
+            <span>Provider-neutral</span>
+            <span>Embeddable widget</span>
+            <span>Admin controlled</span>
+          </div>
+        </div>
+
+        <aside class="snippet">
+          <h2>Standalone embed</h2>
+          <p>This example loads the widget exactly like a customer website would.</p>
           <code>
 &lt;script&gt;
   window.ChatioHub = {
     siteKey: "site_demo",
     apiBase: "http://localhost:8080",
+    launcherStyle: "circle-with-text",
+    rotatingText: "CHATIOHUB AI SUPPORT",
+    launcherMark: "AI",
     primaryColor: "#18181b"
   };
 &lt;/script&gt;
 &lt;script async src="http://localhost:5173/widget.js"&gt;&lt;/script&gt;
           </code>
         </aside>
+      </section>
+
+      <section class="section">
+        <p class="eyebrow">Positioning</p>
+        <div>
+          <h2>Not a heavy inbox. A focused support layer.</h2>
+          <p>
+            The project keeps the first version intentionally narrow: a website widget, a support conversation, and an
+            AI reply path that can be configured from the backend.
+          </p>
+        </div>
+      </section>
+
+      <section class="feature-grid">
+        <article class="feature">
+          <strong>AI-first flow</strong>
+          <p>The assistant handles the first reply and keeps the customer experience fast before any manual handoff is needed.</p>
+        </article>
+        <article class="feature">
+          <strong>Lightweight install</strong>
+          <p>The customer site only needs a script tag and a site key, while runtime settings stay controlled by the hub.</p>
+        </article>
+        <article class="feature">
+          <strong>Brandable launcher</strong>
+          <p>The wordmark ring turns the chat entry into a recognizable product signal instead of a generic bubble.</p>
+        </article>
+      </section>
+
+      <section class="section">
+        <p class="eyebrow">Architecture</p>
+        <div>
+          <h2>The UI stays simple while the provider layer can evolve.</h2>
+          <p>
+            API keys and provider choices belong on the backend. The widget only sees the conversation surface, which
+            keeps the public script small and avoids leaking operational details.
+          </p>
+        </div>
+      </section>
+
+      <section class="long-form">
+        <p>
+          This page is also tall enough to verify the circular launcher rotation while scrolling. Click the wordmark in
+          the lower corner to confirm the chat panel opens cleanly.
+        </p>
       </section>
     </main>
 
@@ -120,9 +332,10 @@
         siteKey: "site_demo",
         apiBase: "http://localhost:8080",
         title: "ChatioHub Support",
-        launcherLabel: "Chat with us",
+        launcherLabel: "Open chat",
         launcherStyle: "circle-with-text",
-        rotatingText: "Contact Us",
+        rotatingText: "CHATIOHUB AI SUPPORT",
+        launcherMark: "AI",
         primaryColor: "#18181b",
       };
     </script>

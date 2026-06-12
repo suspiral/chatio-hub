@@ -279,11 +279,11 @@ function WidgetSettingsPanel({ settings, token, onUpdate, loading }: { settings:
           <option value="bottom-left">Bottom Left</option>
         </select>
         <select value={formData.launcher_style} onChange={(e) => setFormData({ ...formData, launcher_style: e.target.value })} className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm">
-          <option value="pill">💊 Pill (胶囊按钮)</option>
-          <option value="circle-with-text">⭕ Circle with Text (圆形+旋转文字)</option>
+          <option value="pill">Pill Button (胶囊按钮)</option>
+          <option value="circle-with-text">Wordmark Ring (圆形文字标识)</option>
         </select>
         {formData.launcher_style === "circle-with-text" && (
-          <Input placeholder="Rotating Text (留空使用默认)" value={formData.rotating_text} onChange={(e) => setFormData({ ...formData, rotating_text: e.target.value })} />
+          <Input placeholder="Ring Text, e.g. CHATIOHUB AI SUPPORT" value={formData.rotating_text} onChange={(e) => setFormData({ ...formData, rotating_text: e.target.value })} />
         )}
         <Button onClick={saveSettings} disabled={saving || loading} className="w-full">
           <Save className="h-4 w-4" />

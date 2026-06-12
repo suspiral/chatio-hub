@@ -10,6 +10,7 @@
     launcherLabel: initialConfig.launcherLabel || "Chat",
     launcherStyle: initialConfig.launcherStyle || "pill",
     rotatingText: initialConfig.rotatingText || "",
+    launcherMark: initialConfig.launcherMark || "AI",
     primaryColor: initialConfig.primaryColor || "#18181b",
     pollIntervalMs: initialConfig.pollIntervalMs || 2000,
     position: initialConfig.position || "bottom-right",
@@ -28,6 +29,8 @@
     pollTimer: null,
     configPollTimer: null,
     ws: null,
+    launcherScrollBound: false,
+    launcherScrollFrame: 0,
   };
 
   var host = document.createElement("div");
@@ -38,11 +41,15 @@
     ":host{--chatio-color:" + escapeCss(config.primaryColor) + ";font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827}",
     ".wrap{position:fixed;z-index:2147483000;right:20px;bottom:20px}",
     ".wrap[data-side='left']{left:20px;right:auto}",
-    ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px}",
-    ".launcher.circle-with-text{width:100px;height:100px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}",
-    ".launcher.circle-with-text svg{position:absolute;top:0;left:0;width:100%;height:100%;animation:spin 20s linear infinite}",
-    ".launcher.circle-with-text .icon{font-size:32px;z-index:1;position:relative}",
-    "@keyframes spin{to{transform:rotate(360deg)}}",
+    ".wrap[data-open='true'] .launcher{display:none}",
+    ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px;transition:transform .2s,box-shadow .2s}",
+    ".launcher:hover{transform:scale(1.05)}",
+    ".launcher.circle-with-text{width:118px;height:118px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;background:transparent;border:0;box-shadow:none;color:var(--chatio-color);overflow:visible}",
+    ".launcher.circle-with-text:hover{transform:scale(1.04)}",
+    ".launcher.circle-with-text .icon{z-index:1;position:relative;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.82);border:1px solid color-mix(in srgb,var(--chatio-color) 24%,transparent);color:var(--chatio-color);font-size:12px;font-weight:900;line-height:1;box-shadow:0 10px 30px rgba(15,23,42,.12);transition:transform .2s,background .2s,box-shadow .2s}",
+    ".launcher.circle-with-text:hover .icon{transform:scale(1.06);background:#fff;box-shadow:0 14px 34px rgba(15,23,42,.16)}",
+    ".launcher.circle-with-text svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;will-change:transform;transition:opacity .3s}",
+    ".launcher.circle-with-text text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-transform:uppercase}",
     ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
     ".panel[data-open='true']{display:flex;flex-direction:column}",
     ".header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--chatio-color);color:#fff}",
@@ -62,7 +69,8 @@
     ".input:focus{border-color:var(--chatio-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--chatio-color) 20%,transparent)}",
     ".send{width:72px;height:40px;border:0;border-radius:10px;background:var(--chatio-color);color:#fff;font-weight:700;cursor:pointer}",
     ".send:disabled{opacity:.6;cursor:not-allowed}",
-    "@media (max-width:480px){.wrap{right:16px;bottom:16px}.wrap[data-side='left']{left:16px}.panel{width:calc(100vw - 32px);height:calc(100vh - 88px)}}",
+    "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none}.launcher.circle-with-text svg{transform:none!important}}",
+    "@media (max-width:480px){.wrap{right:16px;bottom:16px}.wrap[data-side='left']{left:16px}.launcher.circle-with-text{width:92px;height:92px}.launcher.circle-with-text .icon{width:34px;height:34px;font-size:10px}.panel{width:calc(100vw - 32px);height:calc(100vh - 88px)}}",
     "</style>",
     "<div class='wrap' data-side='right'>",
     "<button class='launcher' type='button' aria-label='Open chat'></button>",
@@ -130,6 +138,7 @@
 
     host.style.setProperty("--chatio-color", color);
     elements.wrap.dataset.side = side;
+    elements.wrap.dataset.open = String(state.open);
     renderLauncher();
     elements.title.textContent = title;
     elements.status.textContent = state.loading ? "Connecting..." : state.error ? "Offline" : "Online";
@@ -149,23 +158,28 @@
       elements.launcher.className = "launcher circle-with-text";
       elements.launcher.textContent = "";
 
-      var displayText = rotatingText || config.launcherLabel;
-      var repeatedText = displayText + ' • ' + displayText + ' • ' + displayText + ' •';
+      var displayText = normalizeLauncherText(rotatingText || config.launcherLabel || config.title);
+      var repeatedText = buildRingText(displayText);
+      elements.launcher.setAttribute("aria-label", "Open " + displayText + " chat");
 
       var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 100 100");
+      svg.setAttribute("viewBox", "0 0 120 120");
+      svg.id = "chatio-launcher-svg";
+      svg.setAttribute("aria-hidden", "true");
 
       var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("id", "circlePath");
-      path.setAttribute("d", "M 50,50 m -40,0 a 40,40 0 1,1 80,0 a 40,40 0 1,1 -80,0");
+      path.setAttribute("d", "M 60,60 m -48,0 a 48,48 0 1,1 96,0 a 48,48 0 1,1 -96,0");
       path.setAttribute("fill", "none");
 
       var text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      text.setAttribute("font-size", "8");
-      text.setAttribute("font-weight", "700");
-      text.setAttribute("fill", "#fff");
+      text.setAttribute("font-size", "10.5");
+      text.setAttribute("font-weight", "900");
+      text.setAttribute("fill", "currentColor");
+      text.setAttribute("letter-spacing", "0");
 
       var textPath = document.createElementNS("http://www.w3.org/2000/svg", "textPath");
+      textPath.setAttribute("href", "#circlePath");
       textPath.setAttributeNS("http://www.w3.org/1999/xlink", "href", "#circlePath");
       textPath.setAttribute("startOffset", "0%");
       textPath.textContent = repeatedText;
@@ -176,14 +190,62 @@
 
       var iconSpan = document.createElement("span");
       iconSpan.className = "icon";
-      iconSpan.textContent = "💬";
+      iconSpan.textContent = getLauncherMark();
 
       elements.launcher.appendChild(svg);
       elements.launcher.appendChild(iconSpan);
+
+      initScrollRotation();
     } else {
       elements.launcher.className = "launcher";
       elements.launcher.textContent = config.launcherLabel;
+      elements.launcher.setAttribute("aria-label", "Open chat");
     }
+  }
+
+  function initScrollRotation() {
+    updateLauncherRotation();
+
+    if (state.launcherScrollBound) return;
+    state.launcherScrollBound = true;
+    window.addEventListener("scroll", handleLauncherScroll, { passive: true });
+  }
+
+  function handleLauncherScroll() {
+    if (state.launcherScrollFrame) return;
+    state.launcherScrollFrame = window.requestAnimationFrame(function () {
+      state.launcherScrollFrame = 0;
+      updateLauncherRotation();
+    });
+  }
+
+  function updateLauncherRotation() {
+    var svg = shadow.getElementById("chatio-launcher-svg");
+    if (!svg) return;
+
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      svg.style.transform = "";
+      return;
+    }
+
+    var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var rotation = scrollY * 0.36;
+    svg.style.transform = "rotate(" + rotation + "deg)";
+  }
+
+  function normalizeLauncherText(value) {
+    var text = String(value || "").replace(/\s+/g, " ").trim();
+    return text || "CHATIOHUB";
+  }
+
+  function buildRingText(text) {
+    var upperText = text.toUpperCase();
+    return upperText + " & " + upperText + " & " + upperText + " & " + upperText + " &";
+  }
+
+  function getLauncherMark() {
+    var mark = String(initialConfig.launcherMark || config.launcherMark || "AI").replace(/\s+/g, "").trim();
+    return (mark || "AI").slice(0, 4).toUpperCase();
   }
 
   function renderMessages() {
