@@ -118,6 +118,7 @@ func (r *Repository) Migrate(ctx context.Context) error {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		)`,
+		`ALTER TABLE widget_settings ADD COLUMN IF NOT EXISTS rotating_text TEXT NOT NULL DEFAULT ''`,
 		`CREATE TABLE IF NOT EXISTS ai_provider_settings (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -200,7 +201,7 @@ func (r *Repository) seedDefaults(ctx context.Context) error {
 func (r *Repository) GetWidgetSettings(ctx context.Context, siteKey string) (*model.WidgetSettings, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, site_key, site_name, welcome_message, primary_color, position,
-			language, allowed_origins, created_at, updated_at
+			launcher_style, rotating_text, language, allowed_origins, created_at, updated_at
 		FROM widget_settings
 		WHERE site_key = $1
 	`, siteKey)
@@ -215,7 +216,7 @@ func (r *Repository) GetWidgetSettings(ctx context.Context, siteKey string) (*mo
 func (r *Repository) GetDefaultWidgetSettings(ctx context.Context) (*model.WidgetSettings, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, site_key, site_name, welcome_message, primary_color, position,
-			launcher_style, language, allowed_origins, created_at, updated_at
+			launcher_style, rotating_text, language, allowed_origins, created_at, updated_at
 		FROM widget_settings
 		ORDER BY created_at ASC
 		LIMIT 1
@@ -245,22 +246,23 @@ func (r *Repository) UpdateWidgetSettings(ctx context.Context, settings model.Wi
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO widget_settings (
 			id, site_key, site_name, welcome_message, primary_color,
-			position, launcher_style, language, allowed_origins, updated_at
+			position, launcher_style, rotating_text, language, allowed_origins, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
 		ON CONFLICT (site_key) DO UPDATE SET
 			site_name = EXCLUDED.site_name,
 			welcome_message = EXCLUDED.welcome_message,
 			primary_color = EXCLUDED.primary_color,
 			position = EXCLUDED.position,
 			launcher_style = EXCLUDED.launcher_style,
+			rotating_text = EXCLUDED.rotating_text,
 			language = EXCLUDED.language,
 			allowed_origins = EXCLUDED.allowed_origins,
 			updated_at = now()
 		RETURNING id, site_key, site_name, welcome_message, primary_color,
-			position, launcher_style, language, allowed_origins, created_at, updated_at
+			position, launcher_style, rotating_text, language, allowed_origins, created_at, updated_at
 	`, id, settings.SiteKey, settings.SiteName, settings.WelcomeMessage, settings.PrimaryColor,
-		settings.Position, settings.LauncherStyle, settings.Language, settings.AllowedOrigins)
+		settings.Position, settings.LauncherStyle, settings.RotatingText, settings.Language, settings.AllowedOrigins)
 
 	updated, err := scanWidgetSettings(row)
 	if err != nil {
@@ -767,7 +769,7 @@ func scanAPILog(row pgx.Row) (*model.APILog, error) {
 
 func scanWidgetSettings(row pgx.Row) (*model.WidgetSettings, error) {
 	var item model.WidgetSettings
-	err := row.Scan(&item.ID, &item.SiteKey, &item.SiteName, &item.WelcomeMessage, &item.PrimaryColor, &item.Position, &item.LauncherStyle, &item.Language, &item.AllowedOrigins, &item.CreatedAt, &item.UpdatedAt)
+	err := row.Scan(&item.ID, &item.SiteKey, &item.SiteName, &item.WelcomeMessage, &item.PrimaryColor, &item.Position, &item.LauncherStyle, &item.RotatingText, &item.Language, &item.AllowedOrigins, &item.CreatedAt, &item.UpdatedAt)
 	return &item, err
 }
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { useEffect, useState } from "react"
-import { Activity, Bot, FileText, KeyRound, ListChecks, RefreshCw, Save } from "lucide-react"
-import { AIProviderSettings, APILog, Conversation, FAQ, api } from "@/api"
+import { Activity, Bot, FileText, KeyRound, ListChecks, RefreshCw, Save, Settings } from "lucide-react"
+import { AIProviderSettings, APILog, Conversation, FAQ, WidgetSettings, api } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,6 +17,7 @@ export function AdminPanel() {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [logs, setLogs] = useState<APILog[]>([])
   const [provider, setProvider] = useState<AIProviderSettings | null>(null)
+  const [widgetSettings, setWidgetSettings] = useState<WidgetSettings | null>(null)
   const [newQuestion, setNewQuestion] = useState("")
   const [newAnswer, setNewAnswer] = useState("")
   const [newKeywords, setNewKeywords] = useState("")
@@ -34,16 +35,18 @@ export function AdminPanel() {
     setError("")
     localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, trimmedToken)
     try {
-      const [faqResult, conversationResult, logResult, providerResult] = await Promise.all([
+      const [faqResult, conversationResult, logResult, providerResult, widgetResult] = await Promise.all([
         api.listFAQs(trimmedToken),
         api.listConversations(trimmedToken),
         api.listAPILogs(trimmedToken),
         api.getAIProviderSettings(trimmedToken),
+        api.getWidgetSettings(trimmedToken),
       ])
       setFaqs(faqResult.items)
       setConversations(conversationResult.items)
       setLogs(logResult.items)
       setProvider(providerResult)
+      setWidgetSettings(widgetResult)
     } catch (err) {
       setError(err instanceof Error ? err.message : t("errors.loadFailed"))
     } finally {
@@ -161,6 +164,7 @@ export function AdminPanel() {
         </section>
 
         <div className="space-y-5">
+          <WidgetSettingsPanel settings={widgetSettings} token={token} onUpdate={() => void refreshAll()} loading={loading} />
           <AIProviderPanel provider={provider} token={token} onUpdate={() => void refreshAll()} loading={loading} />
 
           <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -234,6 +238,59 @@ function EmptyState({ text }: { text: string }) {
     <div className="px-5 py-8 text-center text-sm text-slate-500">
       {text}
     </div>
+  )
+}
+
+function WidgetSettingsPanel({ settings, token, onUpdate, loading }: { settings: WidgetSettings | null; token: string; onUpdate: () => void; loading: boolean }) {
+  const { t } = useTranslation()
+  const [formData, setFormData] = useState({ site_name: "", welcome_message: "", primary_color: "#18181b", position: "bottom-right", launcher_style: "pill", rotating_text: "", language: "zh-CN" })
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (settings) {
+      setFormData({ site_name: settings.site_name, welcome_message: settings.welcome_message, primary_color: settings.primary_color, position: settings.position, launcher_style: settings.launcher_style, rotating_text: settings.rotating_text || "", language: settings.language })
+    }
+  }, [settings])
+
+  async function saveSettings() {
+    setSaving(true)
+    try {
+      await api.updateWidgetSettings(token, formData)
+      onUpdate()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to save")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <PanelHeader icon={<Settings className="h-4 w-4" />} title="Widget Settings" meta={formData.launcher_style} />
+      <div className="p-4 space-y-3">
+        <Input placeholder="Site Name" value={formData.site_name} onChange={(e) => setFormData({ ...formData, site_name: e.target.value })} />
+        <Input placeholder="Welcome Message" value={formData.welcome_message} onChange={(e) => setFormData({ ...formData, welcome_message: e.target.value })} />
+        <div className="flex gap-2 items-center">
+          <Input type="color" value={formData.primary_color} onChange={(e) => setFormData({ ...formData, primary_color: e.target.value })} className="w-20 h-10" />
+          <Input placeholder="#18181b" value={formData.primary_color} onChange={(e) => setFormData({ ...formData, primary_color: e.target.value })} />
+        </div>
+        <select value={formData.position} onChange={(e) => setFormData({ ...formData, position: e.target.value })} className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm">
+          <option value="bottom-right">Bottom Right</option>
+          <option value="bottom-left">Bottom Left</option>
+        </select>
+        <select value={formData.launcher_style} onChange={(e) => setFormData({ ...formData, launcher_style: e.target.value })} className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm">
+          <option value="pill">💊 Pill (胶囊按钮)</option>
+          <option value="circle-with-text">⭕ Circle with Text (圆形+旋转文字)</option>
+        </select>
+        {formData.launcher_style === "circle-with-text" && (
+          <Input placeholder="Rotating Text (留空使用默认)" value={formData.rotating_text} onChange={(e) => setFormData({ ...formData, rotating_text: e.target.value })} />
+        )}
+        <Button onClick={saveSettings} disabled={saving || loading} className="w-full">
+          <Save className="h-4 w-4" />
+          Save Widget Settings
+        </Button>
+      </div>
+    </section>
   )
 }
 

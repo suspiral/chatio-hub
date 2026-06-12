@@ -77,6 +77,20 @@ export type AIProviderSettings = {
   updated_at: string;
 };
 
+export type WidgetSettings = {
+  id: string;
+  site_key: string;
+  site_name: string;
+  welcome_message: string;
+  primary_color: string;
+  position: string;
+  launcher_style: string;
+  rotating_text: string;
+  language: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export function adminHeaders(token: string) {
   return { "X-Admin-Token": token };
 }
@@ -100,6 +114,14 @@ export const api = {
     request<AIProviderSettings>("/api/admin/ai-provider-settings", { headers: adminHeaders(token) }),
   updateAIProviderSettings: (token: string, payload: Partial<AIProviderSettings> & { api_key?: string }) =>
     request<AIProviderSettings>("/api/admin/ai-provider-settings", {
+      method: "PUT",
+      headers: adminHeaders(token),
+      body: JSON.stringify(payload),
+    }),
+  getWidgetSettings: (token: string) =>
+    request<WidgetSettings>("/api/admin/widget-settings", { headers: adminHeaders(token) }),
+  updateWidgetSettings: (token: string, payload: Partial<WidgetSettings>) =>
+    request<WidgetSettings>("/api/admin/widget-settings", {
       method: "PUT",
       headers: adminHeaders(token),
       body: JSON.stringify(payload),
