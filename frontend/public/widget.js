@@ -240,7 +240,7 @@
         elements.launcher.style.background = primaryColor;
         elements.launcher.style.color = "#fff";
       }
-      elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content, size));
+      elements.launcher.appendChild(renderIconElement(app.icon_content));
       elements.launcher.setAttribute("aria-label", "Open chat");
     } else {
       elements.launcher.className = "launcher";
