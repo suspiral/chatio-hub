@@ -8,6 +8,7 @@
     apiBase: trimTrailingSlash(initialConfig.apiBase || "http://localhost:8080"),
     title: initialConfig.title || "ChatioHub",
     launcherLabel: initialConfig.launcherLabel || "Chat",
+    launcherStyle: initialConfig.launcherStyle || "pill",
     primaryColor: initialConfig.primaryColor || "#18181b",
     pollIntervalMs: initialConfig.pollIntervalMs || 2000,
     position: initialConfig.position || "bottom-right",
@@ -36,6 +37,10 @@
     ".wrap{position:fixed;z-index:2147483000;right:20px;bottom:20px}",
     ".wrap[data-side='left']{left:20px;right:auto}",
     ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px}",
+    ".launcher.rotating{width:80px;height:80px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}",
+    ".launcher svg{position:absolute;top:0;left:0;width:100%;height:100%;animation:spin 20s linear infinite}",
+    ".launcher .icon{font-size:28px;z-index:1}",
+    "@keyframes spin{to{transform:rotate(360deg)}}",
     ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
     ".panel[data-open='true']{display:flex;flex-direction:column}",
     ".header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--chatio-color);color:#fff}",
@@ -113,7 +118,7 @@
 
     host.style.setProperty("--chatio-color", color);
     elements.wrap.dataset.side = side;
-    elements.launcher.textContent = config.launcherLabel;
+    renderLauncher();
     elements.title.textContent = title;
     elements.status.textContent = state.loading ? "Connecting..." : state.error ? "Offline" : "Online";
     elements.panel.dataset.open = String(state.open);
@@ -121,6 +126,18 @@
     renderMessages();
     renderError();
     renderComposer();
+  }
+
+  function renderLauncher() {
+    var settings = state.settings || {};
+    var style = initialConfig.launcherStyle || settings.launcher_style || config.launcherStyle;
+    if (style === "rotating") {
+      elements.launcher.className = "launcher rotating";
+      elements.launcher.innerHTML = '<svg viewBox="0 0 100 100"><path id="circlePath" d="M 50,50 m -35,0 a 35,35 0 1,1 70,0 a 35,35 0 1,1 -70,0" fill="none"/><text font-size="10" font-weight="700" fill="#fff"><textPath href="#circlePath" startOffset="0%">' + escapeCss(config.launcherLabel) + ' • ' + escapeCss(config.launcherLabel) + ' • ' + escapeCss(config.launcherLabel) + ' •</textPath></text></svg><span class="icon">💬</span>';
+    } else {
+      elements.launcher.className = "launcher";
+      elements.launcher.textContent = config.launcherLabel;
+    }
   }
 
   function renderMessages() {

@@ -77,6 +77,8 @@ type WidgetSettings struct {
 	WelcomeMessage string    `json:"welcome_message"`
 	PrimaryColor   string    `json:"primary_color"`
 	Position       string    `json:"position"`
+	LauncherStyle  string    `json:"launcher_style"`
+	RotatingText   string    `json:"rotating_text"`
 	Language       string    `json:"language"`
 	AllowedOrigins []string  `json:"allowed_origins"`
 	CreatedAt      time.Time `json:"created_at"`
