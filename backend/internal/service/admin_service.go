@@ -58,7 +58,15 @@ func (s *AdminService) UpdateConversationStatus(ctx context.Context, conversatio
 	if !validStatuses[status] {
 		return nil, fmt.Errorf("invalid status: %s", status)
 	}
-	return s.repos.UpdateConversationStatus(ctx, conversationID, status)
+	conv, err := s.repos.UpdateConversationStatus(ctx, conversationID, status)
+	if err != nil {
+		// Check if it's a not found error
+		if err.Error() == "no rows in result set" || strings.Contains(err.Error(), "no rows") {
+			return nil, fmt.Errorf("conversation not found")
+		}
+		return nil, err
+	}
+	return conv, nil
 }
 
 func (s *AdminService) ListAPILogs(ctx context.Context, page int, pageSize int, conversationID string, status string) ([]model.APILog, int, error) {

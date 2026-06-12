@@ -87,6 +87,9 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	if conversation.VisitorID != input.VisitorID {
 		return nil, errors.New("conversation does not belong to visitor")
 	}
+	if conversation.Status == model.ConversationStatusClosed {
+		return nil, errors.New("conversation is closed")
+	}
 
 	externalID := input.ClientMessageID
 	var externalIDPtr *string
@@ -98,8 +101,8 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	targetStatus := conversation.Status
 	shouldEnqueueAI := true
 
-	if conversation.Status == model.ConversationStatusHumanActive || conversation.Status == model.ConversationStatusClosed {
-		// Preserve human control states - no AI intervention
+	if conversation.Status == model.ConversationStatusHumanActive {
+		// Preserve human control state - no AI intervention
 		shouldEnqueueAI = false
 	} else {
 		// Normal flow: visitor message puts conversation in pending state
