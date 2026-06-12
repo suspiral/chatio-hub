@@ -182,4 +182,10 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ content }),
     }),
+  updateConversation: (token: string, conversationId: string, data: { status: string }) =>
+    request<Conversation>(`/api/admin/conversations/${conversationId}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(data),
+    }),
 };

@@ -107,6 +107,16 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 		return nil, err
 	}
 
+	// Skip AI reply if conversation is in human_active or closed state
+	if conversation.Status == model.ConversationStatusHumanActive || conversation.Status == model.ConversationStatusClosed {
+		slog.Info("widget message skipped ai reply - conversation in human control",
+			"conversation_id", message.ConversationID,
+			"message_id", message.ID,
+			"status", conversation.Status,
+		)
+		return message, nil
+	}
+
 	if err := s.queue.EnsureGroup(ctx); err != nil {
 		return nil, err
 	}

@@ -2,7 +2,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/repository"
@@ -10,10 +16,11 @@ import (
 
 type AdminService struct {
 	repos *repository.Repository
+	redis *redis.Client
 }
 
-func NewAdminService(repos *repository.Repository) *AdminService {
-	return &AdminService{repos: repos}
+func NewAdminService(repos *repository.Repository, redis *redis.Client) *AdminService {
+	return &AdminService{repos: repos, redis: redis}
 }
 
 func (s *AdminService) ListFAQs(ctx context.Context, page int, pageSize int, keyword string, enabled *bool) ([]model.FAQ, int, error) {
@@ -41,6 +48,16 @@ func (s *AdminService) ListMessages(ctx context.Context, conversationID string) 
 }
 
 func (s *AdminService) UpdateConversationStatus(ctx context.Context, conversationID string, status string) (*model.Conversation, error) {
+	// Validate status transition
+	validStatuses := map[string]bool{
+		model.ConversationStatusOpen:        true,
+		model.ConversationStatusNeedsHuman:  true,
+		model.ConversationStatusHumanActive: true,
+		model.ConversationStatusClosed:      true,
+	}
+	if !validStatuses[status] {
+		return nil, fmt.Errorf("invalid status: %s", status)
+	}
 	return s.repos.UpdateConversationStatus(ctx, conversationID, status)
 }
 
@@ -103,6 +120,7 @@ func (s *AdminService) DeleteAIProviderSettings(ctx context.Context, id string) 
 }
 
 func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID string, content string) (*model.Message, error) {
+	content = strings.TrimSpace(content)
 	if content == "" {
 		return nil, fmt.Errorf("content cannot be empty")
 	}
@@ -116,8 +134,48 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 		return nil, fmt.Errorf("conversation not found: %w", err)
 	}
 
-	return s.repos.CreateAdminMessage(ctx, model.Message{
+	msg, err := s.repos.CreateAdminMessage(ctx, model.Message{
 		ConversationID: conversationID,
 		Content:        content,
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Publish message push event for WebSocket
+	s.publishMessagePush(ctx, msg)
+
+	return msg, nil
+}
+
+func (s *AdminService) publishMessagePush(ctx context.Context, msg *model.Message) {
+	if s.redis == nil {
+		return
+	}
+
+	event := map[string]any{
+		"conversation_id": msg.ConversationID,
+		"message_id":      msg.ID,
+		"content":         msg.Content,
+		"sender_type":     msg.SenderType,
+		"created_at":      msg.CreatedAt.Format(time.RFC3339),
+	}
+
+	payload, err := json.Marshal(event)
+	if err != nil {
+		slog.Error("marshal admin message push event failed",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"err", err,
+		)
+		return
+	}
+
+	if err := s.redis.Publish(ctx, "chatio.message.push", payload).Err(); err != nil {
+		slog.Error("publish admin message failed",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"err", err,
+		)
+	}
 }

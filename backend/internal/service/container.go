@@ -23,7 +23,7 @@ func NewContainer(cfg ContainerConfig) *Container {
 	// Keep service wiring here so API handlers and the worker share the same business layer.
 	aiQueue := queue.NewAIQueue(cfg.Redis)
 	aiRouter := ai.NewRouter()
-	admin := NewAdminService(cfg.Repos)
+	admin := NewAdminService(cfg.Repos, cfg.Redis)
 	return &Container{
 		Widget: NewWidgetService(cfg.Repos, aiQueue),
 		Admin:  admin,
