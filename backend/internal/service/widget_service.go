@@ -94,21 +94,30 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 		externalIDPtr = &externalID
 	}
 
+	// Determine target status based on current conversation state
+	targetStatus := conversation.Status
+	shouldEnqueueAI := true
+
+	if conversation.Status == model.ConversationStatusHumanActive || conversation.Status == model.ConversationStatusClosed {
+		// Preserve human control states - no AI intervention
+		shouldEnqueueAI = false
+	} else {
+		// Normal flow: visitor message puts conversation in pending state
+		targetStatus = model.ConversationStatusPending
+	}
+
 	// client_message_id becomes external_id in storage. This gives the widget a
 	// safe retry path if the HTTP request succeeds but the browser misses the response.
-	message, err := s.repos.CreateMessage(ctx, model.Message{
+	message, err := s.repos.CreateVisitorMessage(ctx, model.Message{
 		ConversationID: input.ConversationID,
-		SenderType:     model.MessageSenderVisitor,
 		Content:        input.Content,
-		Status:         model.MessageStatusSent,
 		ExternalID:     externalIDPtr,
-	})
+	}, targetStatus)
 	if err != nil {
 		return nil, err
 	}
 
-	// Skip AI reply if conversation is in human_active or closed state
-	if conversation.Status == model.ConversationStatusHumanActive || conversation.Status == model.ConversationStatusClosed {
+	if !shouldEnqueueAI {
 		slog.Info("widget message skipped ai reply - conversation in human control",
 			"conversation_id", message.ConversationID,
 			"message_id", message.ID,

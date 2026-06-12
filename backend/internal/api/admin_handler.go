@@ -130,7 +130,14 @@ func (h *AdminHandler) UpdateConversation(c *gin.Context) {
 	}
 	item, err := h.admin.UpdateConversationStatus(c.Request.Context(), c.Param("conversation_id"), req.Status)
 	if err != nil {
-		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		errMsg := err.Error()
+		if strings.Contains(errMsg, "invalid status") {
+			respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", errMsg)
+		} else if strings.Contains(errMsg, "not found") {
+			respondError(c, http.StatusNotFound, "NOT_FOUND", "conversation not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", errMsg)
+		}
 		return
 	}
 	respondOK(c, item)
