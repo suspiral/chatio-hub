@@ -157,42 +157,9 @@ export function WidgetSettings() {
             <h3 className="font-semibold text-slate-950 pb-4 border-b border-slate-200">Icon</h3>
             <div className="mt-4 space-y-4">
               <div>
-                <label className="text-sm font-medium text-slate-700">Icon Type</label>
-                <select
-                  value={app.icon_type}
-                  onChange={(e) => updateAppearance({ icon_type: e.target.value, icon_content: e.target.value === "text" ? "AI" : "" })}
-                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="text">Text</option>
-                  <option value="svg">Custom SVG (Coming Soon)</option>
-                </select>
+                <label className="text-sm font-medium text-slate-700">Icon Text (1-4 characters)</label>
+                <Input value={app.icon_content || ""} onChange={(e) => updateAppearance({ icon_content: e.target.value })} className="mt-1" placeholder="AI" maxLength={4} />
               </div>
-
-              {app.icon_type === "text" && (
-                <div>
-                  <label className="text-sm font-medium text-slate-700">Icon Text (1-4 characters)</label>
-                  <Input value={app.icon_content || ""} onChange={(e) => updateAppearance({ icon_content: e.target.value })} className="mt-1" placeholder="AI" maxLength={4} />
-                </div>
-              )}
-
-              {app.icon_type === "svg" && (
-                <div>
-                  <label className="text-sm font-medium text-slate-700">SVG Content</label>
-                  <textarea
-                    value={app.icon_content || ""}
-                    onChange={(e) => updateAppearance({ icon_content: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm font-mono"
-                    rows={8}
-                    placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="..."/></svg>'
-                    disabled
-                  />
-                  />
-                  <div className="mt-1 flex items-center justify-between text-xs">
-                    <span className={app.icon_content.length > 20000 ? "text-red-600 font-medium" : "text-slate-500"}>{app.icon_content.length} / 20,000 characters</span>
-                    {app.icon_content.length > 20000 && <span className="text-red-600">⚠ Exceeds limit</span>}
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 
@@ -219,23 +186,7 @@ function WidgetPreview({ appearance }: { appearance: WidgetAppearance }) {
   const isPill = appearance.launcher_type === "pill"
 
   const renderIcon = (size: number) => {
-    if (appearance.icon_type === "svg" && appearance.icon_content.trim()) {
-      try {
-        const dataUrl = "data:image/svg+xml;base64," + btoa(appearance.icon_content)
-        return <img src={dataUrl} alt="" style={{ width: "70%", height: "70%", objectFit: "contain" }} />
-      } catch {
-        return "💬"
-      }
-    }
-
-    // Built-in icons
-    const preset = appearance.icon_preset || "chat"
-    if (preset === "ai-mark") return appearance.icon_content || "AI"
-    if (preset === "chat") return "💬"
-    if (preset === "spark") return "✨"
-    if (preset === "help") return "❓"
-    if (preset === "none") return ""
-    return "💬"
+    return appearance.icon_content || "AI"
   }
 
   return (

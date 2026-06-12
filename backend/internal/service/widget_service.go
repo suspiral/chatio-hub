@@ -49,16 +49,11 @@ func (s *WidgetService) GetConfig(ctx context.Context, siteKey string) (*model.W
 }
 
 func normalizeIconTypeForRead(app *model.WidgetAppearance) {
-	// Migrate legacy icon_type values to "text"
-	if app.IconType == "emoji" || app.IconType == "ai-mark" || app.IconType == "built-in" {
+	if app.IconType != "text" {
 		app.IconType = "text"
 	}
-	// Default to text if empty
-	if app.IconType == "" {
-		app.IconType = "text"
-		if app.IconContent == "" {
-			app.IconContent = "AI"
-		}
+	if app.IconContent == "" {
+		app.IconContent = "AI"
 	}
 }
 

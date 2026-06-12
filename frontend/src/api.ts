@@ -86,8 +86,8 @@ export type WidgetAppearance = {
   enable_rotation: boolean;
   rotation_speed: number;
   rotation_text: string;
-  icon_type: string;
-  icon_content: string;
+  icon_type: string; // "text"
+  icon_content: string; // 1-4 characters
   primary_color: string;
 };
 

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/repository"
@@ -72,47 +71,18 @@ func (s *AdminService) UpdateWidgetSettings(ctx context.Context, settings model.
 }
 
 func normalizeIconType(app *model.WidgetAppearance) {
-	// Migrate legacy icon_type values to "text"
-	if app.IconType == "emoji" || app.IconType == "ai-mark" || app.IconType == "built-in" {
+	if app.IconType != "text" {
 		app.IconType = "text"
 	}
-	// Default to text if empty
-	if app.IconType == "" {
-		app.IconType = "text"
-		if app.IconContent == "" {
-			app.IconContent = "AI"
-		}
+	if app.IconContent == "" {
+		app.IconContent = "AI"
 	}
 }
 
 func validateIconContent(app *model.WidgetAppearance) error {
-	if app.IconType == "text" {
-		if len(app.IconContent) > 4 {
-			return fmt.Errorf("icon_content for text type must be 4 characters or less")
-		}
-		return nil
+	if len(app.IconContent) > 4 {
+		return fmt.Errorf("icon_content must be 4 characters or less")
 	}
-
-	if app.IconType != "svg" {
-		return nil
-	}
-
-	svg := strings.TrimSpace(app.IconContent)
-	if len(svg) > 20000 {
-		return fmt.Errorf("svg content exceeds 20KB limit")
-	}
-	if svg == "" || !strings.HasPrefix(strings.ToLower(svg), "<svg") || !strings.Contains(strings.ToLower(svg), "</svg>") {
-		return fmt.Errorf("invalid svg format: must start with <svg and contain </svg>")
-	}
-
-	forbidden := []string{"<script", "<foreignobject", "javascript:", "onload=", "onclick=", "onerror=", "onmouseover=", "onfocus=", "onblur=", "http://", "https://"}
-	lowerSVG := strings.ToLower(svg)
-	for _, pattern := range forbidden {
-		if strings.Contains(lowerSVG, pattern) {
-			return fmt.Errorf("svg contains forbidden content: %s", pattern)
-		}
-	}
-
 	return nil
 }
 

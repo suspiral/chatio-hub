@@ -214,7 +214,7 @@
         iconSpan.style.background = primaryColor;
         iconSpan.style.color = "#fff";
       }
-      iconSpan.appendChild(renderIconElement(app.icon_type, app.icon_content, size * 0.6));
+      iconSpan.appendChild(renderIconElement(app.icon_content));
 
       elements.launcher.appendChild(svg);
       elements.launcher.appendChild(iconSpan);
@@ -258,8 +258,8 @@
         elements.launcher.style.background = primaryColor;
         elements.launcher.style.color = "#fff";
       }
-      if (app.icon_type) {
-        elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content, size));
+      if (app.icon_content) {
+        elements.launcher.appendChild(renderIconElement(app.icon_content));
       } else {
         elements.launcher.textContent = config.launcherLabel;
       }
@@ -277,24 +277,8 @@
     if (svg) svg.style.transform = "";
   }
 
-  function renderIconElement(iconType, iconContent, iconSize) {
-    if (iconType === "svg" && iconContent && iconContent.trim()) {
-      var img = document.createElement("img");
-      img.alt = "";
-      img.style.width = "70%";
-      img.style.height = "70%";
-      img.style.objectFit = "contain";
-      try {
-        img.src = "data:image/svg+xml;base64," + btoa(iconContent);
-        return img;
-      } catch (e) {
-        return document.createTextNode("💬");
-      }
-    }
-
-    // Text icon
-    var text = iconContent || "AI";
-    return document.createTextNode(text);
+  function renderIconElement(iconContent) {
+    return document.createTextNode(iconContent || "AI");
   }
 
   function initScrollRotation(speed) {
