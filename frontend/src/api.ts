@@ -77,6 +77,19 @@ export type AIProviderSettings = {
   updated_at: string;
 };
 
+export type WidgetAppearance = {
+  launcher_type: string;
+  size: number;
+  position: string;
+  background_style: string;
+  enable_rotation: boolean;
+  rotation_speed: number;
+  rotation_text: string;
+  icon_type: string;
+  icon_content: string;
+  primary_color: string;
+};
+
 export type WidgetSettings = {
   id: string;
   site_key: string;
@@ -88,6 +101,7 @@ export type WidgetSettings = {
   rotating_text: string;
   language: string;
   allowed_origins: string[];
+  appearance?: WidgetAppearance;
   created_at: string;
   updated_at: string;
 };

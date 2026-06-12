@@ -70,19 +70,33 @@ type APILog struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+type WidgetAppearance struct {
+	LauncherType    string  `json:"launcher_type"`
+	Size            int     `json:"size"`
+	Position        string  `json:"position"`
+	BackgroundStyle string  `json:"background_style"`
+	EnableRotation  bool    `json:"enable_rotation"`
+	RotationSpeed   float64 `json:"rotation_speed"`
+	RotationText    string  `json:"rotation_text"`
+	IconType        string  `json:"icon_type"`
+	IconContent     string  `json:"icon_content"`
+	PrimaryColor    string  `json:"primary_color"`
+}
+
 type WidgetSettings struct {
-	ID             string    `json:"id"`
-	SiteKey        string    `json:"site_key"`
-	SiteName       string    `json:"site_name"`
-	WelcomeMessage string    `json:"welcome_message"`
-	PrimaryColor   string    `json:"primary_color"`
-	Position       string    `json:"position"`
-	LauncherStyle  string    `json:"launcher_style"`
-	RotatingText   string    `json:"rotating_text"`
-	Language       string    `json:"language"`
-	AllowedOrigins []string  `json:"allowed_origins"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             string            `json:"id"`
+	SiteKey        string            `json:"site_key"`
+	SiteName       string            `json:"site_name"`
+	WelcomeMessage string            `json:"welcome_message"`
+	PrimaryColor   string            `json:"primary_color"`
+	Position       string            `json:"position"`
+	LauncherStyle  string            `json:"launcher_style"`
+	RotatingText   string            `json:"rotating_text"`
+	Language       string            `json:"language"`
+	AllowedOrigins []string          `json:"allowed_origins"`
+	Appearance     *WidgetAppearance `json:"appearance,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
 type AIProviderSettings struct {

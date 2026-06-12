@@ -31,6 +31,7 @@
     ws: null,
     launcherScrollBound: false,
     launcherScrollFrame: 0,
+    rotationSpeed: 0.5,
   };
 
   var host = document.createElement("div");
@@ -132,9 +133,10 @@
 
   function renderShell() {
     var settings = state.settings || {};
+    var app = settings.appearance || {};
     var title = initialConfig.title || settings.site_name || config.title;
-    var color = initialConfig.primaryColor || settings.primary_color || config.primaryColor;
-    var side = getSide(initialConfig.position || settings.position || config.position);
+    var color = app.primary_color || initialConfig.primaryColor || settings.primary_color || config.primaryColor;
+    var side = getSide(app.position || initialConfig.position || settings.position || config.position);
 
     host.style.setProperty("--chatio-color", color);
     elements.wrap.dataset.side = side;
@@ -151,10 +153,11 @@
 
   function renderLauncher() {
     var settings = state.settings || {};
-    var style = initialConfig.launcherStyle || settings.launcher_style || config.launcherStyle;
-    var rotatingText = initialConfig.rotatingText || settings.rotating_text || config.launcherLabel;
+    var app = settings.appearance || {};
+    var style = app.launcher_type || initialConfig.launcherStyle || settings.launcher_style || config.launcherStyle;
+    var rotatingText = app.rotation_text || initialConfig.rotatingText || settings.rotating_text || config.launcherLabel;
 
-    if (style === "circle-with-text" || style === "rotating") {
+    if (style === "wordmark-ring" || style === "circle-with-text" || style === "rotating") {
       elements.launcher.className = "launcher circle-with-text";
       elements.launcher.textContent = "";
 
@@ -190,12 +193,15 @@
 
       var iconSpan = document.createElement("span");
       iconSpan.className = "icon";
-      iconSpan.textContent = getLauncherMark();
+      var iconContent = app.icon_content || (app.icon_type === "ai-mark" ? getLauncherMark() : "💬");
+      iconSpan.textContent = iconContent;
 
       elements.launcher.appendChild(svg);
       elements.launcher.appendChild(iconSpan);
 
-      initScrollRotation();
+      if (app.enable_rotation !== false && (app.enable_rotation || rotatingText)) {
+        initScrollRotation(app.rotation_speed || 0.5);
+      }
     } else {
       elements.launcher.className = "launcher";
       elements.launcher.textContent = config.launcherLabel;
@@ -203,7 +209,8 @@
     }
   }
 
-  function initScrollRotation() {
+  function initScrollRotation(speed) {
+    state.rotationSpeed = speed || 0.5;
     updateLauncherRotation();
 
     if (state.launcherScrollBound) return;
@@ -229,7 +236,8 @@
     }
 
     var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
-    var rotation = scrollY * 0.36;
+    var speed = state.rotationSpeed || 0.5;
+    var rotation = scrollY * speed;
     svg.style.transform = "rotate(" + rotation + "deg)";
   }
 

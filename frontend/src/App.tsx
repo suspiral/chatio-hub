@@ -1,45 +1,55 @@
-import type { ReactNode } from "react"
-import { Activity, Bot, Database, Globe, MessageSquare, Settings2 } from "lucide-react"
+import { Bot, LayoutDashboard, MessageSquare, BookOpen, Palette, Zap, Activity, Globe } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { AdminPanel } from "@/pages/admin-panel"
-import { WidgetDemo } from "@/pages/widget-demo"
+import { Overview } from "@/pages/overview"
+import { Conversations } from "@/pages/conversations"
+import { Knowledge } from "@/pages/knowledge"
+import { WidgetSettings } from "@/pages/widget-settings"
+import { AIProviders } from "@/pages/ai-providers"
+import { Logs } from "@/pages/logs"
 import { useTranslation } from "@/i18n"
 
 export default function App() {
-  const { t, locale, setLocale } = useTranslation()
+  const { locale, setLocale } = useTranslation()
 
   return (
-    <Tabs defaultValue="widget" className="min-h-screen bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+    <Tabs defaultValue="overview" className="min-h-screen bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
       <aside className="border-b border-slate-200 bg-white/80 px-4 py-4 backdrop-blur lg:min-h-screen lg:border-b-0 lg:border-r">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-950 text-white">
             <Bot className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-sm font-semibold tracking-tight">{t("app.title")}</h1>
-            <p className="text-xs text-slate-500">{t("app.subtitle")}</p>
+            <h1 className="text-sm font-semibold tracking-tight">ChatioHub</h1>
+            <p className="text-xs text-slate-500">Admin Console</p>
           </div>
         </div>
 
         <TabsList className="mt-6 h-auto w-full flex-col items-stretch gap-1 border-0 bg-transparent p-0 shadow-none">
-          <TabsTrigger value="widget" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
-            <MessageSquare className="h-4 w-4" />
-            {t("nav.widget")}
+          <TabsTrigger value="overview" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+            <LayoutDashboard className="h-4 w-4" />
+            Overview
           </TabsTrigger>
-          <TabsTrigger value="admin" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
-            <Settings2 className="h-4 w-4" />
-            {t("nav.admin")}
+          <TabsTrigger value="conversations" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+            <MessageSquare className="h-4 w-4" />
+            Conversations
+          </TabsTrigger>
+          <TabsTrigger value="knowledge" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+            <BookOpen className="h-4 w-4" />
+            Knowledge
+          </TabsTrigger>
+          <TabsTrigger value="widget" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+            <Palette className="h-4 w-4" />
+            Widget
+          </TabsTrigger>
+          <TabsTrigger value="ai-providers" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+            <Zap className="h-4 w-4" />
+            AI Providers
+          </TabsTrigger>
+          <TabsTrigger value="logs" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+            <Activity className="h-4 w-4" />
+            Logs
           </TabsTrigger>
         </TabsList>
-
-        <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{t("meta.mvpScope")}</p>
-          <div className="mt-3 space-y-2 text-sm">
-            <MetaRow icon={<Activity className="h-4 w-4" />} label={t("meta.replyFlow")} value={t("meta.replyFlowValue")} />
-            <MetaRow icon={<Database className="h-4 w-4" />} label={t("meta.knowledge")} value={t("meta.knowledgeValue")} />
-            <MetaRow icon={<Bot className="h-4 w-4" />} label={t("meta.provider")} value={t("meta.providerValue")} />
-          </div>
-        </div>
 
         <div className="mt-6 flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3">
           <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -61,10 +71,10 @@ export default function App() {
         <header className="border-b border-slate-200 bg-white/70 px-5 py-5 backdrop-blur lg:px-8">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">{t("app.consoleTitle")}</p>
-              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">{t("app.consoleHeading")}</h2>
+              <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">ADMIN CONSOLE</p>
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">ChatioHub Management</h2>
               <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-                {t("app.consoleDesc")}
+                Manage widget configuration, conversations, and AI providers
               </p>
             </div>
             <a
@@ -73,32 +83,32 @@ export default function App() {
               target="_blank"
               rel="noreferrer"
             >
-              {t("app.openTestPage")}
+              Test Widget
             </a>
           </div>
         </header>
 
         <div className="px-5 py-6 lg:px-8">
-          <TabsContent value="widget" className="mt-0">
-            <WidgetDemo />
+          <TabsContent value="overview" className="mt-0">
+            <Overview />
           </TabsContent>
-          <TabsContent value="admin" className="mt-0">
-            <AdminPanel />
+          <TabsContent value="conversations" className="mt-0">
+            <Conversations />
+          </TabsContent>
+          <TabsContent value="knowledge" className="mt-0">
+            <Knowledge />
+          </TabsContent>
+          <TabsContent value="widget" className="mt-0">
+            <WidgetSettings />
+          </TabsContent>
+          <TabsContent value="ai-providers" className="mt-0">
+            <AIProviders />
+          </TabsContent>
+          <TabsContent value="logs" className="mt-0">
+            <Logs />
           </TabsContent>
         </div>
       </section>
     </Tabs>
-  )
-}
-
-function MetaRow({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="flex items-center gap-2 text-slate-500">
-        {icon}
-        {label}
-      </span>
-      <span className="font-medium text-slate-800">{value}</span>
-    </div>
   )
 }
