@@ -229,6 +229,7 @@
       elements.launcher.textContent = "";
       elements.launcher.style.width = size + "px";
       elements.launcher.style.height = size + "px";
+      elements.launcher.style.minWidth = "0";
       elements.launcher.style.padding = "0";
       elements.launcher.style.borderRadius = "50%";
       if (bgStyle === "transparent") {
