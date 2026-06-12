@@ -83,6 +83,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 			admin.GET("/conversations", adminHandler.ListConversations)
 			admin.GET("/conversations/:conversation_id/messages", adminHandler.ListConversationMessages)
+			admin.POST("/conversations/:conversation_id/messages", adminHandler.SendMessage)
 			admin.PATCH("/conversations/:conversation_id", adminHandler.UpdateConversation)
 
 			admin.GET("/api-logs", adminHandler.ListAPILogs)

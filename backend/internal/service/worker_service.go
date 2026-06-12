@@ -331,6 +331,15 @@ func (s *WorkerService) createFallbackReply(ctx context.Context, messageID strin
 		)
 		return err
 	}
+
+	// Mark conversation as needs_human if not already in human_active or closed
+	conv, err := s.repos.GetConversation(ctx, conversationID)
+	if err == nil {
+		if conv.Status != model.ConversationStatusHumanActive && conv.Status != model.ConversationStatusClosed {
+			_, _ = s.repos.UpdateConversationStatus(ctx, conversationID, model.ConversationStatusNeedsHuman)
+		}
+	}
+
 	slog.Info("ai fallback reply created",
 		"conversation_id", conversationID,
 		"message_id", messageID,

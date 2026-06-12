@@ -172,4 +172,14 @@ export const api = {
     }),
   listWidgetMessages: (conversationId: string) =>
     request<{ items: Message[]; has_more: boolean }>(`/api/widget/conversations/${conversationId}/messages`),
+  listConversationMessages: (token: string, conversationId: string) =>
+    request<{ items: Message[] }>(`/api/admin/conversations/${conversationId}/messages`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  sendAdminMessage: (token: string, conversationId: string, content: string) =>
+    request<Message>(`/api/admin/conversations/${conversationId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ content }),
+    }),
 };

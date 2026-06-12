@@ -252,6 +252,27 @@ func (h *AdminHandler) DeleteAIProviderSettings(c *gin.Context) {
 	respondOK(c, gin.H{"deleted": true})
 }
 
+type sendMessageRequest struct {
+	Content string `json:"content"`
+}
+
+func (h *AdminHandler) SendMessage(c *gin.Context) {
+	conversationID := c.Param("conversation_id")
+	var req sendMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	msg, err := h.admin.CreateAdminMessage(c.Request.Context(), conversationID, req.Content)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	respondOK(c, msg)
+}
+
 func pagination(c *gin.Context) (int, int) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))

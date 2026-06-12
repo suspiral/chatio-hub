@@ -101,3 +101,37 @@ func (s *AdminService) UpdateAIProviderSettings(ctx context.Context, settings mo
 func (s *AdminService) DeleteAIProviderSettings(ctx context.Context, id string) error {
 	return s.repos.DeleteAIProviderSettings(ctx, id)
 }
+
+func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID string, content string) (*model.Message, error) {
+	if content == "" {
+		return nil, fmt.Errorf("content cannot be empty")
+	}
+	if len(content) > 2000 {
+		return nil, fmt.Errorf("content must be 2000 characters or less")
+	}
+
+	// Check conversation exists
+	conv, err := s.repos.GetConversation(ctx, conversationID)
+	if err != nil {
+		return nil, fmt.Errorf("conversation not found: %w", err)
+	}
+
+	msg := model.Message{
+		ConversationID: conversationID,
+		SenderType:     model.MessageSenderAdmin,
+		Content:        content,
+		Status:         model.MessageStatusSent,
+	}
+
+	created, err := s.repos.CreateMessage(ctx, msg)
+	if err != nil {
+		return nil, err
+	}
+
+	// Update conversation status to human_active if currently needs_human or open
+	if conv.Status == model.ConversationStatusNeedsHuman || conv.Status == model.ConversationStatusOpen || conv.Status == model.ConversationStatusPending {
+		_, _ = s.repos.UpdateConversationStatus(ctx, conversationID, model.ConversationStatusHumanActive)
+	}
+
+	return created, nil
+}
