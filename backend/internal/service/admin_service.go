@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/repository"
@@ -48,11 +50,70 @@ func (s *AdminService) ListAPILogs(ctx context.Context, page int, pageSize int, 
 }
 
 func (s *AdminService) GetWidgetSettings(ctx context.Context) (*model.WidgetSettings, error) {
-	return s.repos.GetDefaultWidgetSettings(ctx)
+	settings, err := s.repos.GetDefaultWidgetSettings(ctx)
+	if err == nil && settings.Appearance != nil {
+		normalizeIconType(settings.Appearance)
+	}
+	return settings, err
 }
 
 func (s *AdminService) UpdateWidgetSettings(ctx context.Context, settings model.WidgetSettings) (*model.WidgetSettings, error) {
-	return s.repos.UpdateWidgetSettings(ctx, settings)
+	if settings.Appearance != nil {
+		normalizeIconType(settings.Appearance)
+		if err := validateIconContent(settings.Appearance); err != nil {
+			return nil, err
+		}
+	}
+	result, err := s.repos.UpdateWidgetSettings(ctx, settings)
+	if err == nil && result.Appearance != nil {
+		normalizeIconType(result.Appearance)
+	}
+	return result, err
+}
+
+func normalizeIconType(app *model.WidgetAppearance) {
+	// Migrate legacy icon_type values to "text"
+	if app.IconType == "emoji" || app.IconType == "ai-mark" || app.IconType == "built-in" {
+		app.IconType = "text"
+	}
+	// Default to text if empty
+	if app.IconType == "" {
+		app.IconType = "text"
+		if app.IconContent == "" {
+			app.IconContent = "AI"
+		}
+	}
+}
+
+func validateIconContent(app *model.WidgetAppearance) error {
+	if app.IconType == "text" {
+		if len(app.IconContent) > 4 {
+			return fmt.Errorf("icon_content for text type must be 4 characters or less")
+		}
+		return nil
+	}
+
+	if app.IconType != "svg" {
+		return nil
+	}
+
+	svg := strings.TrimSpace(app.IconContent)
+	if len(svg) > 20000 {
+		return fmt.Errorf("svg content exceeds 20KB limit")
+	}
+	if svg == "" || !strings.HasPrefix(strings.ToLower(svg), "<svg") || !strings.Contains(strings.ToLower(svg), "</svg>") {
+		return fmt.Errorf("invalid svg format: must start with <svg and contain </svg>")
+	}
+
+	forbidden := []string{"<script", "<foreignobject", "javascript:", "onload=", "onclick=", "onerror=", "onmouseover=", "onfocus=", "onblur=", "http://", "https://"}
+	lowerSVG := strings.ToLower(svg)
+	for _, pattern := range forbidden {
+		if strings.Contains(lowerSVG, pattern) {
+			return fmt.Errorf("svg contains forbidden content: %s", pattern)
+		}
+	}
+
+	return nil
 }
 
 func (s *AdminService) GetAIProviderSettings(ctx context.Context) (*model.AIProviderSettings, error) {

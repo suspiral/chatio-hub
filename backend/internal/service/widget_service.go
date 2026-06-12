@@ -35,10 +35,31 @@ type CreateMessageInput struct {
 }
 
 func (s *WidgetService) GetConfig(ctx context.Context, siteKey string) (*model.WidgetSettings, error) {
+	var settings *model.WidgetSettings
+	var err error
 	if strings.TrimSpace(siteKey) == "" {
-		return s.repos.GetDefaultWidgetSettings(ctx)
+		settings, err = s.repos.GetDefaultWidgetSettings(ctx)
+	} else {
+		settings, err = s.repos.GetWidgetSettings(ctx, siteKey)
 	}
-	return s.repos.GetWidgetSettings(ctx, siteKey)
+	if err == nil && settings != nil && settings.Appearance != nil {
+		normalizeIconTypeForRead(settings.Appearance)
+	}
+	return settings, err
+}
+
+func normalizeIconTypeForRead(app *model.WidgetAppearance) {
+	// Migrate legacy icon_type values to "text"
+	if app.IconType == "emoji" || app.IconType == "ai-mark" || app.IconType == "built-in" {
+		app.IconType = "text"
+	}
+	// Default to text if empty
+	if app.IconType == "" {
+		app.IconType = "text"
+		if app.IconContent == "" {
+			app.IconContent = "AI"
+		}
+	}
 }
 
 func (s *WidgetService) CreateConversation(ctx context.Context, input CreateConversationInput) (*model.Conversation, error) {

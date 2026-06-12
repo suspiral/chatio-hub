@@ -78,8 +78,8 @@ type WidgetAppearance struct {
 	EnableRotation  bool    `json:"enable_rotation"`
 	RotationSpeed   float64 `json:"rotation_speed"`
 	RotationText    string  `json:"rotation_text"`
-	IconType        string  `json:"icon_type"`
-	IconContent     string  `json:"icon_content"`
+	IconType        string  `json:"icon_type"`    // "text" | "svg" (future)
+	IconContent     string  `json:"icon_content"` // For text: short text; For svg: raw SVG string
 	PrimaryColor    string  `json:"primary_color"`
 }
 

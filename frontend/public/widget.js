@@ -214,8 +214,7 @@
         iconSpan.style.background = primaryColor;
         iconSpan.style.color = "#fff";
       }
-      var iconContent = app.icon_content || (app.icon_type === "ai-mark" ? getLauncherMark() : "💬");
-      iconSpan.textContent = iconContent;
+      iconSpan.appendChild(renderIconElement(app.icon_type, app.icon_content, size * 0.6));
 
       elements.launcher.appendChild(svg);
       elements.launcher.appendChild(iconSpan);
@@ -241,12 +240,11 @@
         elements.launcher.style.background = primaryColor;
         elements.launcher.style.color = "#fff";
       }
-      var iconContent = app.icon_content || (app.icon_type === "ai-mark" ? getLauncherMark() : "💬");
-      elements.launcher.textContent = iconContent;
+      elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content, size));
       elements.launcher.setAttribute("aria-label", "Open chat");
     } else {
       elements.launcher.className = "launcher";
-      elements.launcher.textContent = config.launcherLabel;
+      elements.launcher.textContent = "";
       elements.launcher.style.width = "";
       elements.launcher.style.height = (size && size !== 48) ? size + "px" : "";
       elements.launcher.style.borderRadius = "";
@@ -260,6 +258,11 @@
         elements.launcher.style.background = primaryColor;
         elements.launcher.style.color = "#fff";
       }
+      if (app.icon_type) {
+        elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content, size));
+      } else {
+        elements.launcher.textContent = config.launcherLabel;
+      }
       elements.launcher.setAttribute("aria-label", "Open chat");
       cleanupScrollRotation();
     }
@@ -272,6 +275,26 @@
     }
     var svg = shadow.getElementById("chatio-launcher-svg");
     if (svg) svg.style.transform = "";
+  }
+
+  function renderIconElement(iconType, iconContent, iconSize) {
+    if (iconType === "svg" && iconContent && iconContent.trim()) {
+      var img = document.createElement("img");
+      img.alt = "";
+      img.style.width = "70%";
+      img.style.height = "70%";
+      img.style.objectFit = "contain";
+      try {
+        img.src = "data:image/svg+xml;base64," + btoa(iconContent);
+        return img;
+      } catch (e) {
+        return document.createTextNode("💬");
+      }
+    }
+
+    // Text icon
+    var text = iconContent || "AI";
+    return document.createTextNode(text);
   }
 
   function initScrollRotation(speed) {

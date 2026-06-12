@@ -862,7 +862,10 @@ func scanWidgetSettings(row pgx.Row) (*model.WidgetSettings, error) {
 		return nil, err
 	}
 	if len(appearanceJSON) > 0 {
-		_ = json.Unmarshal(appearanceJSON, &item.Appearance)
+		var app model.WidgetAppearance
+		if err := json.Unmarshal(appearanceJSON, &app); err == nil {
+			item.Appearance = &app
+		}
 	}
 	return &item, nil
 }
@@ -877,8 +880,8 @@ func ensureAppearanceDefaults(settings *model.WidgetSettings) {
 			EnableRotation:  settings.RotatingText != "",
 			RotationSpeed:   0.5,
 			RotationText:    settings.RotatingText,
-			IconType:        "emoji",
-			IconContent:     "💬",
+			IconType:        "text",
+			IconContent:     "AI",
 			PrimaryColor:    settings.PrimaryColor,
 		}
 		if settings.LauncherStyle == "circle-with-text" {
