@@ -33,10 +33,12 @@
     ws: null,
     launcherScrollBound: false,
     launcherScrollFrame: 0,
-    launcherIntro: true,
+    launcherIntro: false,
     launcherIntroTimer: null,
-    ringIntro: true,
+    ringIntro: false,
     ringIntroTimer: null,
+    ringIntroFrame: 0,
+    ringIntroStartedAt: 0,
     rotationSpeed: 0.5,
     launcherRotationBase: 0,
     launcherScrollOriginY: null,
@@ -56,8 +58,6 @@
     ".launcher:not(.circle-with-text){transition:transform .2s,box-shadow .2s}",
     ".wrap[data-intro='true'] .launcher{animation:chatioLauncherScale 2s cubic-bezier(.16,1,.3,1) both}",
     "@keyframes chatioLauncherScale{0%{transform:scale(1.5)}100%{transform:scale(1)}}",
-    ".wrap[data-ring-intro='true'] .launcher.circle-with-text>svg{animation:chatioRingIntro 5s cubic-bezier(.08,.82,.16,1) both}",
-    "@keyframes chatioRingIntro{0%{transform:rotate(0deg)}100%{transform:rotate(-1080deg)}}",
     ".launcher:hover{transform:scale(1.05)}",
     ".launcher.circle-with-text{width:118px;height:118px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;background:transparent;border:0;box-shadow:none;color:var(--chatio-color);overflow:visible}",
     ".launcher.circle-with-text:hover{transform:scale(1.04)}",
@@ -136,37 +136,40 @@
   function mount() {
     if (!document.body || document.getElementById("chatio-hub-widget")) return;
     document.body.appendChild(host);
-    elements.launcher.dataset.ready = "true";
-    startLauncherIntro();
-    fetchInitialSettings();
-    renderShell();
+    fetchInitialSettings().then(function () {
+      elements.launcher.dataset.ready = "true";
+      startLauncherIntro();
+    });
   }
 
   function startLauncherIntro() {
     state.launcherIntro = true;
     state.ringIntro = true;
+    state.ringIntroStartedAt = 0;
+    state.launcherRotationBase = 0;
+    state.launcherScrollOriginY = null;
     if (state.launcherIntroTimer) window.clearTimeout(state.launcherIntroTimer);
     if (state.ringIntroTimer) window.clearTimeout(state.ringIntroTimer);
+    if (state.ringIntroFrame) window.cancelAnimationFrame(state.ringIntroFrame);
+    renderShell();
+
     state.launcherIntroTimer = window.setTimeout(function () {
       state.launcherIntro = false;
       state.launcherIntroTimer = null;
-      renderShell();
+      elements.wrap.dataset.intro = "false";
     }, 2000);
-    state.ringIntroTimer = window.setTimeout(function () {
-      state.launcherRotationBase = RING_INTRO_DEGREES;
-      state.launcherScrollOriginY = window.pageYOffset || document.documentElement.scrollTop || 0;
+
+    if (shadow.getElementById("chatio-launcher-svg")) {
+      startRingIntroAnimation();
+    } else {
       state.ringIntro = false;
-      state.ringIntroTimer = null;
-      window.requestAnimationFrame(function() {
-        renderShell();
-      });
-    }, 5000);
+      elements.wrap.dataset.ringIntro = "false";
+    }
   }
 
   async function fetchInitialSettings() {
     try {
       state.settings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
-      renderShell();
     } catch (error) {
       console.error("Failed to load initial settings:", error);
     }
@@ -272,8 +275,9 @@
       elements.launcher.appendChild(iconSpan);
 
       if (app.enable_rotation !== false && (app.enable_rotation || rotatingText)) {
+        state.rotationSpeed = app.rotation_speed || 0.5;
         if (state.ringIntro) {
-          cleanupScrollRotation();
+          cleanupScrollRotation(true);
           return;
         }
         initScrollRotation(app.rotation_speed || 0.5);
@@ -328,7 +332,7 @@
     }
   }
 
-  function cleanupScrollRotation() {
+  function cleanupScrollRotation(preserveTransform) {
     if (state.launcherScrollFrame) {
       window.cancelAnimationFrame(state.launcherScrollFrame);
       state.launcherScrollFrame = 0;
@@ -337,8 +341,19 @@
       window.removeEventListener("scroll", handleLauncherScroll);
       state.launcherScrollBound = false;
     }
+    if (!preserveTransform && state.ringIntroFrame) {
+      window.cancelAnimationFrame(state.ringIntroFrame);
+      state.ringIntroFrame = 0;
+      state.ringIntroStartedAt = 0;
+    }
+    if (!preserveTransform) {
+      state.ringIntro = false;
+      elements.wrap.dataset.ringIntro = "false";
+      state.launcherRotationBase = 0;
+      state.launcherScrollOriginY = null;
+    }
     var svg = shadow.getElementById("chatio-launcher-svg");
-    if (svg) svg.style.transform = "";
+    if (svg && !preserveTransform) svg.style.transform = "";
   }
 
   function renderIconElement(iconType, iconContent) {
@@ -427,6 +442,49 @@
     var deltaY = currentY - state.launcherScrollOriginY;
     var rotation = state.launcherRotationBase + deltaY * speed;
     svg.style.transform = "rotate(" + rotation + "deg)";
+  }
+
+  function startRingIntroAnimation() {
+    var duration = 5000;
+
+    function step(timestamp) {
+      if (!state.ringIntro) return;
+      if (!state.ringIntroStartedAt) state.ringIntroStartedAt = timestamp;
+
+      var progress = Math.min((timestamp - state.ringIntroStartedAt) / duration, 1);
+      var rotation = RING_INTRO_DEGREES * easeOutCubic(progress);
+      setRingRotation(rotation);
+
+      if (progress < 1) {
+        state.ringIntroFrame = window.requestAnimationFrame(step);
+        return;
+      }
+
+      state.ringIntroFrame = 0;
+      state.ringIntroStartedAt = 0;
+      state.launcherRotationBase = RING_INTRO_DEGREES;
+      state.launcherScrollOriginY = getScrollY();
+      state.ringIntro = false;
+      elements.wrap.dataset.ringIntro = "false";
+      setRingRotation(RING_INTRO_DEGREES);
+      initScrollRotation(state.rotationSpeed || 0.5);
+    }
+
+    state.ringIntroFrame = window.requestAnimationFrame(step);
+  }
+
+  function setRingRotation(rotation) {
+    var svg = shadow.getElementById("chatio-launcher-svg");
+    if (svg) svg.style.transform = "rotate(" + rotation + "deg)";
+  }
+
+  function getScrollY() {
+    return window.pageYOffset || document.documentElement.scrollTop || 0;
+  }
+
+  function easeOutCubic(value) {
+    var t = Math.max(0, Math.min(value, 1));
+    return 1 - Math.pow(1 - t, 3);
   }
 
   function normalizeLauncherText(value) {
