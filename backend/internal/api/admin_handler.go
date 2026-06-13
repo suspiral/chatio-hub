@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/service"
 )
@@ -218,6 +219,39 @@ func (h *AdminHandler) UpdateAIProviderSettings(c *gin.Context) {
 		return
 	}
 
+	// Validate required fields
+	if strings.TrimSpace(req.Name) == "" {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "name is required")
+		return
+	}
+	if strings.TrimSpace(req.ProviderType) == "" {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "provider_type is required")
+		return
+	}
+	if strings.TrimSpace(req.Model) == "" {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "model is required")
+		return
+	}
+
+	// Validate provider_type
+	validTypes := []string{"mock", "openai_compatible", "anthropic", "gemini"}
+	validType := false
+	for _, t := range validTypes {
+		if req.ProviderType == t {
+			validType = true
+			break
+		}
+	}
+	if !validType {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid provider_type: must be one of mock, openai_compatible, anthropic, gemini")
+		return
+	}
+
+	// Validate timeout
+	if req.TimeoutSeconds <= 0 {
+		req.TimeoutSeconds = 30
+	}
+
 	settings := model.AIProviderSettings{
 		ID:             req.ID,
 		Name:           req.Name,
@@ -257,6 +291,42 @@ func (h *AdminHandler) DeleteAIProviderSettings(c *gin.Context) {
 		return
 	}
 	respondOK(c, gin.H{"deleted": true})
+}
+
+func (h *AdminHandler) TestAIProvider(c *gin.Context) {
+	var req struct {
+		ProviderType string `json:"provider_type"`
+		BaseURL      string `json:"base_url"`
+		Model        string `json:"model"`
+		APIKey       string `json:"api_key"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	settings := model.AIProviderSettings{
+		ProviderType:   req.ProviderType,
+		BaseURL:        req.BaseURL,
+		Model:          req.Model,
+		APIKey:         req.APIKey,
+		TimeoutSeconds: 10,
+	}
+
+	// Simple test: call with test message
+	aiRouter := ai.NewRouter()
+	result, err := aiRouter.GenerateReply(c.Request.Context(), ai.GenerateReplyRequest{
+		ProviderSettings: settings,
+		CurrentMessage:   "Hello",
+		History:          []ai.Message{},
+	})
+
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "TEST_FAILED", err.Error())
+		return
+	}
+
+	respondOK(c, gin.H{"success": true, "response": result.Content})
 }
 
 type sendMessageRequest struct {

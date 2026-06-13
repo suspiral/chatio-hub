@@ -9,10 +9,10 @@ import { useTranslation } from "@/i18n"
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 const PROVIDER_TYPES = [
-  { value: "mock", label: "Mock Provider", description: "测试用，无需 API Key" },
-  { value: "openai_compatible", label: "OpenAI Compatible", description: "OpenAI, DeepSeek, Ollama 等" },
-  { value: "anthropic", label: "Claude (Anthropic)", description: "Claude API" },
-  { value: "gemini", label: "Google Gemini", description: "Gemini API" },
+  { value: "mock", label: "Mock Provider", description: "测试用，无需 API Key", defaultBaseURL: "" },
+  { value: "openai_compatible", label: "OpenAI Compatible", description: "OpenAI, DeepSeek 等 (DeepSeek 需改 URL 为 https://api.deepseek.com)", defaultBaseURL: "https://api.openai.com/v1" },
+  { value: "anthropic", label: "Claude (Anthropic)", description: "Claude API", defaultBaseURL: "https://api.anthropic.com" },
+  { value: "gemini", label: "Google Gemini", description: "Gemini API", defaultBaseURL: "https://generativelanguage.googleapis.com/v1" },
 ]
 
 export function AIProviders() {
@@ -21,6 +21,8 @@ export function AIProviders() {
   const [form, setForm] = useState<Partial<AIProviderSettings>>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>("")
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<string>("")
 
   useEffect(() => {
     loadProvider()
@@ -55,17 +57,57 @@ export function AIProviders() {
       setError(t("admin.model") + " 必填")
       return
     }
+    // 非 mock 且没有旧 key 时，必须提供新 key
+    if (form.provider_type !== "mock" && !(provider as any)?.has_api_key && !(form as any).api_key) {
+      setError("API Key 必填")
+      return
+    }
+    // 不能禁用唯一的 provider
+    if (form.enabled === false && provider) {
+      setError("不能禁用唯一的 AI 供应商，至少保持一个启用状态")
+      return
+    }
 
     setLoading(true)
     try {
       await api.updateAIProviderSettings(ADMIN_TOKEN(), { ...form, is_default: true })
       setError("")
+      setTestResult("")
       await loadProvider()
     } catch (error: any) {
       setError(error?.message || t("errors.saveFailed"))
       console.error(t("errors.saveFailed"), error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function testProvider() {
+    setError("")
+    setTestResult("")
+    if (!form.provider_type || !form.model) {
+      setError("请先填写供应商类型和模型")
+      return
+    }
+    // 如果需要 API Key 但没有
+    if (form.provider_type !== "mock" && !(provider as any)?.has_api_key && !(form as any).api_key) {
+      setError("请先填写 API Key")
+      return
+    }
+
+    setTesting(true)
+    try {
+      const result = await api.testAIProvider(ADMIN_TOKEN(), {
+        provider_type: form.provider_type,
+        base_url: form.base_url || "",
+        model: form.model || "",
+        api_key: (form as any).api_key || "",
+      })
+      setTestResult("✓ 连接成功：" + result.response)
+    } catch (error: any) {
+      setError("测试失败：" + (error?.message || "未知错误"))
+    } finally {
+      setTesting(false)
     }
   }
 
@@ -99,7 +141,11 @@ export function AIProviders() {
             <label className="block text-sm font-medium text-slate-700 mb-1">{t("admin.providerType")}</label>
             <select
               value={form.provider_type || ""}
-              onChange={(e) => setForm({ ...form, provider_type: e.target.value })}
+              onChange={(e) => {
+                const newType = e.target.value
+                const typeInfo = PROVIDER_TYPES.find((t) => t.value === newType)
+                setForm({ ...form, provider_type: newType, base_url: typeInfo?.defaultBaseURL || "" })
+              }}
               className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-950"
             >
               <option value="">-- 选择供应商 --</option>
@@ -124,9 +170,9 @@ export function AIProviders() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">{t("admin.baseURL")} (可选)</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Base URL</label>
             <Input
-              placeholder="留空使用默认地址"
+              placeholder={selectedType?.defaultBaseURL || "留空使用默认地址"}
               value={form.base_url || ""}
               onChange={(e) => setForm({ ...form, base_url: e.target.value })}
             />
@@ -169,10 +215,20 @@ export function AIProviders() {
           </div>
         </div>
 
+        {testResult && (
+          <div className="mt-4 rounded-md bg-green-50 border border-green-200 p-3 text-sm text-green-800">
+            {testResult}
+          </div>
+        )}
+
         <div className="mt-6 flex gap-3">
           <Button onClick={saveProvider} disabled={loading}>
             <Save className="h-4 w-4" />
             {t("common.save")}
+          </Button>
+          <Button variant="outline" onClick={testProvider} disabled={testing || loading}>
+            <Zap className="h-4 w-4" />
+            {testing ? "测试中..." : "测试连接"}
           </Button>
           {provider && (
             <div className="flex items-center gap-2 text-sm text-slate-600">
