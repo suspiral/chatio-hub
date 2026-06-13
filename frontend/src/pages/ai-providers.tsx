@@ -123,7 +123,7 @@ export function AIProviders() {
 
       <div className="rounded-lg border border-slate-200 bg-white p-5">
         {error && (
-          <div className="mb-4 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">
+          <div className="mb-4 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-600">
             {error}
           </div>
         )}
@@ -222,7 +222,7 @@ export function AIProviders() {
           </div>
         )}
 
-        <div className="mt-6 flex gap-3">
+        <div className="mt-6 flex gap-4">
           <Button onClick={saveProvider} disabled={loading}>
             <Save className="h-4 w-4" />
             {t("common.save")}
@@ -245,9 +245,14 @@ export function AIProviders() {
       </div>
 
       {!provider && (
-        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
-          <Zap className="mx-auto h-12 w-12 text-slate-300" />
-          <p className="mt-3 text-sm text-slate-600">尚未配置 AI 供应商</p>
+        <div className="flex items-start gap-4 rounded-lg border border-slate-200 bg-slate-50 p-6">
+          <div className="rounded-lg bg-white p-3 shadow-sm">
+            <Zap className="h-6 w-6 text-slate-400" />
+          </div>
+          <div>
+            <p className="text-sm font-medium text-slate-900">尚未配置 AI 供应商</p>
+            <p className="mt-1 text-sm text-slate-600">请先在上方表单中配置至少一个 AI 供应商</p>
+          </div>
         </div>
       )}
     </div>

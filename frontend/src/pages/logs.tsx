@@ -36,11 +36,20 @@ export function Logs() {
 
       <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">{t("common.loading")}</div>
+          <div className="p-4 space-y-3">
+            {[1,2,3,4,5].map(i => (
+              <div key={i} className="h-12 animate-pulse rounded bg-slate-100" />
+            ))}
+          </div>
         ) : logs.length === 0 ? (
-          <div className="p-8 text-center">
-            <Activity className="mx-auto h-12 w-12 text-slate-300" />
-            <p className="mt-3 text-sm text-slate-600">{t("admin.noLogs")}</p>
+          <div className="flex items-start gap-4 p-6">
+            <div className="rounded-lg bg-slate-50 p-3 shadow-sm">
+              <Activity className="h-6 w-6 text-slate-400" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-slate-900">{t("admin.noLogs")}</p>
+              <p className="mt-1 text-sm text-slate-600">API 调用日志将显示在这里</p>
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto">

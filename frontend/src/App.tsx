@@ -26,7 +26,7 @@ export default function App() {
 
   if (showTokenInput) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-slate-100 to-slate-50">
         <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex items-center gap-3 mb-6">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-950 text-white">
@@ -67,27 +67,27 @@ export default function App() {
         </div>
 
         <TabsList className="mt-6 h-auto w-full flex-col items-stretch gap-1 border-0 bg-transparent p-0 shadow-none">
-          <TabsTrigger value="overview" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+          <TabsTrigger value="overview" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <LayoutDashboard className="h-4 w-4" />
             {t("nav.overview")}
           </TabsTrigger>
-          <TabsTrigger value="conversations" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+          <TabsTrigger value="conversations" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <MessageSquare className="h-4 w-4" />
             {t("nav.conversations")}
           </TabsTrigger>
-          <TabsTrigger value="knowledge" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+          <TabsTrigger value="knowledge" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <BookOpen className="h-4 w-4" />
             {t("nav.knowledge")}
           </TabsTrigger>
-          <TabsTrigger value="widget" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+          <TabsTrigger value="widget" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <Palette className="h-4 w-4" />
             {t("nav.widget")}
           </TabsTrigger>
-          <TabsTrigger value="ai-providers" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+          <TabsTrigger value="ai-providers" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <Zap className="h-4 w-4" />
             {t("nav.aiProviders")}
           </TabsTrigger>
-          <TabsTrigger value="logs" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
+          <TabsTrigger value="logs" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <Activity className="h-4 w-4" />
             {t("nav.logs")}
           </TabsTrigger>

@@ -80,9 +80,14 @@ export function Knowledge() {
 
         <div className="max-h-96 overflow-auto">
           {faqs.length === 0 ? (
-            <div className="p-8 text-center">
-              <BookOpen className="mx-auto h-12 w-12 text-slate-300" />
-              <p className="mt-3 text-sm text-slate-600">{t("admin.noFaq")}</p>
+            <div className="flex items-start gap-4 p-6">
+              <div className="rounded-lg bg-slate-50 p-3 shadow-sm">
+                <BookOpen className="h-6 w-6 text-slate-400" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-slate-900">{t("admin.noFaq")}</p>
+                <p className="mt-1 text-sm text-slate-600">添加常见问题以辅助 AI 回答</p>
+              </div>
             </div>
           ) : (
             faqs.map((faq) => (

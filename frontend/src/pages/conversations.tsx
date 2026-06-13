@@ -159,11 +159,20 @@ export function Conversations() {
 
         <div className="flex-1 overflow-y-auto space-y-2">
           {loading ? (
-            <p className="text-center text-sm text-slate-500 py-4">{t("common.loading")}</p>
+            <div className="space-y-2">
+              {[1,2,3,4].map(i => (
+                <div key={i} className="h-20 animate-pulse rounded-lg bg-slate-100" />
+              ))}
+            </div>
           ) : conversations.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
-              <MessageSquare className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-2 text-sm text-slate-600">{t("admin.noConversations")}</p>
+            <div className="flex items-start gap-4 rounded-lg border border-slate-200 bg-slate-50 p-6">
+              <div className="rounded-lg bg-white p-3 shadow-sm">
+                <MessageSquare className="h-6 w-6 text-slate-400" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-slate-900">{t("admin.noConversations")}</p>
+                <p className="mt-1 text-sm text-slate-600">等待访客发起对话</p>
+              </div>
             </div>
           ) : (
             conversations.map((conv) => (
