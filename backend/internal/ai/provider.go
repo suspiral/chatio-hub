@@ -323,6 +323,9 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 		role := msg.Role
 		if role == "assistant" {
 			role = "model" // Gemini uses "model" instead of "assistant"
+		} else if role == "system" {
+			// Gemini doesn't support system role in history, skip it
+			continue
 		}
 		contents = append(contents, map[string]any{
 			"role": role,
@@ -389,8 +392,11 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		return nil, fmt.Errorf("failed to parse gemini response: %w", err)
 	}
-	if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
-		return nil, fmt.Errorf("gemini api returned no candidates")
+	if len(parsed.Candidates) == 0 {
+		return nil, fmt.Errorf("gemini api returned no candidates (possibly filtered by safety settings)")
+	}
+	if len(parsed.Candidates[0].Content.Parts) == 0 {
+		return nil, fmt.Errorf("gemini api returned empty content")
 	}
 
 	return &GenerateReplyResponse{
