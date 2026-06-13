@@ -16,6 +16,8 @@
     position: initialConfig.position || "bottom-right",
   };
 
+  var RING_INTRO_DEGREES = -1080;
+
   var state = {
     open: false,
     booted: false,
@@ -36,6 +38,8 @@
     ringIntro: true,
     ringIntroTimer: null,
     rotationSpeed: 0.5,
+    launcherRotationBase: 0,
+    launcherScrollOriginY: null,
   };
 
   var host = document.createElement("div");
@@ -147,6 +151,8 @@
       renderShell();
     }, 2000);
     state.ringIntroTimer = window.setTimeout(function () {
+      state.launcherRotationBase = RING_INTRO_DEGREES;
+      state.launcherScrollOriginY = window.pageYOffset || document.documentElement.scrollTop || 0;
       state.ringIntro = false;
       state.ringIntroTimer = null;
       renderShell();
@@ -319,6 +325,10 @@
   }
 
   function cleanupScrollRotation() {
+    if (state.launcherScrollFrame) {
+      window.cancelAnimationFrame(state.launcherScrollFrame);
+      state.launcherScrollFrame = 0;
+    }
     if (state.launcherScrollBound) {
       window.removeEventListener("scroll", handleLauncherScroll);
       state.launcherScrollBound = false;
@@ -404,9 +414,14 @@
       return;
     }
 
-    var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var currentY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    if (state.launcherScrollOriginY === null) {
+      state.launcherScrollOriginY = currentY;
+    }
+
     var speed = state.rotationSpeed || 0.5;
-    var rotation = scrollY * speed;
+    var deltaY = currentY - state.launcherScrollOriginY;
+    var rotation = state.launcherRotationBase + deltaY * speed;
     svg.style.transform = "rotate(" + rotation + "deg)";
   }
 
