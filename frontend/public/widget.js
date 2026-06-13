@@ -19,9 +19,18 @@
       welcomeMessage: "Hi, ask us anything.",
       placeholder: "Type your question...",
       ariaLabel: "Open chat",
+      ariaClose: "Close chat",
+      statusConnecting: t.statusConnecting,
+      statusOffline: t.statusOffline,
+      statusOnline: t.statusOnline,
       errorConnect: "Cannot connect to ChatioHub backend.",
       errorResponse: "Invalid response from ChatioHub backend.",
-      errorRequest: "Request failed: "
+      errorRequest: "Request failed: ",
+      errorLoad: t.errorLoad,
+      senderVisitor: "You",
+      senderAdmin: "Admin",
+      senderAssistant: "AI",
+      senderSystem: "System"
     },
     zh: {
       launcherLabel: "开始对话",
@@ -31,9 +40,18 @@
       welcomeMessage: "你好，有什么可以帮助你？",
       placeholder: "输入你的问题...",
       ariaLabel: "打开对话",
+      ariaClose: "关闭对话",
+      statusConnecting: "连接中...",
+      statusOffline: "离线",
+      statusOnline: "在线",
       errorConnect: "无法连接到 ChatioHub 服务",
       errorResponse: "服务响应格式错误",
-      errorRequest: "请求失败: "
+      errorRequest: "请求失败: ",
+      errorLoad: "加载失败",
+      senderVisitor: "访客",
+      senderAdmin: "客服",
+      senderAssistant: "AI",
+      senderSystem: "系统"
     }
   };
   var t = i18n[language];
@@ -127,9 +145,9 @@
     "@media (max-width:480px){.wrap{right:16px;bottom:16px}.wrap[data-side='left']{left:16px}.launcher.circle-with-text{width:92px;height:92px}.launcher.circle-with-text .icon{width:34px;height:34px;font-size:10px}.panel{width:calc(100vw - 32px);height:calc(100vh - 88px)}}",
     "</style>",
     "<div class='wrap' data-side='right'>",
-    "<button class='launcher' type='button' aria-label='Open chat'></button>",
+    "<button class='launcher' type='button' ></button>",
     "<section class='panel' data-open='false' role='dialog' aria-label='Chat support' aria-hidden='true'>",
-    "<header class='header'><div><p class='title'></p><p class='status'></p></div><button class='close' type='button' aria-label='Close chat'>x</button></header>",
+    "<header class='header'><div><p class='title'></p><p class='status'></p></div><button class='close' type='button' >x</button></header>",
     "<div class='messages' role='log' aria-live='polite'></div>",
     "<p class='error'></p>",
     "<form class='composer'><input class='input' autocomplete='off' maxlength='1000' /><button class='send' type='submit'>Send</button></form>",
@@ -151,6 +169,8 @@
     send: shadow.querySelector(".send"),
   };
 
+  elements.launcher.setAttribute("aria-label", t.ariaLabel);
+  elements.close.setAttribute("aria-label", t.ariaClose);
   elements.launcher.addEventListener("click", toggle);
   elements.close.addEventListener("click", close);
   elements.form.addEventListener("submit", function (event) {
@@ -230,7 +250,7 @@
     elements.wrap.dataset.ringIntro = String(shouldRingIntro);
     renderLauncher();
     elements.title.textContent = title;
-    elements.status.textContent = state.loading ? "Connecting..." : state.error ? "Offline" : "Online";
+    elements.status.textContent = state.loading ? t.statusConnecting : state.error ? t.statusOffline : t.statusOnline;
     elements.panel.dataset.open = String(state.open);
     elements.panel.setAttribute("aria-hidden", String(!state.open));
     renderMessages();
@@ -341,7 +361,7 @@
         elements.launcher.style.color = "#fff";
       }
       elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content));
-      elements.launcher.setAttribute("aria-label", "Open chat");
+      elements.launcher.setAttribute("aria-label", t.ariaLabel);
     } else {
       elements.launcher.className = "launcher";
       elements.launcher.textContent = "";
@@ -364,7 +384,7 @@
       } else {
         elements.launcher.textContent = config.launcherLabel;
       }
-      elements.launcher.setAttribute("aria-label", "Open chat");
+      elements.launcher.setAttribute("aria-label", t.ariaLabel);
       cleanupScrollRotation();
     }
   }
@@ -556,7 +576,7 @@
 
       var meta = document.createElement("span");
       meta.className = "meta";
-      meta.textContent = normalizeSender(message.sender_type);
+      meta.textContent = getSenderLabel(message.sender_type);
 
       var content = document.createElement("span");
       content.textContent = message.content;
@@ -618,7 +638,7 @@
       state.booted = true;
     } catch (error) {
       state.booted = false;
-      state.error = error.message || "Failed to load widget.";
+      state.error = error.message || t.errorLoad;
     } finally {
       state.loading = false;
       renderShell();
@@ -870,6 +890,14 @@
     return "assistant";
   }
 
+  function getSenderLabel(sender) {
+    var type = normalizeSender(sender);
+    if (type === "visitor") return t.senderVisitor;
+    if (type === "admin") return t.senderAdmin;
+    if (type === "system") return t.senderSystem;
+    return t.senderAssistant;
+  }
+
   function trimTrailingSlash(value) {
     return String(value).replace(/\/+$/, "");
   }
@@ -878,3 +906,5 @@
     return String(value).replace(/[<>"']/g, "");
   }
 })();
+
+
