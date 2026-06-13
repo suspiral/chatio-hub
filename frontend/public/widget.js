@@ -51,8 +51,8 @@
     ".wrap{position:fixed;z-index:2147483000;right:20px;bottom:20px}",
     ".wrap[data-side='left']{left:20px;right:auto}",
     ".wrap[data-open='true'] .launcher{display:none}",
-    ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px;display:flex;align-items:center;justify-content:center;opacity:0}",
-    ".launcher[data-ready='true']{opacity:1}",
+    ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s}",
+    ".launcher[data-ready='true']{opacity:1;transition:opacity .3s}",
     ".launcher:not(.circle-with-text){transition:transform .2s,box-shadow .2s}",
     ".wrap[data-intro='true'] .launcher{animation:chatioLauncherScale 2s cubic-bezier(.16,1,.3,1) both}",
     "@keyframes chatioLauncherScale{0%{transform:scale(1.5)}100%{transform:scale(1)}}",
@@ -136,6 +136,7 @@
   function mount() {
     if (!document.body || document.getElementById("chatio-hub-widget")) return;
     document.body.appendChild(host);
+    elements.launcher.dataset.ready = "true";
     startLauncherIntro();
     fetchInitialSettings();
     renderShell();
@@ -325,7 +326,6 @@
       elements.launcher.setAttribute("aria-label", "Open chat");
       cleanupScrollRotation();
     }
-    elements.launcher.dataset.ready = "true";
   }
 
   function cleanupScrollRotation() {
