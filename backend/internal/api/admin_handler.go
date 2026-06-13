@@ -295,6 +295,7 @@ func (h *AdminHandler) DeleteAIProviderSettings(c *gin.Context) {
 
 func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 	var req struct {
+		ID           string `json:"id"`
 		ProviderType string `json:"provider_type"`
 		BaseURL      string `json:"base_url"`
 		Model        string `json:"model"`
@@ -305,11 +306,25 @@ func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 		return
 	}
 
+	apiKey := req.APIKey
+	// If no new key provided and has ID, use existing key
+	if apiKey == "" && req.ID != "" {
+		providers, err := h.admin.ListAIProviderSettings(c.Request.Context())
+		if err == nil {
+			for _, p := range providers {
+				if p.ID == req.ID {
+					apiKey = p.APIKey
+					break
+				}
+			}
+		}
+	}
+
 	settings := model.AIProviderSettings{
 		ProviderType:   req.ProviderType,
 		BaseURL:        req.BaseURL,
 		Model:          req.Model,
-		APIKey:         req.APIKey,
+		APIKey:         apiKey,
 		TimeoutSeconds: 10,
 	}
 

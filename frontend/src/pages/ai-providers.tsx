@@ -98,6 +98,7 @@ export function AIProviders() {
     setTesting(true)
     try {
       const result = await api.testAIProvider(ADMIN_TOKEN(), {
+        id: provider?.id || "",
         provider_type: form.provider_type,
         base_url: form.base_url || "",
         model: form.model || "",

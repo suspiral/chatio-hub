@@ -146,7 +146,7 @@ export const api = {
       method: "DELETE",
       headers: adminHeaders(token),
     }),
-  testAIProvider: (token: string, payload: { provider_type: string; base_url: string; model: string; api_key: string }) =>
+  testAIProvider: (token: string, payload: { id?: string; provider_type: string; base_url: string; model: string; api_key: string }) =>
     request<{ success: boolean; response: string }>("/api/admin/ai-provider-settings/test", {
       method: "POST",
       headers: adminHeaders(token),
