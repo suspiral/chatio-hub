@@ -33,6 +33,8 @@
     launcherScrollFrame: 0,
     launcherIntro: true,
     launcherIntroTimer: null,
+    ringIntro: true,
+    ringIntroTimer: null,
     rotationSpeed: 0.5,
   };
 
@@ -47,10 +49,10 @@
     ".wrap[data-open='true'] .launcher{display:none}",
     ".launcher{height:48px;min-width:92px;border:0;border-radius:999px;background:var(--chatio-color);color:#fff;font-size:15px;font-weight:700;box-shadow:0 16px 40px rgba(15,23,42,.22);cursor:pointer;padding:0 18px;display:flex;align-items:center;justify-content:center}",
     ".launcher:not(.circle-with-text){transition:transform .2s,box-shadow .2s}",
-    ".wrap[data-intro='true'] .launcher{animation:chatioLauncherScale 2s ease-out forwards}",
+    ".wrap[data-intro='true'] .launcher{animation:chatioLauncherScale 2s cubic-bezier(.16,1,.3,1) both}",
     "@keyframes chatioLauncherScale{0%{transform:scale(1.5)}100%{transform:scale(1)}}",
-    ".wrap[data-intro='true'] .launcher.circle-with-text svg{animation:chatioRingIntro 5s linear infinite}",
-    "@keyframes chatioRingIntro{0%{transform:rotate(0deg)}100%{transform:rotate(-360deg)}}",
+    ".wrap[data-ring-intro='true'] .launcher.circle-with-text>svg{animation:chatioRingIntro 5s cubic-bezier(.08,.82,.16,1) both}",
+    "@keyframes chatioRingIntro{0%{transform:rotate(0deg)}100%{transform:rotate(-1080deg)}}",
     ".launcher:hover{transform:scale(1.05)}",
     ".launcher.circle-with-text{width:118px;height:118px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;background:transparent;border:0;box-shadow:none;color:var(--chatio-color);overflow:visible}",
     ".launcher.circle-with-text:hover{transform:scale(1.04)}",
@@ -58,10 +60,10 @@
     ".launcher.circle-with-text .icon[data-clear='true']{background:transparent!important;border:0!important;box-shadow:none!important}",
     ".launcher.circle-with-text:hover .icon{background:#fff;box-shadow:0 14px 34px rgba(15,23,42,.16)}",
     ".launcher.circle-with-text:hover .icon[data-clear='true']{background:transparent!important;box-shadow:none!important}",
-    ".launcher.circle-with-text svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;will-change:transform;transition:opacity .3s}",
+    ".launcher.circle-with-text>svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;will-change:transform;transition:opacity .3s}",
     ".launcher.circle-with-text text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-transform:uppercase}",
-    ".chatio-icon{display:block;width:1.25em;height:1.25em;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}",
-    ".launcher.circle-with-text .chatio-icon{width:58%;height:58%}",
+    ".chatio-icon{display:block;position:static;width:1.25em;height:1.25em;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}",
+    ".launcher.circle-with-text .icon .chatio-icon{width:58%;height:58%}",
     ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
     ".panel[data-open='true']{display:flex;flex-direction:column}",
     ".header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--chatio-color);color:#fff}",
@@ -81,7 +83,7 @@
     ".input:focus{border-color:var(--chatio-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--chatio-color) 20%,transparent)}",
     ".send{width:72px;height:40px;border:0;border-radius:10px;background:var(--chatio-color);color:#fff;font-weight:700;cursor:pointer}",
     ".send:disabled{opacity:.6;cursor:not-allowed}",
-    "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none;animation:none!important}.launcher.circle-with-text svg{transform:none!important}}",
+    "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none;animation:none!important}.launcher.circle-with-text>svg{animation:none!important;transform:none!important}}",
     "@media (max-width:480px){.wrap{right:16px;bottom:16px}.wrap[data-side='left']{left:16px}.launcher.circle-with-text{width:92px;height:92px}.launcher.circle-with-text .icon{width:34px;height:34px;font-size:10px}.panel{width:calc(100vw - 32px);height:calc(100vh - 88px)}}",
     "</style>",
     "<div class='wrap' data-side='right'>",
@@ -136,12 +138,19 @@
 
   function startLauncherIntro() {
     state.launcherIntro = true;
+    state.ringIntro = true;
     if (state.launcherIntroTimer) window.clearTimeout(state.launcherIntroTimer);
+    if (state.ringIntroTimer) window.clearTimeout(state.ringIntroTimer);
     state.launcherIntroTimer = window.setTimeout(function () {
       state.launcherIntro = false;
       state.launcherIntroTimer = null;
       renderShell();
-    }, 900);
+    }, 2000);
+    state.ringIntroTimer = window.setTimeout(function () {
+      state.ringIntro = false;
+      state.ringIntroTimer = null;
+      renderShell();
+    }, 5000);
   }
 
   async function fetchInitialSettings() {
@@ -159,11 +168,16 @@
     var title = initialConfig.title || settings.site_name || config.title;
     var color = app.primary_color || initialConfig.primaryColor || settings.primary_color || config.primaryColor;
     var side = getSide(app.position || initialConfig.position || settings.position || config.position);
+    var launcherStyle = app.launcher_type || initialConfig.launcherStyle || settings.launcher_style || config.launcherStyle;
+    var hasWordmarkRing = launcherStyle === "wordmark-ring" || launcherStyle === "circle-with-text" || launcherStyle === "rotating";
+    var hasRingText = app.rotation_text || initialConfig.rotatingText || settings.rotating_text || config.launcherLabel;
+    var shouldRingIntro = state.ringIntro && hasWordmarkRing && app.enable_rotation !== false && Boolean(app.enable_rotation || hasRingText);
 
     host.style.setProperty("--chatio-color", color);
     elements.wrap.dataset.side = side;
     elements.wrap.dataset.open = String(state.open);
     elements.wrap.dataset.intro = String(state.launcherIntro);
+    elements.wrap.dataset.ringIntro = String(shouldRingIntro);
     renderLauncher();
     elements.title.textContent = title;
     elements.status.textContent = state.loading ? "Connecting..." : state.error ? "Offline" : "Online";
@@ -248,6 +262,10 @@
       elements.launcher.appendChild(iconSpan);
 
       if (app.enable_rotation !== false && (app.enable_rotation || rotatingText)) {
+        if (state.ringIntro) {
+          cleanupScrollRotation();
+          return;
+        }
         initScrollRotation(app.rotation_speed || 0.5);
       } else {
         cleanupScrollRotation();
