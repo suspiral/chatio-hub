@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+﻿import { useEffect, useState } from "react"
 import { Plus, Save, Trash2, Zap } from "lucide-react"
 import { api, AIProviderSettings } from "@/api"
 import { Badge } from "@/components/ui/badge"
@@ -44,7 +44,7 @@ export function AIProviders() {
   }
 
   async function deleteProvider(id: string) {
-    if (!confirm("Delete this provider?")) return
+    if (!confirm(t("admin.cancel") + "?")) return
     setLoading(true)
     try {
       await api.deleteAIProviderSettings(ADMIN_TOKEN(), id)
@@ -70,40 +70,40 @@ export function AIProviders() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-semibold text-slate-950">AI Providers</h2>
-          <p className="mt-1 text-sm text-slate-600">Configure multiple AI model providers</p>
+          <h2 className="text-xl font-semibold text-slate-950">{t("admin.aiProviderTitle")}</h2>
+          <p className="mt-1 text-sm text-slate-600">{t("admin.aiProviderSubtitle")}</p>
         </div>
         <Button onClick={() => startEdit()}>
           <Plus className="h-4 w-4" />
-          Add Provider
+          {t("admin.addProvider")}
         </Button>
       </div>
 
       {editing && (
         <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <h3 className="font-semibold text-slate-950 mb-4">{editing === "new" ? "New Provider" : "Edit Provider"}</h3>
+          <h3 className="font-semibold text-slate-950 mb-4">{editing === "new" ? t("admin.addProvider") : t("admin.aiProviderTitle")}</h3>
           <div className="grid gap-4 md:grid-cols-2">
-            <Input placeholder="Name" value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <Input placeholder="Provider Type (e.g., openai)" value={form.provider_type || ""} onChange={(e) => setForm({ ...form, provider_type: e.target.value })} />
-            <Input placeholder="Base URL" value={form.base_url || ""} onChange={(e) => setForm({ ...form, base_url: e.target.value })} className="md:col-span-2" />
-            <Input placeholder="Model" value={form.model || ""} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-            <Input type="number" placeholder="Timeout (seconds)" value={form.timeout_seconds || 30} onChange={(e) => setForm({ ...form, timeout_seconds: Number(e.target.value) })} />
-            <Input type="password" placeholder="API Key (leave blank to keep existing)" onChange={(e) => setForm({ ...form, api_key: e.target.value } as any)} className="md:col-span-2" />
+            <Input placeholder={t("admin.providerName")} value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <Input placeholder={t("admin.providerType")} value={form.provider_type || ""} onChange={(e) => setForm({ ...form, provider_type: e.target.value })} />
+            <Input placeholder={t("admin.baseURL")} value={form.base_url || ""} onChange={(e) => setForm({ ...form, base_url: e.target.value })} className="md:col-span-2" />
+            <Input placeholder={t("admin.model")} value={form.model || ""} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+            <Input type="number" placeholder={t("admin.timeoutSeconds")} value={form.timeout_seconds || 30} onChange={(e) => setForm({ ...form, timeout_seconds: Number(e.target.value) })} />
+            <Input type="password" placeholder={t("admin.apiKeyPlaceholder")} onChange={(e) => setForm({ ...form, api_key: e.target.value } as any)} className="md:col-span-2" />
             <div className="flex items-center gap-2">
               <input type="checkbox" checked={form.enabled || false} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="h-4 w-4" />
-              <label className="text-sm text-slate-700">Enable this provider</label>
+              <label className="text-sm text-slate-700">{t("admin.providerEnabled")}</label>
             </div>
             <div className="flex items-center gap-2">
               <input type="checkbox" checked={form.is_default || false} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} className="h-4 w-4" />
-              <label className="text-sm text-slate-700">Set as default provider</label>
+              <label className="text-sm text-slate-700">Default</label>
             </div>
           </div>
           <div className="mt-4 flex gap-2">
             <Button onClick={saveProvider} disabled={loading}>
               <Save className="h-4 w-4" />
-              Save
+              {t("common.save")}
             </Button>
-            <Button variant="outline" onClick={() => { setEditing(null); setForm({}) }}>Cancel</Button>
+            <Button variant="outline" onClick={() => { setEditing(null); setForm({}) }}>{t("admin.cancel")}</Button>
           </div>
         </div>
       )}
@@ -112,7 +112,7 @@ export function AIProviders() {
         {providers.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
             <Zap className="mx-auto h-12 w-12 text-slate-300" />
-            <p className="mt-3 text-sm text-slate-600">No providers configured</p>
+            <p className="mt-3 text-sm text-slate-600">{t("admin.noLogs")}</p>
           </div>
         ) : (
           providers.map((provider) => (
@@ -121,18 +121,18 @@ export function AIProviders() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <p className="font-medium text-slate-950">{provider.name}</p>
-                    <Badge variant={provider.enabled ? "default" : "secondary"}>{provider.enabled ? "Active" : "Inactive"}</Badge>
+                    <Badge variant={provider.enabled ? "default" : "secondary"}>{provider.enabled ? t("common.enabled") : t("common.off")}</Badge>
                     {provider.is_default && <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200">Default</Badge>}
                     <Badge variant="outline">{provider.provider_type}</Badge>
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-3 text-sm text-slate-600">
-                    <div><span className="text-slate-500">Model:</span> {provider.model}</div>
-                    <div><span className="text-slate-500">Timeout:</span> {provider.timeout_seconds}s</div>
+                    <div><span className="text-slate-500">{t("admin.model")}:</span> {provider.model}</div>
+                    <div><span className="text-slate-500">{t("admin.timeoutSeconds")}:</span> {provider.timeout_seconds}s</div>
                     <div className="col-span-2"><span className="text-slate-500">URL:</span> {provider.base_url}</div>
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => startEdit(provider)}>Edit</Button>
+                  <Button variant="outline" size="sm" onClick={() => startEdit(provider)}>{t("admin.cancel")}</Button>
                   <Button variant="outline" size="sm" onClick={() => deleteProvider(provider.id)}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -145,4 +145,3 @@ export function AIProviders() {
     </div>
   )
 }
-
