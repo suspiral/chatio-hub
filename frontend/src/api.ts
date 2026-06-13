@@ -147,7 +147,7 @@ export const api = {
       headers: adminHeaders(token),
     }),
   testAIProvider: (token: string, payload: { id?: string; provider_type: string; base_url: string; model: string; api_key: string }) =>
-    request<{ success: boolean; response: string }>("/api/admin/ai-provider-settings/test", {
+    request<{ success: boolean; response: string; latency_ms: number; provider_type: string; model: string }>("/api/admin/ai-provider-settings/test", {
       method: "POST",
       headers: adminHeaders(token),
       body: JSON.stringify(payload),

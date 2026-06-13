@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -306,9 +307,13 @@ func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 		return
 	}
 
-	apiKey := req.APIKey
+	apiKey := strings.TrimSpace(req.APIKey)
 	// If no new key provided and has ID, use existing key
-	if apiKey == "" && req.ID != "" {
+	if apiKey == "" {
+		if req.ID == "" {
+			respondError(c, http.StatusBadRequest, "MISSING_API_KEY", "api_key is required for new provider")
+			return
+		}
 		providers, err := h.admin.ListAIProviderSettings(c.Request.Context())
 		if err == nil {
 			for _, p := range providers {
@@ -317,6 +322,10 @@ func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 					break
 				}
 			}
+		}
+		if apiKey == "" {
+			respondError(c, http.StatusBadRequest, "MISSING_API_KEY", "no saved api_key found")
+			return
 		}
 	}
 
@@ -328,20 +337,27 @@ func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 		TimeoutSeconds: 10,
 	}
 
-	// Simple test: call with test message
+	start := time.Now()
 	aiRouter := ai.NewRouter()
 	result, err := aiRouter.GenerateReply(c.Request.Context(), ai.GenerateReplyRequest{
 		ProviderSettings: settings,
 		CurrentMessage:   "Hello",
 		History:          []ai.Message{},
 	})
+	latencyMs := time.Since(start).Milliseconds()
 
 	if err != nil {
 		respondError(c, http.StatusBadRequest, "TEST_FAILED", err.Error())
 		return
 	}
 
-	respondOK(c, gin.H{"success": true, "response": result.Content})
+	respondOK(c, gin.H{
+		"success":       true,
+		"response":      result.Content,
+		"latency_ms":    latencyMs,
+		"provider_type": req.ProviderType,
+		"model":         req.Model,
+	})
 }
 
 type sendMessageRequest struct {

@@ -89,7 +89,7 @@ export function AIProviders() {
       setError("请先填写供应商类型和模型")
       return
     }
-    // 如果需要 API Key 但没有
+    // 如果需要 API Key 但没有（无旧 key 且未输入新 key）
     if (form.provider_type !== "mock" && !(provider as any)?.has_api_key && !(form as any).api_key) {
       setError("请先填写 API Key")
       return
@@ -104,7 +104,7 @@ export function AIProviders() {
         model: form.model || "",
         api_key: (form as any).api_key || "",
       })
-      setTestResult("✓ 连接成功：" + result.response)
+      setTestResult(`✓ 测试成功 (${result.latency_ms}ms)\n回复: ${result.response}`)
     } catch (error: any) {
       setError("测试失败：" + (error?.message || "未知错误"))
     } finally {
@@ -217,7 +217,7 @@ export function AIProviders() {
         </div>
 
         {testResult && (
-          <div className="mt-4 rounded-md bg-green-50 border border-green-200 p-3 text-sm text-green-800">
+          <div className="mt-4 rounded-md bg-green-50 border border-green-200 p-3 text-sm text-green-800 whitespace-pre-wrap">
             {testResult}
           </div>
         )}
