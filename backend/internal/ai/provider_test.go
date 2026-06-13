@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -38,5 +39,17 @@ func TestProviderHTTPErrorTruncatesLargeBodies(t *testing.T) {
 
 	if !strings.Contains(got, "...[truncated]") {
 		t.Fatalf("expected truncation marker, got %q", got)
+	}
+}
+
+func TestIsTransientProviderError(t *testing.T) {
+	if !isTransientProviderError(io.EOF) {
+		t.Fatal("expected EOF to be treated as transient")
+	}
+	if !isTransientProviderError(errors.New("connection reset by peer")) {
+		t.Fatal("expected connection reset to be treated as transient")
+	}
+	if isTransientProviderError(errors.New("invalid api key")) {
+		t.Fatal("expected validation/auth errors to be non-transient")
 	}
 }

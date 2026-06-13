@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -87,6 +89,8 @@ var providerMetadata = map[string]ProviderMetadata{
 }
 
 const maxProviderErrorBodyBytes = 2048
+const defaultProviderTimeoutSeconds = 30
+const providerTransientRetryDelay = 250 * time.Millisecond
 
 var sensitiveLogValuePattern = regexp.MustCompile(`(?i)((api[_-]?key|authorization|x-api-key|x-goog-api-key|token|secret)"?\s*[:=]\s*"?)[^",\s}]+`)
 
@@ -168,19 +172,14 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 	}
 
 	endpoint := strings.TrimRight(settings.BaseURL, "/") + "/chat/completions"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	client := http.Client{Timeout: providerTimeout(settings.TimeoutSeconds)}
+	resp, attempts, err := doProviderJSONRequest(ctx, &client, endpoint, bodyBytes, func(httpReq *http.Request) {
+		if settings.APIKey != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+settings.APIKey)
+		}
+	})
 	if err != nil {
-		return nil, err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if settings.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+settings.APIKey)
-	}
-
-	client := http.Client{Timeout: time.Duration(settings.TimeoutSeconds) * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("openai_compatible request failed: %w", err)
+		return nil, fmt.Errorf("openai_compatible request failed after %d attempt(s): %w", attempts, err)
 	}
 	defer resp.Body.Close()
 
@@ -264,7 +263,7 @@ func callAnthropic(ctx context.Context, req GenerateReplyRequest) (*GenerateRepl
 	httpReq.Header.Set("x-api-key", settings.APIKey)
 	httpReq.Header.Set("anthropic-version", "2023-06-01")
 
-	client := http.Client{Timeout: time.Duration(settings.TimeoutSeconds) * time.Second}
+	client := http.Client{Timeout: providerTimeout(settings.TimeoutSeconds)}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic request failed: %w", err)
@@ -365,7 +364,7 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("x-goog-api-key", settings.APIKey)
 
-	client := http.Client{Timeout: time.Duration(settings.TimeoutSeconds) * time.Second}
+	client := http.Client{Timeout: providerTimeout(settings.TimeoutSeconds)}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("gemini request failed: %w", err)
@@ -432,6 +431,69 @@ func estimateTokens(text string) int {
 	}
 	// The mock provider has no tokenizer; this rough estimate is only for demo logs.
 	return len([]rune(text)) / 2
+}
+
+func providerTimeout(timeoutSeconds int) time.Duration {
+	if timeoutSeconds <= 0 {
+		timeoutSeconds = defaultProviderTimeoutSeconds
+	}
+	return time.Duration(timeoutSeconds) * time.Second
+}
+
+func doProviderJSONRequest(ctx context.Context, client *http.Client, endpoint string, bodyBytes []byte, applyHeaders func(*http.Request)) (*http.Response, int, error) {
+	const maxAttempts = 2
+
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, attempt, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		if applyHeaders != nil {
+			applyHeaders(httpReq)
+		}
+
+		resp, err := client.Do(httpReq)
+		if err == nil {
+			return resp, attempt, nil
+		}
+
+		lastErr = err
+		if attempt == maxAttempts || ctx.Err() != nil || !isTransientProviderError(err) {
+			return nil, attempt, err
+		}
+
+		timer := time.NewTimer(providerTransientRetryDelay)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, attempt, ctx.Err()
+		}
+	}
+
+	return nil, maxAttempts, lastErr
+}
+
+func isTransientProviderError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) {
+		return true
+	}
+
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "server closed idle connection") ||
+		strings.Contains(msg, "unexpected eof") ||
+		strings.Contains(msg, "stream error")
 }
 
 func providerHTTPError(provider string, resp *http.Response) error {
