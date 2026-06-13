@@ -12,7 +12,7 @@ import { Logs } from "@/pages/logs"
 import { useTranslation } from "@/i18n"
 
 export default function App() {
-  const { locale, setLocale } = useTranslation()
+  const { locale, setLocale, t } = useTranslation()
   const [token, setToken] = useState(() => localStorage.getItem("chatio_admin_token") || "")
   const [tokenInput, setTokenInput] = useState(token)
   const [showTokenInput, setShowTokenInput] = useState(!token)
@@ -33,20 +33,20 @@ export default function App() {
               <Key className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-semibold">Admin Access</h1>
-              <p className="text-sm text-slate-500">Enter your admin token</p>
+              <h1 className="text-lg font-semibold">{t("admin.accessTitle")}</h1>
+              <p className="text-sm text-slate-500">{t("admin.accessSubtitle")}</p>
             </div>
           </div>
           <Input
             type="password"
-            placeholder="Admin Token"
+            placeholder={t("admin.tokenPlaceholder")}
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && tokenInput && setToken(tokenInput)}
             className="mb-3"
           />
           <Button onClick={() => tokenInput && setToken(tokenInput)} className="w-full" disabled={!tokenInput}>
-            Continue
+            {t("common.continue")}
           </Button>
         </div>
       </div>
@@ -61,35 +61,35 @@ export default function App() {
             <Bot className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-sm font-semibold tracking-tight">ChatioHub</h1>
-            <p className="text-xs text-slate-500">Admin Console</p>
+            <h1 className="text-sm font-semibold tracking-tight">{t("app.title")}</h1>
+            <p className="text-xs text-slate-500">{t("app.consoleTitle")}</p>
           </div>
         </div>
 
         <TabsList className="mt-6 h-auto w-full flex-col items-stretch gap-1 border-0 bg-transparent p-0 shadow-none">
           <TabsTrigger value="overview" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
             <LayoutDashboard className="h-4 w-4" />
-            Overview
+            {t("nav.overview")}
           </TabsTrigger>
           <TabsTrigger value="conversations" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
             <MessageSquare className="h-4 w-4" />
-            Conversations
+            {t("nav.conversations")}
           </TabsTrigger>
           <TabsTrigger value="knowledge" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
             <BookOpen className="h-4 w-4" />
-            Knowledge
+            {t("nav.knowledge")}
           </TabsTrigger>
           <TabsTrigger value="widget" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
             <Palette className="h-4 w-4" />
-            Widget
+            {t("nav.widget")}
           </TabsTrigger>
           <TabsTrigger value="ai-providers" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
             <Zap className="h-4 w-4" />
-            AI Providers
+            {t("nav.aiProviders")}
           </TabsTrigger>
           <TabsTrigger value="logs" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:bg-slate-100">
             <Activity className="h-4 w-4" />
-            Logs
+            {t("nav.logs")}
           </TabsTrigger>
         </TabsList>
 
@@ -97,7 +97,7 @@ export default function App() {
           <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3">
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <Globe className="h-4 w-4" />
-              Language
+              {t("common.language")}
             </div>
             <select
               value={locale}
@@ -110,7 +110,7 @@ export default function App() {
         </div>
         <Button variant="outline" size="sm" onClick={() => { localStorage.removeItem("chatio_admin_token"); setToken(""); setShowTokenInput(true) }} className="w-full text-xs">
           <Key className="h-3 w-3" />
-          Change Token
+          {t("common.changeToken")}
         </Button>
         </div>
       </aside>
@@ -119,10 +119,10 @@ export default function App() {
         <header className="border-b border-slate-200 bg-white/70 px-5 py-5 backdrop-blur lg:px-8">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">ADMIN CONSOLE</p>
-              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">ChatioHub Management</h2>
+              <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">{t("app.consoleTitle").toUpperCase()}</p>
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">{t("app.consoleHeading")}</h2>
               <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-                Manage widget configuration, conversations, and AI providers
+                {t("app.consoleDesc")}
               </p>
             </div>
             <a
@@ -131,7 +131,7 @@ export default function App() {
               target="_blank"
               rel="noreferrer"
             >
-              Test Widget
+              {t("app.openTestPage")}
             </a>
           </div>
         </header>

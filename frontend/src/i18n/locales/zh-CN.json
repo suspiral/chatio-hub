@@ -6,19 +6,26 @@
     "save": "保存",
     "enabled": "已启用",
     "off": "已关闭",
-    "noKeywords": "无关键词"
+    "noKeywords": "无关键词",
+    "language": "语言",
+    "changeToken": "更换令牌",
+    "continue": "继续"
   },
   "app": {
     "title": "ChatioHub",
     "subtitle": "AI 客服工作台",
-    "consoleTitle": "产品控制台",
-    "consoleHeading": "Web 组件运营",
-    "consoleDesc": "在一个工作区内测试可嵌入组件、管理 FAQ 知识库、检查 AI 回复流程。",
-    "openTestPage": "打开组件测试页"
+    "consoleTitle": "管理控制台",
+    "consoleHeading": "ChatioHub 管理",
+    "consoleDesc": "管理组件配置、会话和 AI 供应商",
+    "openTestPage": "测试组件"
   },
   "nav": {
+    "overview": "概览",
+    "conversations": "会话",
+    "knowledge": "知识库",
     "widget": "组件",
-    "admin": "管理"
+    "aiProviders": "AI 供应商",
+    "logs": "日志"
   },
   "meta": {
     "mvpScope": "MVP 范围",
@@ -53,14 +60,16 @@
   },
   "admin": {
     "accessTitle": "管理员访问",
-    "accessSubtitle": "Widget MVP 的本地控制面板。",
+    "accessSubtitle": "输入你的管理员令牌",
     "tokenPlaceholder": "管理员令牌",
-    "faqTitle": "FAQ 知识库",
+    "faqTitle": "知识库",
+    "faqSubtitle": "管理 FAQ 和预设答案",
     "faqEntries": "条",
     "questionPlaceholder": "问题",
     "answerPlaceholder": "答案",
-    "keywordsPlaceholder": "关键词，用逗号分隔",
-    "noFaq": "尚无 FAQ 条目。",
+    "keywordsPlaceholder": "关键词（用逗号分隔）",
+    "noFaq": "暂无 FAQ",
+    "saveFaq": "保存 FAQ",
     "conversationsTitle": "会话列表",
     "noConversations": "尚无会话。",
     "noMessages": "无消息",

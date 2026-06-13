@@ -6,19 +6,26 @@
     "save": "Save",
     "enabled": "Enabled",
     "off": "Off",
-    "noKeywords": "No keywords"
+    "noKeywords": "No keywords",
+    "language": "Language",
+    "changeToken": "Change Token",
+    "continue": "Continue"
   },
   "app": {
     "title": "ChatioHub",
     "subtitle": "AI support workspace",
-    "consoleTitle": "Product console",
-    "consoleHeading": "Web widget operations",
-    "consoleDesc": "Test the embeddable widget, manage FAQ knowledge, and inspect the AI reply pipeline from one workspace.",
-    "openTestPage": "Open widget test page"
+    "consoleTitle": "Admin Console",
+    "consoleHeading": "ChatioHub Management",
+    "consoleDesc": "Manage widget configuration, conversations, and AI providers",
+    "openTestPage": "Test Widget"
   },
   "nav": {
+    "overview": "Overview",
+    "conversations": "Conversations",
+    "knowledge": "Knowledge",
     "widget": "Widget",
-    "admin": "Admin"
+    "aiProviders": "AI Providers",
+    "logs": "Logs"
   },
   "meta": {
     "mvpScope": "MVP scope",
@@ -52,15 +59,17 @@
     "faqEmpty": "No FAQ entries configured."
   },
   "admin": {
-    "accessTitle": "Admin access",
-    "accessSubtitle": "Local control plane for the widget MVP.",
+    "accessTitle": "Admin Access",
+    "accessSubtitle": "Enter your admin token",
     "tokenPlaceholder": "Admin Token",
-    "faqTitle": "FAQ knowledge",
+    "faqTitle": "Knowledge Base",
+    "faqSubtitle": "Manage FAQs and pre-defined answers",
     "faqEntries": "entries",
     "questionPlaceholder": "Question",
     "answerPlaceholder": "Answer",
-    "keywordsPlaceholder": "Keywords, comma separated",
-    "noFaq": "No FAQ entries yet.",
+    "keywordsPlaceholder": "Keywords (comma separated)",
+    "noFaq": "No FAQs yet",
+    "saveFaq": "Save FAQ",
     "conversationsTitle": "Conversations",
     "noConversations": "No conversations yet.",
     "noMessages": "No messages",

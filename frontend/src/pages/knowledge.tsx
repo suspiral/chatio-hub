@@ -4,10 +4,12 @@ import { api, FAQ } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function Knowledge() {
+  const { t } = useTranslation()
   const [faqs, setFaqs] = useState<FAQ[]>([])
   const [newQuestion, setNewQuestion] = useState("")
   const [newAnswer, setNewAnswer] = useState("")
@@ -23,7 +25,7 @@ export function Knowledge() {
       const result = await api.listFAQs(ADMIN_TOKEN())
       setFaqs(result.items)
     } catch (error) {
-      console.error("Failed to load FAQs", error)
+      console.error(t("errors.loadFailed"), error)
     }
   }
 
@@ -43,7 +45,7 @@ export function Knowledge() {
       setNewKeywords("")
       await loadFAQs()
     } catch (error) {
-      console.error("Failed to create FAQ", error)
+      console.error(t("errors.saveFailed"), error)
     } finally {
       setLoading(false)
     }
@@ -52,18 +54,18 @@ export function Knowledge() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold text-slate-950">Knowledge Base</h2>
-        <p className="mt-1 text-sm text-slate-600">Manage FAQs and pre-defined answers</p>
+        <h2 className="text-xl font-semibold text-slate-950">{t("admin.faqTitle")}</h2>
+        <p className="mt-1 text-sm text-slate-600">{t("admin.faqSubtitle")}</p>
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-200 bg-slate-50 p-4">
           <div className="grid gap-3 lg:grid-cols-2">
-            <Input placeholder="Question" value={newQuestion} onChange={(e) => setNewQuestion(e.target.value)} />
-            <Input placeholder="Keywords (comma separated)" value={newKeywords} onChange={(e) => setNewKeywords(e.target.value)} />
+            <Input placeholder={t("admin.questionPlaceholder")} value={newQuestion} onChange={(e) => setNewQuestion(e.target.value)} />
+            <Input placeholder={t("admin.keywordsPlaceholder")} value={newKeywords} onChange={(e) => setNewKeywords(e.target.value)} />
             <textarea
               className="min-h-24 w-full rounded-md border border-slate-200 px-3 py-2 text-sm lg:col-span-2"
-              placeholder="Answer"
+              placeholder={t("admin.answerPlaceholder")}
               value={newAnswer}
               onChange={(e) => setNewAnswer(e.target.value)}
             />
@@ -71,7 +73,7 @@ export function Knowledge() {
           <div className="mt-3 flex justify-end">
             <Button onClick={createFAQ} disabled={loading}>
               <Save className="h-4 w-4" />
-              Save FAQ
+              {t("admin.saveFaq")}
             </Button>
           </div>
         </div>
@@ -80,7 +82,7 @@ export function Knowledge() {
           {faqs.length === 0 ? (
             <div className="p-8 text-center">
               <BookOpen className="mx-auto h-12 w-12 text-slate-300" />
-              <p className="mt-3 text-sm text-slate-600">No FAQs yet</p>
+              <p className="mt-3 text-sm text-slate-600">{t("admin.noFaq")}</p>
             </div>
           ) : (
             faqs.map((faq) => (
@@ -97,7 +99,7 @@ export function Knowledge() {
                       </div>
                     )}
                   </div>
-                  <Badge variant={faq.enabled ? "default" : "secondary"}>{faq.enabled ? "Enabled" : "Disabled"}</Badge>
+                  <Badge variant={faq.enabled ? "default" : "secondary"}>{faq.enabled ? t("common.enabled") : t("common.off")}</Badge>
                 </div>
               </div>
             ))

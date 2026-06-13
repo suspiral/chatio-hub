@@ -3,11 +3,46 @@
   window.__CHATIO_HUB_WIDGET_LOADED__ = true;
 
   var initialConfig = window.ChatioHub || {};
+
+  function detectLanguage() {
+    var lang = initialConfig.language || navigator.language || navigator.userLanguage || "en";
+    return lang.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+  }
+
+  var language = detectLanguage();
+  var i18n = {
+    en: {
+      launcherLabel: "Chat",
+      launcherFallback: "CHATIOHUB",
+      sendButton: "Send",
+      sending: "...",
+      welcomeMessage: "Hi, ask us anything.",
+      placeholder: "Type your question...",
+      ariaLabel: "Open chat",
+      errorConnect: "Cannot connect to ChatioHub backend.",
+      errorResponse: "Invalid response from ChatioHub backend.",
+      errorRequest: "Request failed: "
+    },
+    zh: {
+      launcherLabel: "开始对话",
+      launcherFallback: "CHATIOHUB",
+      sendButton: "发送",
+      sending: "...",
+      welcomeMessage: "你好，有什么可以帮助你？",
+      placeholder: "输入你的问题...",
+      ariaLabel: "打开对话",
+      errorConnect: "无法连接到 ChatioHub 服务",
+      errorResponse: "服务响应格式错误",
+      errorRequest: "请求失败: "
+    }
+  };
+  var t = i18n[language];
+
   var config = {
     siteKey: initialConfig.siteKey || "site_demo",
     apiBase: trimTrailingSlash(initialConfig.apiBase || "http://localhost:8080"),
     title: initialConfig.title || "ChatioHub",
-    launcherLabel: initialConfig.launcherLabel || "Chat",
+    launcherLabel: initialConfig.launcherLabel || t.launcherLabel,
     launcherStyle: initialConfig.launcherStyle || "pill",
     rotatingText: initialConfig.rotatingText || "",
     launcherMark: initialConfig.launcherMark || "AI",
@@ -97,7 +132,7 @@
     "<header class='header'><div><p class='title'></p><p class='status'></p></div><button class='close' type='button' aria-label='Close chat'>x</button></header>",
     "<div class='messages' role='log' aria-live='polite'></div>",
     "<p class='error'></p>",
-    "<form class='composer'><input class='input' autocomplete='off' placeholder='Type your question...' maxlength='1000' /><button class='send' type='submit'>Send</button></form>",
+    "<form class='composer'><input class='input' autocomplete='off' maxlength='1000' /><button class='send' type='submit'>Send</button></form>",
     "</section>",
     "</div>",
   ].join("");
@@ -122,6 +157,8 @@
     event.preventDefault();
     sendMessage();
   });
+
+  elements.input.placeholder = t.placeholder;
 
   document.addEventListener("DOMContentLoaded", mount);
   if (document.readyState !== "loading") mount();
@@ -220,7 +257,7 @@
 
       var displayText = normalizeLauncherText(rotatingText || config.launcherLabel || config.title);
       var repeatedText = buildRingText(displayText);
-      elements.launcher.setAttribute("aria-label", "Open " + displayText + " chat");
+      elements.launcher.setAttribute("aria-label", t.ariaLabel);
 
       var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("viewBox", "0 0 " + size + " " + size);
@@ -489,7 +526,7 @@
 
   function normalizeLauncherText(value) {
     var text = String(value || "").replace(/\s+/g, " ").trim();
-    return text || "CHATIOHUB";
+    return text || t.launcherFallback;
   }
 
   function buildRingText(text) {
@@ -540,7 +577,7 @@
   function renderComposer() {
     elements.send.disabled = state.sending;
     elements.input.disabled = state.sending;
-    elements.send.textContent = state.sending ? "..." : "Send";
+    elements.send.textContent = state.sending ? t.sending : t.sendButton;
   }
 
   async function open() {
@@ -762,18 +799,18 @@
     try {
       response = await fetch(config.apiBase + path, requestOptions);
     } catch (error) {
-      throw new Error("Cannot connect to ChatioHub backend.");
+      throw new Error(t.errorConnect);
     }
 
     var body;
     try {
       body = await response.json();
     } catch (error) {
-      throw new Error("Invalid response from ChatioHub backend.");
+      throw new Error(t.errorResponse);
     }
 
     if (!response.ok || !body.success) {
-      throw new Error((body.error && body.error.message) || "Request failed: " + response.status);
+      throw new Error((body.error && body.error.message) || t.errorRequest + response.status);
     }
     return body.data;
   }
@@ -782,7 +819,7 @@
     return (
       initialConfig.welcomeMessage ||
       (state.settings && state.settings.welcome_message) ||
-      "Hi, ask us anything."
+      t.welcomeMessage
     );
   }
 
