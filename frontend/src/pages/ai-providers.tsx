@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { Plus, Save, Trash2, Zap } from "lucide-react"
 import { api, AIProviderSettings } from "@/api"
 import { Badge } from "@/components/ui/badge"
@@ -8,12 +8,20 @@ import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
+const PROVIDER_TYPES = [
+  { value: "mock", label: "Mock Provider", description: "Local test provider" },
+  { value: "openai_compatible", label: "OpenAI Compatible", description: "OpenAI, DeepSeek, Ollama, etc." },
+  { value: "anthropic", label: "Claude (Anthropic)", description: "Anthropic Claude API" },
+  { value: "gemini", label: "Google Gemini", description: "Google Gemini API" },
+]
+
 export function AIProviders() {
   const { t } = useTranslation()
   const [providers, setProviders] = useState<AIProviderSettings[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<Partial<AIProviderSettings>>({})
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string>("")
 
   useEffect(() => {
     loadProviders()
@@ -29,14 +37,29 @@ export function AIProviders() {
   }
 
   async function saveProvider() {
-    if (!form.name || !form.provider_type || !form.model) return
+    setError("")
+    if (!form.name?.trim()) {
+      setError(t("admin.providerName") + " is required")
+      return
+    }
+    if (!form.provider_type) {
+      setError(t("admin.providerType") + " is required")
+      return
+    }
+    if (!form.model?.trim()) {
+      setError(t("admin.model") + " is required")
+      return
+    }
+
     setLoading(true)
     try {
       await api.updateAIProviderSettings(ADMIN_TOKEN(), form)
       setEditing(null)
       setForm({})
+      setError("")
       await loadProviders()
-    } catch (error) {
+    } catch (error: any) {
+      setError(error?.message || t("errors.saveFailed"))
       console.error(t("errors.saveFailed"), error)
     } finally {
       setLoading(false)
@@ -56,7 +79,20 @@ export function AIProviders() {
     }
   }
 
+  async function setDefault(id: string) {
+    setLoading(true)
+    try {
+      await api.updateAIProviderSettings(ADMIN_TOKEN(), { id, is_default: true })
+      await loadProviders()
+    } catch (error) {
+      console.error(t("errors.saveFailed"), error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   function startEdit(provider?: AIProviderSettings) {
+    setError("")
     if (provider) {
       setForm(provider)
       setEditing(provider.id)
@@ -82,9 +118,31 @@ export function AIProviders() {
       {editing && (
         <div className="rounded-lg border border-slate-200 bg-white p-5">
           <h3 className="font-semibold text-slate-950 mb-4">{editing === "new" ? t("admin.addProvider") : t("admin.aiProviderTitle")}</h3>
+
+          {error && (
+            <div className="mb-4 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">
+              {error}
+            </div>
+          )}
+
           <div className="grid gap-4 md:grid-cols-2">
             <Input placeholder={t("admin.providerName")} value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <Input placeholder={t("admin.providerType")} value={form.provider_type || ""} onChange={(e) => setForm({ ...form, provider_type: e.target.value })} />
+
+            <div>
+              <select
+                value={form.provider_type || ""}
+                onChange={(e) => setForm({ ...form, provider_type: e.target.value })}
+                className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-950"
+              >
+                <option value="">{t("admin.providerType")}</option>
+                {PROVIDER_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <Input placeholder={t("admin.baseURL")} value={form.base_url || ""} onChange={(e) => setForm({ ...form, base_url: e.target.value })} className="md:col-span-2" />
             <Input placeholder={t("admin.model")} value={form.model || ""} onChange={(e) => setForm({ ...form, model: e.target.value })} />
             <Input type="number" placeholder={t("admin.timeoutSeconds")} value={form.timeout_seconds || 30} onChange={(e) => setForm({ ...form, timeout_seconds: Number(e.target.value) })} />
@@ -93,17 +151,13 @@ export function AIProviders() {
               <input type="checkbox" checked={form.enabled || false} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="h-4 w-4" />
               <label className="text-sm text-slate-700">{t("admin.providerEnabled")}</label>
             </div>
-            <div className="flex items-center gap-2">
-              <input type="checkbox" checked={form.is_default || false} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} className="h-4 w-4" />
-              <label className="text-sm text-slate-700">Default</label>
-            </div>
           </div>
           <div className="mt-4 flex gap-2">
             <Button onClick={saveProvider} disabled={loading}>
               <Save className="h-4 w-4" />
               {t("common.save")}
             </Button>
-            <Button variant="outline" onClick={() => { setEditing(null); setForm({}) }}>{t("admin.cancel")}</Button>
+            <Button variant="outline" onClick={() => { setEditing(null); setForm({}); setError("") }}>{t("admin.cancel")}</Button>
           </div>
         </div>
       )}
@@ -132,7 +186,10 @@ export function AIProviders() {
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => startEdit(provider)}>{t("admin.cancel")}</Button>
+                  {!provider.is_default && (
+                    <Button variant="outline" size="sm" onClick={() => setDefault(provider.id)}>Set Default</Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={() => startEdit(provider)}>Edit</Button>
                   <Button variant="outline" size="sm" onClick={() => deleteProvider(provider.id)}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
