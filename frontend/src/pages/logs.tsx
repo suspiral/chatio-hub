@@ -2,10 +2,12 @@ import { useEffect, useState } from "react"
 import { Activity } from "lucide-react"
 import { api, APILog } from "@/api"
 import { Badge } from "@/components/ui/badge"
+import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function Logs() {
+  const { t } = useTranslation()
   const [logs, setLogs] = useState<APILog[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -19,7 +21,7 @@ export function Logs() {
       const result = await api.listAPILogs(ADMIN_TOKEN())
       setLogs(result.items)
     } catch (error) {
-      console.error("Failed to load logs", error)
+      console.error(t("errors.loadFailed"), error)
     } finally {
       setLoading(false)
     }
@@ -72,3 +74,4 @@ export function Logs() {
     </div>
   )
 }
+

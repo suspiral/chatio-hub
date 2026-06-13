@@ -1,10 +1,12 @@
 import { MessageSquare } from "lucide-react"
+import { useTranslation } from "@/i18n"
 
 export function Overview() {
+  const { t } = useTranslation()
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold text-slate-950">Overview</h2>
+        <h2 className="text-xl font-semibold text-slate-950">{t("nav.overview")}</h2>
         <p className="mt-1 text-sm text-slate-600">Dashboard coming soon</p>
       </div>
 

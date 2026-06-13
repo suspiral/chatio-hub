@@ -3,6 +3,7 @@ import { Bot, CircleHelp, Headphones, MessageCircle, Palette, Save, Sparkles } f
 import { api, WidgetSettings as IWidgetSettings, WidgetAppearance } from "@/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
@@ -15,6 +16,7 @@ const ICON_OPTIONS = [
 ]
 
 export function WidgetSettings() {
+  const { t } = useTranslation()
   const [settings, setSettings] = useState<IWidgetSettings | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -27,7 +29,7 @@ export function WidgetSettings() {
       const result = await api.getWidgetSettings(ADMIN_TOKEN())
       setSettings(result)
     } catch (error) {
-      console.error("Failed to load widget settings", error)
+      console.error(t("errors.loadFailed"), error)
     }
   }
 
@@ -38,7 +40,7 @@ export function WidgetSettings() {
       await api.updateWidgetSettings(ADMIN_TOKEN(), settings)
       await loadSettings()
     } catch (error) {
-      console.error("Failed to save settings", error)
+      console.error(t("errors.saveFailed"), error)
     } finally {
       setLoading(false)
     }
@@ -315,3 +317,4 @@ function WidgetPreview({ appearance }: { appearance: WidgetAppearance }) {
     </div>
   )
 }
+

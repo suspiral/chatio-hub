@@ -4,10 +4,12 @@ import { api, AIProviderSettings } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function AIProviders() {
+  const { t } = useTranslation()
   const [providers, setProviders] = useState<AIProviderSettings[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<Partial<AIProviderSettings>>({})
@@ -22,7 +24,7 @@ export function AIProviders() {
       const result = await api.getAIProviderSettings(ADMIN_TOKEN())
       setProviders(result)
     } catch (error) {
-      console.error("Failed to load providers", error)
+      console.error(t("errors.loadFailed"), error)
     }
   }
 
@@ -35,7 +37,7 @@ export function AIProviders() {
       setForm({})
       await loadProviders()
     } catch (error) {
-      console.error("Failed to save provider", error)
+      console.error(t("errors.saveFailed"), error)
     } finally {
       setLoading(false)
     }
@@ -48,7 +50,7 @@ export function AIProviders() {
       await api.deleteAIProviderSettings(ADMIN_TOKEN(), id)
       await loadProviders()
     } catch (error) {
-      console.error("Failed to delete provider", error)
+      console.error(t("errors.saveFailed"), error)
     } finally {
       setLoading(false)
     }
@@ -143,3 +145,4 @@ export function AIProviders() {
     </div>
   )
 }
+

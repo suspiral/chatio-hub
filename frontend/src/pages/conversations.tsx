@@ -4,10 +4,12 @@ import { api, Conversation, Message } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
 export function Conversations() {
+  const { t } = useTranslation()
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [keyword, setKeyword] = useState("")
   const [statusFilter, setStatusFilter] = useState("")
@@ -42,7 +44,7 @@ export function Conversations() {
       })
       setConversations(result.items)
     } catch (error) {
-      console.error("Failed to load conversations", error)
+      console.error(t("errors.loadFailed"), error)
     } finally {
       setLoading(false)
     }
@@ -55,7 +57,7 @@ export function Conversations() {
       setMessages(result.items)
       setTimeout(() => scrollToBottom(), 100)
     } catch (error) {
-      console.error("Failed to load messages", error)
+      console.error(t("errors.loadFailed"), error)
     } finally {
       setLoadingMessages(false)
     }
@@ -71,7 +73,7 @@ export function Conversations() {
       await loadMessages(selectedId)
       await loadConversations()
     } catch (error: any) {
-      setError(error.message || "Failed to send message")
+      setError(error.message || t("errors.sendFailed"))
     } finally {
       setSending(false)
     }
@@ -85,7 +87,7 @@ export function Conversations() {
         await loadMessages(conversationId)
       }
     } catch (error) {
-      console.error("Failed to update status", error)
+      console.error(t("errors.saveFailed"), error)
     }
   }
 
@@ -109,8 +111,8 @@ export function Conversations() {
       {/* Left: Conversation List */}
       <div className="w-96 space-y-4 overflow-hidden flex flex-col">
         <div>
-          <h2 className="text-xl font-semibold text-slate-950">Conversations</h2>
-          <p className="mt-1 text-sm text-slate-600">Manage visitor conversations</p>
+          <h2 className="text-xl font-semibold text-slate-950">{t("admin.conversationsTitle")}</h2>
+          <p className="mt-1 text-sm text-slate-600">{t("admin.conversationsSubtitle")}</p>
         </div>
 
         <div className="flex gap-2">
@@ -119,28 +121,35 @@ export function Conversations() {
             variant={statusFilter === "" ? "default" : "outline"}
             onClick={() => setStatusFilter("")}
           >
-            All
+            {t("admin.filterAll")}
           </Button>
           <Button
             size="sm"
             variant={statusFilter === "needs_human" ? "default" : "outline"}
             onClick={() => setStatusFilter("needs_human")}
           >
-            Needs Human
+            {t("admin.filterNeedsHuman")}
           </Button>
           <Button
             size="sm"
             variant={statusFilter === "human_active" ? "default" : "outline"}
             onClick={() => setStatusFilter("human_active")}
           >
-            Active
+            {t("admin.filterActive")}
+          </Button>
+          <Button
+            size="sm"
+            variant={statusFilter === "closed" ? "default" : "outline"}
+            onClick={() => setStatusFilter("closed")}
+          >
+            {t("admin.filterClosed")}
           </Button>
         </div>
 
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
-            placeholder="Search..."
+            placeholder={t("admin.searchPlaceholder")}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && loadConversations()}
@@ -150,33 +159,33 @@ export function Conversations() {
 
         <div className="flex-1 overflow-y-auto space-y-2">
           {loading ? (
-            <p className="text-center text-sm text-slate-500 py-4">Loading...</p>
+            <p className="text-center text-sm text-slate-500 py-4">{t("common.loading")}</p>
           ) : conversations.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
               <MessageSquare className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-2 text-sm text-slate-600">No conversations</p>
+              <p className="mt-2 text-sm text-slate-600">{t("admin.noConversations")}</p>
             </div>
           ) : (
             conversations.map((conv) => (
               <div
                 key={conv.id}
                 onClick={() => setSelectedId(conv.id)}
-                className={`rounded-lg border p-3 cursor-pointer transition-colors ${
+                className={`cursor-pointer rounded-lg border p-3 transition-colors ${
                   selectedId === conv.id
                     ? "border-blue-500 bg-blue-50"
-                    : "border-slate-200 bg-white hover:border-slate-300"
+                    : "border-slate-200 bg-white hover:bg-slate-50"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-sm text-slate-950 truncate">{conv.title || conv.visitor_id}</p>
-                    {conv.last_message && (
-                      <p className="mt-1 truncate text-xs text-slate-600">{conv.last_message}</p>
-                    )}
+                    <p className="text-sm font-medium text-slate-950 truncate">
+                      {conv.visitor_id.slice(0, 20)}...
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {t("admin.lastMessage")}: {conv.last_message_at ? new Date(conv.last_message_at).toLocaleString() : 'N/A'}
+                    </p>
                   </div>
-                  <Badge variant={getStatusVariant(conv.status)} className="text-xs">
-                    {conv.status}
-                  </Badge>
+                  <Badge variant={getStatusVariant(conv.status)}>{conv.status}</Badge>
                 </div>
               </div>
             ))
@@ -184,48 +193,54 @@ export function Conversations() {
         </div>
       </div>
 
-      {/* Right: Message Detail */}
-      <div className="flex-1 flex flex-col border border-slate-200 rounded-lg bg-white">
+      {/* Right: Messages */}
+      <div className="flex-1 flex flex-col bg-white border border-slate-200 rounded-lg overflow-hidden">
         {!selectedId ? (
-          <div className="flex-1 flex items-center justify-center text-slate-400">
+          <div className="flex-1 flex items-center justify-center">
             <div className="text-center">
-              <MessageSquare className="mx-auto h-12 w-12 mb-3" />
-              <p className="text-sm">Select a conversation to view messages</p>
+              <MessageSquare className="mx-auto h-16 w-16 text-slate-300" />
+              <p className="mt-4 text-sm text-slate-600">{t("admin.selectConversation")}</p>
             </div>
           </div>
         ) : (
           <>
             {/* Header */}
-            <div className="border-b border-slate-200 p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium text-slate-950">{selectedConv?.title || selectedConv?.visitor_id}</p>
-                  <p className="text-xs text-slate-500">Visitor: {selectedConv?.visitor_id}</p>
-                </div>
-                <div className="flex gap-2">
-                  {selectedConv?.status !== "human_active" && (
-                    <Button size="sm" onClick={() => updateStatus(selectedId, "human_active")}>
-                      Take Over
-                    </Button>
-                  )}
-                  {selectedConv?.status === "human_active" && (
-                    <Button size="sm" variant="outline" onClick={() => updateStatus(selectedId, "open")}>
-                      Return to AI
-                    </Button>
-                  )}
-                  <Button size="sm" variant="outline" onClick={() => updateStatus(selectedId, "closed")}>
-                    Close
-                  </Button>
-                </div>
+            <div className="border-b border-slate-200 p-4 flex items-center justify-between">
+              <div>
+                <p className="font-medium text-slate-950">{selectedConv?.visitor_id}</p>
+                <p className="text-xs text-slate-500">ID: {selectedConv?.id}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant={selectedConv?.status === "needs_human" ? "destructive" : "outline"}
+                  onClick={() => updateStatus(selectedId, "needs_human")}
+                >
+                  {t("admin.filterNeedsHuman")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={selectedConv?.status === "human_active" ? "default" : "outline"}
+                  onClick={() => updateStatus(selectedId, "human_active")}
+                >
+                  {t("admin.filterActive")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={selectedConv?.status === "closed" ? "secondary" : "outline"}
+                  onClick={() => updateStatus(selectedId, "closed")}
+                >
+                  {t("admin.filterClosed")}
+                </Button>
               </div>
             </div>
 
             {/* Messages */}
-            <div id="messages-container" className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div id="messages-container" className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
               {loadingMessages ? (
-                <p className="text-center text-sm text-slate-500">Loading messages...</p>
+                <p className="text-center text-sm text-slate-500">{t("common.loading")}</p>
               ) : messages.length === 0 ? (
-                <p className="text-center text-sm text-slate-500">No messages</p>
+                <p className="text-center text-sm text-slate-500">{t("admin.noMessages")}</p>
               ) : (
                 messages.map((msg) => (
                   <div
@@ -233,21 +248,13 @@ export function Conversations() {
                     className={`flex ${msg.sender_type === "visitor" ? "justify-end" : "justify-start"}`}
                   >
                     <div
-                      className={`max-w-lg rounded-lg px-4 py-2 ${
+                      className={`max-w-[70%] rounded-lg px-4 py-2 ${
                         msg.sender_type === "visitor"
-                          ? "bg-blue-600 text-white"
-                          : msg.sender_type === "admin"
-                          ? "bg-green-100 text-slate-900"
-                          : "bg-slate-100 text-slate-900"
+                          ? "bg-blue-500 text-white"
+                          : "bg-white text-slate-950 border border-slate-200"
                       }`}
                     >
-                      {msg.sender_type === "admin" && (
-                        <p className="text-xs font-medium text-green-700 mb-1">Admin</p>
-                      )}
-                      {msg.sender_type === "assistant" && (
-                        <p className="text-xs font-medium text-slate-500 mb-1">AI</p>
-                      )}
-                      <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                      <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
                       <p className={`text-xs mt-1 ${msg.sender_type === "visitor" ? "text-blue-200" : "text-slate-400"}`}>
                         {new Date(msg.created_at).toLocaleTimeString()}
                       </p>
@@ -272,7 +279,7 @@ export function Conversations() {
                       sendReply()
                     }
                   }}
-                  placeholder="Type your reply... (Enter to send, Shift+Enter for new line)"
+                  placeholder={t("admin.replyPlaceholder")}
                   className="flex-1 min-h-[60px] px-3 py-2 border border-slate-200 rounded-md text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
                   disabled={sending}
                 />
@@ -287,3 +294,4 @@ export function Conversations() {
     </div>
   )
 }
+
