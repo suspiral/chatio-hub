@@ -140,6 +140,16 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_ai_provider_settings_enabled ON ai_provider_settings(enabled)`,
 		`ALTER TABLE ai_provider_settings ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false`,
+		`CREATE TABLE IF NOT EXISTS conversation_summaries (
+			id TEXT PRIMARY KEY,
+			conversation_id TEXT NOT NULL UNIQUE REFERENCES conversations(id) ON DELETE CASCADE,
+			summary TEXT NOT NULL,
+			covered_until_message_id TEXT NOT NULL,
+			message_count INT NOT NULL DEFAULT 0,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversation_summaries_conversation ON conversation_summaries(conversation_id)`,
 	}
 
 	for _, statement := range statements {
@@ -1033,4 +1043,37 @@ func conversationStatusAfterMessage(senderType string) string {
 		return model.ConversationStatusPending
 	}
 	return model.ConversationStatusOpen
+}
+
+func (r *Repository) GetConversationSummary(ctx context.Context, conversationID string) (*model.ConversationSummary, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, conversation_id, summary, covered_until_message_id, message_count, created_at, updated_at
+		FROM conversation_summaries
+		WHERE conversation_id = $1
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, conversationID)
+
+	var item model.ConversationSummary
+	err := row.Scan(&item.ID, &item.ConversationID, &item.Summary, &item.CoveredUntilMessageID, &item.MessageCount, &item.CreatedAt, &item.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (r *Repository) SaveConversationSummary(ctx context.Context, summary model.ConversationSummary) error {
+	if summary.ID == "" {
+		summary.ID = NewID()
+	}
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO conversation_summaries (id, conversation_id, summary, covered_until_message_id, message_count, updated_at)
+		VALUES ($1, $2, $3, $4, $5, now())
+		ON CONFLICT (conversation_id) DO UPDATE SET
+			summary = EXCLUDED.summary,
+			covered_until_message_id = EXCLUDED.covered_until_message_id,
+			message_count = EXCLUDED.message_count,
+			updated_at = now()
+	`, summary.ID, summary.ConversationID, summary.Summary, summary.CoveredUntilMessageID, summary.MessageCount)
+	return err
 }

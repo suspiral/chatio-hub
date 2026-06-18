@@ -1,0 +1,107 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"chatio-hub/backend/internal/ai"
+	"chatio-hub/backend/internal/repository"
+)
+
+type Runtime struct {
+	repos          *repository.Repository
+	aiProvider     ai.Provider
+	contextManager *ContextManager
+	summarizer     *Summarizer
+	maxToolCalls   int
+}
+
+func NewRuntime(repos *repository.Repository, aiProvider ai.Provider) *Runtime {
+	return &Runtime{
+		repos:          repos,
+		aiProvider:     aiProvider,
+		contextManager: NewContextManager(),
+		summarizer:     NewSummarizer(repos, aiProvider),
+		maxToolCalls:   3,
+	}
+}
+
+func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
+	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
+	if err != nil {
+		return nil, fmt.Errorf("load messages: %w", err)
+	}
+
+	currentMsg, err := r.repos.GetMessage(ctx, req.MessageID)
+	if err != nil {
+		return nil, fmt.Errorf("load current message: %w", err)
+	}
+
+	faqs, err := r.repos.SearchFAQs(ctx, req.VisitorMessage, 3)
+	if err != nil {
+		return nil, fmt.Errorf("search knowledge: %w", err)
+	}
+
+	var summaryText string
+	summary, err := r.repos.GetConversationSummary(ctx, req.ConversationID)
+	if err == nil && summary != nil {
+		summaryText = summary.Summary
+	}
+
+	agentCtx, err := r.contextManager.Build(ctx, BuildContextRequest{
+		CurrentMessage: req.VisitorMessage,
+		Messages:       messages,
+		Knowledge:      faqs,
+		Summary:        summaryText,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build context: %w", err)
+	}
+
+	settings, err := r.repos.GetAIProviderSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get ai settings: %w", err)
+	}
+
+	start := time.Now()
+	resp, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
+		ProviderSettings: *settings,
+		SystemPrompt:     agentCtx.SystemPrompt,
+		FAQContext:       faqs,
+		History:          r.convertHistory(agentCtx.RecentMessages),
+		CurrentMessage:   currentMsg.Content,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ai generate: %w", err)
+	}
+
+	latencyMS := int(time.Since(start).Milliseconds())
+
+	go func() {
+		should, _ := r.summarizer.ShouldSummarize(context.Background(), req.ConversationID)
+		if should {
+			_ = r.summarizer.GenerateSummary(context.Background(), req.ConversationID)
+		}
+	}()
+
+	return &RunResult{
+		Reply:        resp.Content,
+		ToolCalls:    []ToolCall{},
+		InputTokens:  resp.InputTokens,
+		OutputTokens: resp.OutputTokens,
+		LatencyMS:    latencyMS,
+		Error:        nil,
+	}, nil
+}
+
+func (r *Runtime) convertHistory(messages []Message) []ai.Message {
+	history := make([]ai.Message, len(messages))
+	for i, m := range messages {
+		history[i] = ai.Message{
+			Role:    m.Role,
+			Content: m.Content,
+		}
+	}
+	return history
+}

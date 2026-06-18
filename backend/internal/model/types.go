@@ -101,6 +101,16 @@ type WidgetSettings struct {
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
+type ConversationSummary struct {
+	ID                    string    `json:"id"`
+	ConversationID        string    `json:"conversation_id"`
+	Summary               string    `json:"summary"`
+	CoveredUntilMessageID string    `json:"covered_until_message_id"`
+	MessageCount          int       `json:"message_count"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
+}
+
 type AIProviderSettings struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`

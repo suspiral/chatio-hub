@@ -10,6 +10,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"chatio-hub/backend/internal/agent"
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/queue"
@@ -17,16 +18,22 @@ import (
 )
 
 type WorkerService struct {
-	repos *repository.Repository
-	queue *queue.AIQueue
-	ai    ai.Provider
-	redis *redis.Client
+	repos   *repository.Repository
+	queue   *queue.AIQueue
+	ai      ai.Provider
+	redis   *redis.Client
+	runtime *agent.Runtime
 }
 
 const maxAIReplyRetries = 3
 
 func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider) *WorkerService {
-	return &WorkerService{repos: repos, queue: aiQueue, ai: aiProvider}
+	return &WorkerService{
+		repos:   repos,
+		queue:   aiQueue,
+		ai:      aiProvider,
+		runtime: agent.NewRuntime(repos, aiProvider),
+	}
 }
 
 func (s *WorkerService) SetRedis(redis *redis.Client) {
@@ -152,48 +159,15 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		return fmt.Errorf("no messages found for conversation %s", task.ConversationID)
 	}
 
-	faqs, err := s.repos.SearchFAQs(ctx, current.Content, 3)
-	if err != nil {
-		return err
-	}
-
 	settings, err := s.repos.GetAIProviderSettings(ctx)
 	if err != nil {
 		return err
 	}
-	slog.Info("ai provider settings loaded",
-		"task_id", task.TaskID,
-		"provider", settings.ProviderType,
-		"model", settings.Model,
-		"base_url", settings.BaseURL,
-		"enabled", settings.Enabled,
-		"has_api_key", settings.APIKey != "",
-		"timeout_seconds", settings.TimeoutSeconds,
-		"history_messages", len(messages),
-		"faq_matches", len(faqs),
-	)
-	if !settings.Enabled {
-		return fmt.Errorf("ai provider is disabled")
-	}
 
-	history := make([]ai.Message, 0, len(messages))
-	for _, msg := range messages {
-		if msg.ID == current.ID || msg.CreatedAt.After(current.CreatedAt) {
-			continue
-		}
-		role := "user"
-		if msg.SenderType == model.MessageSenderAssistant {
-			role = "assistant"
-		}
-		history = append(history, ai.Message{Role: role, Content: msg.Content})
-	}
-
-	resp, err := s.ai.GenerateReply(ctx, ai.GenerateReplyRequest{
-		ProviderSettings: *settings,
-		SystemPrompt:     "你是网站客服助手。回答要简洁、准确、礼貌；如果知识库没有答案，不要编造。",
-		FAQContext:       faqs,
-		History:          history,
-		CurrentMessage:   current.Content,
+	result, runErr := s.runtime.Run(ctx, agent.RunRequest{
+		ConversationID: task.ConversationID,
+		MessageID:      task.MessageID,
+		VisitorMessage: current.Content,
 	})
 
 	var status = "success"
@@ -204,10 +178,10 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 	var outputTokens int
 	provider := settings.ProviderType
 	modelName := settings.Model
-	if err != nil {
+	if runErr != nil {
 		status = "failed"
 		code := "AI_PROVIDER_ERROR"
-		message := err.Error()
+		message := runErr.Error()
 		errorCode = &code
 		errorMessage = &message
 		slog.Warn("ai reply generation failed",
@@ -217,19 +191,19 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			"provider", settings.ProviderType,
 			"model", settings.Model,
 			"retry_count", retryCount,
-			"err", err,
+			"err", runErr,
 		)
 	} else {
-		provider = resp.Provider
-		modelName = resp.Model
-		latencyMS = resp.LatencyMS
-		inputTokens = resp.InputTokens
-		outputTokens = resp.OutputTokens
+		provider = settings.ProviderType
+		modelName = settings.Model
+		latencyMS = result.LatencyMS
+		inputTokens = result.InputTokens
+		outputTokens = result.OutputTokens
 		replyTo := current.ID
 		assistantMsg, createErr := s.repos.CreateMessage(ctx, model.Message{
 			ConversationID:   task.ConversationID,
 			SenderType:       model.MessageSenderAssistant,
-			Content:          resp.Content,
+			Content:          result.Reply,
 			Status:           model.MessageStatusSent,
 			ReplyToMessageID: &replyTo,
 		})
@@ -277,7 +251,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		return logErr
 	}
 
-	if err != nil {
+	if runErr != nil {
 		if retryCount < maxAIReplyRetries {
 			task.RetryCount = strconv.Itoa(retryCount + 1)
 			// Re-enqueue a new task rather than sleeping inside the consumer loop.
