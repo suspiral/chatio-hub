@@ -150,6 +150,21 @@ func (r *Repository) Migrate(ctx context.Context) error {
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversation_summaries_conversation ON conversation_summaries(conversation_id)`,
+		`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS assigned_to TEXT`,
+		`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS handoff_requested_at TIMESTAMPTZ`,
+		`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS handoff_reason TEXT`,
+		`CREATE TABLE IF NOT EXISTS handoff_events (
+			id TEXT PRIMARY KEY,
+			conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+			requested_by TEXT NOT NULL,
+			reason TEXT,
+			assigned_to TEXT,
+			status TEXT NOT NULL DEFAULT 'requested',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_handoff_events_conversation ON handoff_events(conversation_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_handoff_events_status ON handoff_events(status)`,
 	}
 
 	for _, statement := range statements {
@@ -1076,4 +1091,52 @@ func (r *Repository) SaveConversationSummary(ctx context.Context, summary model.
 			updated_at = now()
 	`, summary.ID, summary.ConversationID, summary.Summary, summary.CoveredUntilMessageID, summary.MessageCount)
 	return err
+}
+
+func (r *Repository) UpdateConversationHandoff(ctx context.Context, conversationID string, reason string) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE conversations
+		SET status = $1, handoff_requested_at = now(), handoff_reason = $2, updated_at = now()
+		WHERE id = $3
+	`, model.ConversationStatusPendingHandoff, reason, conversationID)
+	return err
+}
+
+func (r *Repository) CreateHandoffEvent(ctx context.Context, event model.HandoffEvent) error {
+	if event.ID == "" {
+		event.ID = NewID()
+	}
+	_, err := r.db.Exec(ctx, `
+		INSERT INTO handoff_events (id, conversation_id, requested_by, reason, status)
+		VALUES ($1, $2, $3, $4, $5)
+	`, event.ID, event.ConversationID, event.RequestedBy, event.Reason, event.Status)
+	return err
+}
+
+func (r *Repository) AcceptHandoff(ctx context.Context, conversationID string, agentID string) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, `
+		UPDATE conversations
+		SET status = $1, assigned_to = $2, updated_at = now()
+		WHERE id = $3
+	`, model.ConversationStatusHandoff, agentID, conversationID)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(ctx, `
+		UPDATE handoff_events
+		SET status = 'accepted', assigned_to = $1, updated_at = now()
+		WHERE conversation_id = $2 AND status = 'requested'
+	`, agentID, conversationID)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }

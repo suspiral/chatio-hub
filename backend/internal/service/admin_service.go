@@ -147,6 +147,10 @@ func (s *AdminService) DeleteAIProviderSettings(ctx context.Context, id string) 
 	return s.repos.DeleteAIProviderSettings(ctx, id)
 }
 
+func (s *AdminService) AcceptHandoff(ctx context.Context, conversationID string, agentID string) error {
+	return s.repos.AcceptHandoff(ctx, conversationID, agentID)
+}
+
 func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID string, content string) (*model.Message, error) {
 	content = strings.TrimSpace(content)
 	if content == "" {

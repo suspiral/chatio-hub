@@ -194,4 +194,10 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify(data),
     }),
+  acceptHandoff: (token: string, conversationId: string) =>
+    request<{ accepted: boolean }>(`/api/admin/conversations/${conversationId}/accept-handoff`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ agent_id: "admin" }),
+    }),
 };

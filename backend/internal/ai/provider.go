@@ -21,12 +21,18 @@ type Message struct {
 	Content string `json:"content"`
 }
 
+type ToolCall struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
 type GenerateReplyRequest struct {
 	ProviderSettings model.AIProviderSettings
 	SystemPrompt     string
 	FAQContext       []model.FAQ
 	History          []Message
 	CurrentMessage   string
+	Tools            []map[string]interface{}
 }
 
 type GenerateReplyResponse struct {
@@ -36,6 +42,7 @@ type GenerateReplyResponse struct {
 	LatencyMS    int
 	InputTokens  int
 	OutputTokens int
+	ToolCalls    []ToolCall
 }
 
 type Provider interface {
@@ -166,6 +173,10 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		"model":    settings.Model,
 		"messages": messages,
 	}
+	if len(req.Tools) > 0 {
+		body["tools"] = req.Tools
+		body["tool_choice"] = "auto"
+	}
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -190,7 +201,13 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage struct {
@@ -205,6 +222,16 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		return nil, fmt.Errorf("model api returned no choices")
 	}
 
+	var toolCalls []ToolCall
+	if parsed.Choices[0].Message.ToolCalls != nil {
+		for _, tc := range parsed.Choices[0].Message.ToolCalls {
+			toolCalls = append(toolCalls, ToolCall{
+				Name:      tc.Function.Name,
+				Arguments: json.RawMessage(tc.Function.Arguments),
+			})
+		}
+	}
+
 	return &GenerateReplyResponse{
 		Content:      parsed.Choices[0].Message.Content,
 		Provider:     settings.ProviderType,
@@ -212,6 +239,7 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		LatencyMS:    int(time.Since(start).Milliseconds()),
 		InputTokens:  parsed.Usage.PromptTokens,
 		OutputTokens: parsed.Usage.CompletionTokens,
+		ToolCalls:    toolCalls,
 	}, nil
 }
 

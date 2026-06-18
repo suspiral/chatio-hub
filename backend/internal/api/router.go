@@ -85,6 +85,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			admin.GET("/conversations/:conversation_id/messages", adminHandler.ListConversationMessages)
 			admin.POST("/conversations/:conversation_id/messages", adminHandler.SendMessage)
 			admin.PATCH("/conversations/:conversation_id", adminHandler.UpdateConversation)
+			admin.POST("/conversations/:conversation_id/accept-handoff", adminHandler.AcceptHandoff)
 
 			admin.GET("/api-logs", adminHandler.ListAPILogs)
 			admin.GET("/widget-settings", adminHandler.GetWidgetSettings)

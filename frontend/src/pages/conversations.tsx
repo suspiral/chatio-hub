@@ -20,6 +20,7 @@ export function Conversations() {
   const [replyContent, setReplyContent] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
+  const [accepting, setAccepting] = useState(false)
 
   useEffect(() => {
     loadConversations()
@@ -79,6 +80,20 @@ export function Conversations() {
     }
   }
 
+  async function acceptHandoff() {
+    if (!selectedId || accepting) return
+    setAccepting(true)
+    try {
+      await api.acceptHandoff(ADMIN_TOKEN(), selectedId)
+      await loadConversations()
+      await loadMessages(selectedId)
+    } catch (error: any) {
+      setError(error.message || "接管失败")
+    } finally {
+      setAccepting(false)
+    }
+  }
+
   async function updateStatus(conversationId: string, status: string) {
     try {
       await api.updateConversation(ADMIN_TOKEN(), conversationId, { status })
@@ -99,8 +114,8 @@ export function Conversations() {
   }
 
   function getStatusVariant(status: string) {
-    if (status === "needs_human") return "destructive"
-    if (status === "human_active") return "default"
+    if (status === "pending_handoff") return "destructive"
+    if (status === "handoff") return "default"
     return "secondary"
   }
 
@@ -125,17 +140,17 @@ export function Conversations() {
           </Button>
           <Button
             size="sm"
-            variant={statusFilter === "needs_human" ? "default" : "outline"}
-            onClick={() => setStatusFilter("needs_human")}
+            variant={statusFilter === "pending_handoff" ? "default" : "outline"}
+            onClick={() => setStatusFilter("pending_handoff")}
           >
-            {t("admin.filterNeedsHuman")}
+            🔔 待接管
           </Button>
           <Button
             size="sm"
-            variant={statusFilter === "human_active" ? "default" : "outline"}
-            onClick={() => setStatusFilter("human_active")}
+            variant={statusFilter === "handoff" ? "default" : "outline"}
+            onClick={() => setStatusFilter("handoff")}
           >
-            {t("admin.filterActive")}
+            已接管
           </Button>
           <Button
             size="sm"
@@ -220,19 +235,21 @@ export function Conversations() {
                 <p className="text-xs text-slate-500">ID: {selectedConv?.id}</p>
               </div>
               <div className="flex gap-2">
+                {selectedConv?.status === "pending_handoff" && (
+                  <Button
+                    size="sm"
+                    onClick={acceptHandoff}
+                    disabled={accepting}
+                  >
+                    {accepting ? "接管中..." : "✅ 接管对话"}
+                  </Button>
+                )}
                 <Button
                   size="sm"
-                  variant={selectedConv?.status === "needs_human" ? "destructive" : "outline"}
-                  onClick={() => updateStatus(selectedId, "needs_human")}
+                  variant={selectedConv?.status === "open" ? "default" : "outline"}
+                  onClick={() => updateStatus(selectedId, "open")}
                 >
-                  {t("admin.filterNeedsHuman")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant={selectedConv?.status === "human_active" ? "default" : "outline"}
-                  onClick={() => updateStatus(selectedId, "human_active")}
-                >
-                  {t("admin.filterActive")}
+                  进行中
                 </Button>
                 <Button
                   size="sm"

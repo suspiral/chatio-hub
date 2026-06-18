@@ -14,6 +14,7 @@ type Runtime struct {
 	aiProvider     ai.Provider
 	contextManager *ContextManager
 	summarizer     *Summarizer
+	toolRegistry   *ToolRegistry
 	maxToolCalls   int
 }
 
@@ -23,11 +24,14 @@ func NewRuntime(repos *repository.Repository, aiProvider ai.Provider) *Runtime {
 		aiProvider:     aiProvider,
 		contextManager: NewContextManager(),
 		summarizer:     NewSummarizer(repos, aiProvider),
+		toolRegistry:   NewToolRegistry(),
 		maxToolCalls:   3,
 	}
 }
 
 func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
+	r.toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
+
 	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
 	if err != nil {
 		return nil, fmt.Errorf("load messages: %w", err)
@@ -71,9 +75,30 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		FAQContext:       faqs,
 		History:          r.convertHistory(agentCtx.RecentMessages),
 		CurrentMessage:   currentMsg.Content,
+		Tools:            r.toolRegistry.ToOpenAITools(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ai generate: %w", err)
+	}
+
+	var toolCalls []ToolCall
+	if resp.ToolCalls != nil && len(resp.ToolCalls) > 0 {
+		for _, tc := range resp.ToolCalls {
+			toolStart := time.Now()
+			result, toolErr := r.toolRegistry.Execute(ctx, tc.Name, tc.Arguments)
+			latency := int(time.Since(toolStart).Milliseconds())
+
+			call := ToolCall{
+				Name:      tc.Name,
+				Input:     tc.Arguments,
+				Output:    result,
+				LatencyMS: latency,
+			}
+			if toolErr != nil {
+				call.Error = toolErr.Error()
+			}
+			toolCalls = append(toolCalls, call)
+		}
 	}
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -87,7 +112,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 
 	return &RunResult{
 		Reply:        resp.Content,
-		ToolCalls:    []ToolCall{},
+		ToolCalls:    toolCalls,
 		InputTokens:  resp.InputTokens,
 		OutputTokens: resp.OutputTokens,
 		LatencyMS:    latencyMS,

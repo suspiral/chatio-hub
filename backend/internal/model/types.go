@@ -7,9 +7,10 @@ const (
 	ConversationStatusPending     = "pending"
 	ConversationStatusNeedsHuman  = "needs_human"
 	ConversationStatusHumanActive = "human_active"
-	ConversationStatusResolved    = "resolved"
-	ConversationStatusHandoff     = "handoff"
-	ConversationStatusClosed      = "closed"
+	ConversationStatusResolved       = "resolved"
+	ConversationStatusHandoff        = "handoff"
+	ConversationStatusPendingHandoff = "pending_handoff"
+	ConversationStatusClosed         = "closed"
 
 	ChannelWebWidget = "web_widget"
 
@@ -23,15 +24,18 @@ const (
 )
 
 type Conversation struct {
-	ID            string     `json:"id"`
-	VisitorID     string     `json:"visitor_id"`
-	Channel       string     `json:"channel"`
-	Status        string     `json:"status"`
-	Title         string     `json:"title"`
-	LastMessage   string     `json:"last_message,omitempty"`
-	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ID                   string     `json:"id"`
+	VisitorID            string     `json:"visitor_id"`
+	Channel              string     `json:"channel"`
+	Status               string     `json:"status"`
+	Title                string     `json:"title"`
+	AssignedTo           *string    `json:"assigned_to,omitempty"`
+	HandoffRequestedAt   *time.Time `json:"handoff_requested_at,omitempty"`
+	HandoffReason        *string    `json:"handoff_reason,omitempty"`
+	LastMessage          string     `json:"last_message,omitempty"`
+	LastMessageAt        *time.Time `json:"last_message_at,omitempty"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
 }
 
 type Message struct {
@@ -109,6 +113,17 @@ type ConversationSummary struct {
 	MessageCount          int       `json:"message_count"`
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
+}
+
+type HandoffEvent struct {
+	ID             string    `json:"id"`
+	ConversationID string    `json:"conversation_id"`
+	RequestedBy    string    `json:"requested_by"`
+	Reason         string    `json:"reason"`
+	AssignedTo     *string   `json:"assigned_to,omitempty"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type AIProviderSettings struct {

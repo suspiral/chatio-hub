@@ -145,6 +145,27 @@ func (h *AdminHandler) UpdateConversation(c *gin.Context) {
 	respondOK(c, item)
 }
 
+func (h *AdminHandler) AcceptHandoff(c *gin.Context) {
+	var req struct {
+		AgentID string `json:"agent_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	if req.AgentID == "" {
+		req.AgentID = "admin"
+	}
+
+	if err := h.admin.AcceptHandoff(c.Request.Context(), c.Param("conversation_id"), req.AgentID); err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	respondOK(c, gin.H{"accepted": true})
+}
+
 func (h *AdminHandler) ListAPILogs(c *gin.Context) {
 	page, pageSize := pagination(c)
 	items, total, err := h.admin.ListAPILogs(c.Request.Context(), page, pageSize, c.Query("conversation_id"), c.Query("status"))
