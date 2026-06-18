@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/repository"
@@ -66,5 +67,85 @@ func (t *HandoffTool) Execute(ctx context.Context, input json.RawMessage) (*Tool
 	return &ToolResult{
 		Success: true,
 		Content: "已请求人工客服接管，请稍候。客服看到后会尽快处理您的问题。",
+	}, nil
+}
+
+type TicketTool struct {
+	repos          *repository.Repository
+	conversationID string
+}
+
+func NewTicketTool(repos *repository.Repository, conversationID string) *TicketTool {
+	return &TicketTool{repos: repos, conversationID: conversationID}
+}
+
+func (t *TicketTool) Name() string {
+	return "create_ticket"
+}
+
+func (t *TicketTool) Description() string {
+	return "创建工单以跟进复杂问题。适用场景：1) 需要查询订单/账户等后台数据 2) 复杂问题需要专人跟进 3) 用户投诉或特殊请求。"
+}
+
+func (t *TicketTool) Schema() json.RawMessage {
+	return json.RawMessage(`{
+		"type": "object",
+		"properties": {
+			"title": {
+				"type": "string",
+				"description": "工单标题，简洁描述问题"
+			},
+			"category": {
+				"type": "string",
+				"enum": ["order", "refund", "complaint", "technical", "other"],
+				"description": "工单分类"
+			},
+			"priority": {
+				"type": "string",
+				"enum": ["low", "normal", "high", "urgent"],
+				"description": "优先级，默认 normal"
+			},
+			"description": {
+				"type": "string",
+				"description": "详细描述（可选）"
+			}
+		},
+		"required": ["title", "category"]
+	}`)
+}
+
+func (t *TicketTool) Execute(ctx context.Context, input json.RawMessage) (*ToolResult, error) {
+	var req struct {
+		Title       string `json:"title"`
+		Category    string `json:"category"`
+		Priority    string `json:"priority"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(input, &req); err != nil {
+		return &ToolResult{Success: false, Content: "参数解析失败"}, err
+	}
+
+	if req.Priority == "" {
+		req.Priority = model.TicketPriorityNormal
+	}
+
+	ticket := model.Ticket{
+		ConversationID: &t.conversationID,
+		Title:          req.Title,
+		Description:    req.Description,
+		Category:       req.Category,
+		Priority:       req.Priority,
+		Status:         model.TicketStatusOpen,
+		CreatedBy:      "ai",
+	}
+
+	created, err := t.repos.CreateTicket(ctx, ticket)
+	if err != nil {
+		return &ToolResult{Success: false, Content: "工单创建失败"}, err
+	}
+
+	return &ToolResult{
+		Success: true,
+		Content: fmt.Sprintf("已创建工单 %s，客服团队会尽快跟进处理。", created.TicketNumber),
 	}, nil
 }

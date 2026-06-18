@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -165,6 +166,28 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_handoff_events_conversation ON handoff_events(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_handoff_events_status ON handoff_events(status)`,
+		`CREATE TABLE IF NOT EXISTS tickets (
+			id TEXT PRIMARY KEY,
+			ticket_number TEXT NOT NULL UNIQUE,
+			conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+			title TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			category TEXT NOT NULL,
+			priority TEXT NOT NULL DEFAULT 'normal',
+			status TEXT NOT NULL DEFAULT 'open',
+			created_by TEXT NOT NULL,
+			assigned_to TEXT,
+			assigned_at TIMESTAMPTZ,
+			resolved_at TIMESTAMPTZ,
+			resolved_by TEXT,
+			resolution TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status)`,
+		`CREATE INDEX IF NOT EXISTS idx_tickets_assigned ON tickets(assigned_to)`,
+		`CREATE INDEX IF NOT EXISTS idx_tickets_conversation ON tickets(conversation_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_tickets_created ON tickets(created_at DESC)`,
 	}
 
 	for _, statement := range statements {
@@ -1058,6 +1081,125 @@ func conversationStatusAfterMessage(senderType string) string {
 		return model.ConversationStatusPending
 	}
 	return model.ConversationStatusOpen
+}
+
+func (r *Repository) CreateTicket(ctx context.Context, ticket model.Ticket) (*model.Ticket, error) {
+	if ticket.ID == "" {
+		ticket.ID = NewID()
+	}
+	if ticket.TicketNumber == "" {
+		ticket.TicketNumber = generateTicketNumber()
+	}
+	row := r.db.QueryRow(ctx, `
+		INSERT INTO tickets (
+			id, ticket_number, conversation_id, title, description,
+			category, priority, status, created_by, assigned_to
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id, ticket_number, conversation_id, title, description,
+			category, priority, status, created_by, assigned_to, assigned_at,
+			resolved_at, resolved_by, resolution, created_at, updated_at
+	`, ticket.ID, ticket.TicketNumber, ticket.ConversationID, ticket.Title,
+		ticket.Description, ticket.Category, ticket.Priority, ticket.Status,
+		ticket.CreatedBy, ticket.AssignedTo)
+	return scanTicket(row)
+}
+
+func (r *Repository) GetTicket(ctx context.Context, id string) (*model.Ticket, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT id, ticket_number, conversation_id, title, description,
+			category, priority, status, created_by, assigned_to, assigned_at,
+			resolved_at, resolved_by, resolution, created_at, updated_at
+		FROM tickets
+		WHERE id = $1
+	`, id)
+	return scanTicket(row)
+}
+
+func (r *Repository) ListTickets(ctx context.Context, page int, pageSize int, status string, assignedTo string) ([]model.Ticket, int, error) {
+	page, pageSize = normalizePage(page, pageSize)
+	offset := (page - 1) * pageSize
+	where := []string{"1=1"}
+	args := []interface{}{}
+	argIdx := 1
+
+	if status != "" {
+		where = append(where, fmt.Sprintf("status = $%d", argIdx))
+		args = append(args, status)
+		argIdx++
+	}
+	if assignedTo != "" {
+		where = append(where, fmt.Sprintf("assigned_to = $%d", argIdx))
+		args = append(args, assignedTo)
+		argIdx++
+	}
+
+	whereClause := strings.Join(where, " AND ")
+
+	var total int
+	err := r.db.QueryRow(ctx, fmt.Sprintf("SELECT COUNT(*) FROM tickets WHERE %s", whereClause), args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, pageSize, offset)
+	rows, err := r.db.Query(ctx, fmt.Sprintf(`
+		SELECT id, ticket_number, conversation_id, title, description,
+			category, priority, status, created_by, assigned_to, assigned_at,
+			resolved_at, resolved_by, resolution, created_at, updated_at
+		FROM tickets
+		WHERE %s
+		ORDER BY created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereClause, argIdx, argIdx+1), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var items []model.Ticket
+	for rows.Next() {
+		item, err := scanTicket(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *item)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *Repository) UpdateTicket(ctx context.Context, id string, updates map[string]interface{}) (*model.Ticket, error) {
+	sets := []string{"updated_at = now()"}
+	args := []interface{}{}
+	argIdx := 1
+
+	for k, v := range updates {
+		sets = append(sets, fmt.Sprintf("%s = $%d", k, argIdx))
+		args = append(args, v)
+		argIdx++
+	}
+	args = append(args, id)
+
+	row := r.db.QueryRow(ctx, fmt.Sprintf(`
+		UPDATE tickets SET %s
+		WHERE id = $%d
+		RETURNING id, ticket_number, conversation_id, title, description,
+			category, priority, status, created_by, assigned_to, assigned_at,
+			resolved_at, resolved_by, resolution, created_at, updated_at
+	`, strings.Join(sets, ", "), argIdx), args...)
+	return scanTicket(row)
+}
+
+func scanTicket(row interface{ Scan(...interface{}) error }) (*model.Ticket, error) {
+	var t model.Ticket
+	err := row.Scan(&t.ID, &t.TicketNumber, &t.ConversationID, &t.Title, &t.Description,
+		&t.Category, &t.Priority, &t.Status, &t.CreatedBy, &t.AssignedTo, &t.AssignedAt,
+		&t.ResolvedAt, &t.ResolvedBy, &t.Resolution, &t.CreatedAt, &t.UpdatedAt)
+	return &t, err
+}
+
+func generateTicketNumber() string {
+	now := time.Now()
+	return fmt.Sprintf("T%d%02d%02d%05d", now.Year(), now.Month(), now.Day(), now.Unix()%100000)
 }
 
 func (r *Repository) GetConversationSummary(ctx context.Context, conversationID string) (*model.ConversationSummary, error) {

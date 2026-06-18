@@ -166,6 +166,102 @@ func (h *AdminHandler) AcceptHandoff(c *gin.Context) {
 	respondOK(c, gin.H{"accepted": true})
 }
 
+func (h *AdminHandler) ListTickets(c *gin.Context) {
+	page, pageSize := pagination(c)
+	items, total, err := h.admin.ListTickets(c.Request.Context(), page, pageSize, c.Query("status"), c.Query("assigned_to"))
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	respondOK(c, paged(items, total, page, pageSize))
+}
+
+func (h *AdminHandler) GetTicket(c *gin.Context) {
+	item, err := h.admin.GetTicket(c.Request.Context(), c.Param("ticket_id"))
+	if err != nil {
+		respondError(c, http.StatusNotFound, "NOT_FOUND", "ticket not found")
+		return
+	}
+	respondOK(c, item)
+}
+
+func (h *AdminHandler) CreateTicket(c *gin.Context) {
+	var req struct {
+		ConversationID *string `json:"conversation_id"`
+		Title          string  `json:"title"`
+		Description    string  `json:"description"`
+		Category       string  `json:"category"`
+		Priority       string  `json:"priority"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	ticket := model.Ticket{
+		ConversationID: req.ConversationID,
+		Title:          req.Title,
+		Description:    req.Description,
+		Category:       req.Category,
+		Priority:       req.Priority,
+		Status:         model.TicketStatusOpen,
+		CreatedBy:      "admin",
+	}
+
+	item, err := h.admin.CreateTicket(c.Request.Context(), ticket)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	respondOK(c, item)
+}
+
+func (h *AdminHandler) UpdateTicket(c *gin.Context) {
+	var req struct {
+		Status     string  `json:"status"`
+		AssignedTo *string `json:"assigned_to"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	var item *model.Ticket
+	var err error
+
+	if req.Status != "" {
+		item, err = h.admin.UpdateTicketStatus(c.Request.Context(), c.Param("ticket_id"), req.Status)
+	} else if req.AssignedTo != nil {
+		item, err = h.admin.AssignTicket(c.Request.Context(), c.Param("ticket_id"), *req.AssignedTo)
+	} else {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "no updates provided")
+		return
+	}
+
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	respondOK(c, item)
+}
+
+func (h *AdminHandler) ResolveTicket(c *gin.Context) {
+	var req struct {
+		Resolution string `json:"resolution"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	item, err := h.admin.ResolveTicket(c.Request.Context(), c.Param("ticket_id"), "admin", req.Resolution)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	respondOK(c, item)
+}
+
 func (h *AdminHandler) ListAPILogs(c *gin.Context) {
 	page, pageSize := pagination(c)
 	items, total, err := h.admin.ListAPILogs(c.Request.Context(), page, pageSize, c.Query("conversation_id"), c.Query("status"))

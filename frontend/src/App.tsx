@@ -1,4 +1,4 @@
-import { Bot, LayoutDashboard, MessageSquare, BookOpen, Palette, Zap, Activity, Globe, Key } from "lucide-react"
+import { Bot, LayoutDashboard, MessageSquare, BookOpen, Palette, Zap, Activity, Globe, Key, Ticket as TicketIcon } from "lucide-react"
 import { useState, useEffect } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
@@ -9,6 +9,7 @@ import { Knowledge } from "@/pages/knowledge"
 import { WidgetSettings } from "@/pages/widget-settings"
 import { AIProviders } from "@/pages/ai-providers"
 import { Logs } from "@/pages/logs"
+import { Tickets } from "@/pages/tickets"
 import { useTranslation } from "@/i18n"
 
 export default function App() {
@@ -74,6 +75,10 @@ export default function App() {
           <TabsTrigger value="conversations" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <MessageSquare className="h-4 w-4" />
             {t("nav.conversations")}
+          </TabsTrigger>
+          <TabsTrigger value="tickets" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
+            <TicketIcon className="h-4 w-4" />
+            工单
           </TabsTrigger>
           <TabsTrigger value="knowledge" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <BookOpen className="h-4 w-4" />
@@ -142,6 +147,9 @@ export default function App() {
           </TabsContent>
           <TabsContent value="conversations" className="mt-0">
             <Conversations />
+          </TabsContent>
+          <TabsContent value="tickets" className="mt-0">
+            <Tickets />
           </TabsContent>
           <TabsContent value="knowledge" className="mt-0">
             <Knowledge />

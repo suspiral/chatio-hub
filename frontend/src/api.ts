@@ -91,6 +91,25 @@ export type WidgetAppearance = {
   primary_color: string;
 };
 
+export type Ticket = {
+  id: string;
+  ticket_number: string;
+  conversation_id?: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  status: string;
+  created_by: string;
+  assigned_to?: string;
+  assigned_at?: string;
+  resolved_at?: string;
+  resolved_by?: string;
+  resolution?: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type WidgetSettings = {
   id: string;
   site_key: string;
@@ -199,5 +218,34 @@ export const api = {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ agent_id: "admin" }),
+    }),
+  listTickets: (token: string, params?: { status?: string; assigned_to?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.assigned_to) query.set("assigned_to", params.assigned_to);
+    return request<{ items: Ticket[]; total: number; page: number; page_size: number }>(
+      `/api/admin/tickets${query.toString() ? "?" + query.toString() : ""}`,
+      { headers: adminHeaders(token) }
+    );
+  },
+  getTicket: (token: string, ticketId: string) =>
+    request<Ticket>(`/api/admin/tickets/${ticketId}`, { headers: adminHeaders(token) }),
+  createTicket: (token: string, payload: { conversation_id?: string; title: string; description: string; category: string; priority: string }) =>
+    request<Ticket>("/api/admin/tickets", {
+      method: "POST",
+      headers: adminHeaders(token),
+      body: JSON.stringify(payload),
+    }),
+  updateTicket: (token: string, ticketId: string, payload: { status?: string; assigned_to?: string }) =>
+    request<Ticket>(`/api/admin/tickets/${ticketId}`, {
+      method: "PATCH",
+      headers: adminHeaders(token),
+      body: JSON.stringify(payload),
+    }),
+  resolveTicket: (token: string, ticketId: string, resolution: string) =>
+    request<Ticket>(`/api/admin/tickets/${ticketId}/resolve`, {
+      method: "POST",
+      headers: adminHeaders(token),
+      body: JSON.stringify({ resolution }),
     }),
 };

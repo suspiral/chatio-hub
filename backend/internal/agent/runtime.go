@@ -31,6 +31,7 @@ func NewRuntime(repos *repository.Repository, aiProvider ai.Provider) *Runtime {
 
 func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	r.toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
+	r.toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
 
 	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
 	if err != nil {

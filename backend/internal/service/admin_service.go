@@ -151,6 +151,40 @@ func (s *AdminService) AcceptHandoff(ctx context.Context, conversationID string,
 	return s.repos.AcceptHandoff(ctx, conversationID, agentID)
 }
 
+func (s *AdminService) ListTickets(ctx context.Context, page int, pageSize int, status string, assignedTo string) ([]model.Ticket, int, error) {
+	return s.repos.ListTickets(ctx, page, pageSize, status, assignedTo)
+}
+
+func (s *AdminService) GetTicket(ctx context.Context, id string) (*model.Ticket, error) {
+	return s.repos.GetTicket(ctx, id)
+}
+
+func (s *AdminService) CreateTicket(ctx context.Context, ticket model.Ticket) (*model.Ticket, error) {
+	return s.repos.CreateTicket(ctx, ticket)
+}
+
+func (s *AdminService) UpdateTicketStatus(ctx context.Context, id string, status string) (*model.Ticket, error) {
+	return s.repos.UpdateTicket(ctx, id, map[string]interface{}{"status": status})
+}
+
+func (s *AdminService) AssignTicket(ctx context.Context, id string, assignedTo string) (*model.Ticket, error) {
+	updates := map[string]interface{}{
+		"assigned_to": assignedTo,
+		"assigned_at": "now()",
+	}
+	return s.repos.UpdateTicket(ctx, id, updates)
+}
+
+func (s *AdminService) ResolveTicket(ctx context.Context, id string, resolvedBy string, resolution string) (*model.Ticket, error) {
+	updates := map[string]interface{}{
+		"status":      model.TicketStatusResolved,
+		"resolved_at": "now()",
+		"resolved_by": resolvedBy,
+		"resolution":  resolution,
+	}
+	return s.repos.UpdateTicket(ctx, id, updates)
+}
+
 func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID string, content string) (*model.Message, error) {
 	content = strings.TrimSpace(content)
 	if content == "" {
