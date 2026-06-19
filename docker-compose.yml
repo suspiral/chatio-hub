@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: chatio-hub-postgres
     environment:
       POSTGRES_USER: chatio
@@ -44,6 +44,9 @@ services:
       REDIS_DB: 0
       CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://127.0.0.1:5173,http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002,http://127.0.0.1:3003,http://127.0.0.1:3004
       ADMIN_TOKEN: dev-admin-token
+      JINA_API_KEY: ${JINA_API_KEY:-}
+      EMBEDDING_MODEL: jina-embeddings-v3
+      EMBEDDING_DIMENSIONS: 768
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,postgres,redis}
@@ -73,6 +76,9 @@ services:
       REDIS_ADDR: redis:6379
       REDIS_DB: 0
       WORKER_CONSUMER: worker-1
+      JINA_API_KEY: ${JINA_API_KEY:-}
+      EMBEDDING_MODEL: jina-embeddings-v3
+      EMBEDDING_DIMENSIONS: 768
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,postgres,redis}

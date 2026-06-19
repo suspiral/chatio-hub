@@ -6,32 +6,36 @@ import (
 	"time"
 
 	"chatio-hub/backend/internal/ai"
+	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/repository"
 )
 
 type Runtime struct {
-	repos          *repository.Repository
-	aiProvider     ai.Provider
-	contextManager *ContextManager
-	summarizer     *Summarizer
-	toolRegistry   *ToolRegistry
-	maxToolCalls   int
+	repos           *repository.Repository
+	aiProvider      ai.Provider
+	contextManager  *ContextManager
+	summarizer      *Summarizer
+	toolRegistry    *ToolRegistry
+	embeddingClient *embedding.JinaEmbedding
+	maxToolCalls    int
 }
 
-func NewRuntime(repos *repository.Repository, aiProvider ai.Provider) *Runtime {
+func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingClient *embedding.JinaEmbedding) *Runtime {
 	return &Runtime{
-		repos:          repos,
-		aiProvider:     aiProvider,
-		contextManager: NewContextManager(),
-		summarizer:     NewSummarizer(repos, aiProvider),
-		toolRegistry:   NewToolRegistry(),
-		maxToolCalls:   3,
+		repos:           repos,
+		aiProvider:      aiProvider,
+		contextManager:  NewContextManager(),
+		summarizer:      NewSummarizer(repos, aiProvider),
+		toolRegistry:    NewToolRegistry(),
+		embeddingClient: embeddingClient,
+		maxToolCalls:    3,
 	}
 }
 
 func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	r.toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
 	r.toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
+	r.toolRegistry.Register(NewKnowledgeSearchTool(r.repos, r.embeddingClient))
 
 	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
 	if err != nil {

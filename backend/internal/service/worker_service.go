@@ -12,6 +12,7 @@ import (
 
 	"chatio-hub/backend/internal/agent"
 	"chatio-hub/backend/internal/ai"
+	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/queue"
 	"chatio-hub/backend/internal/repository"
@@ -27,12 +28,12 @@ type WorkerService struct {
 
 const maxAIReplyRetries = 3
 
-func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider) *WorkerService {
+func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider, embeddingClient *embedding.JinaEmbedding) *WorkerService {
 	return &WorkerService{
 		repos:   repos,
 		queue:   aiQueue,
 		ai:      aiProvider,
-		runtime: agent.NewRuntime(repos, aiProvider),
+		runtime: agent.NewRuntime(repos, aiProvider, embeddingClient),
 	}
 }
 

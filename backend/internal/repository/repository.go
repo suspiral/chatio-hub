@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pgvector/pgvector-go"
 
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/storage"
@@ -755,6 +756,49 @@ func (r *Repository) SearchFAQs(ctx context.Context, query string, limit int) ([
 		items = append(items, *item)
 	}
 	return items, rows.Err()
+}
+
+func (r *Repository) SearchFAQsByVector(ctx context.Context, embedding []float32, limit int) ([]model.FAQ, error) {
+	if limit <= 0 {
+		limit = 3
+	}
+	vec := pgvector.NewVector(embedding)
+	rows, err := r.db.Query(ctx, `
+		SELECT id, question, answer, keywords, enabled, priority, created_at, updated_at
+		FROM faqs
+		WHERE enabled = true
+			AND deleted_at IS NULL
+			AND embedding IS NOT NULL
+		ORDER BY embedding <=> $1
+		LIMIT $2
+	`, vec, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []model.FAQ{}
+	for rows.Next() {
+		item, err := scanFAQ(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *item)
+	}
+	return items, rows.Err()
+}
+
+func (r *Repository) UpdateFAQEmbedding(ctx context.Context, faqID string, embedding []float32, model string, dimensions int) error {
+	vec := pgvector.NewVector(embedding)
+	_, err := r.db.Exec(ctx, `
+		UPDATE faqs
+		SET embedding = $1,
+		    embedding_model = $2,
+		    embedding_dimensions = $3,
+		    embedding_updated_at = now()
+		WHERE id = $4
+	`, vec, model, dimensions, faqID)
+	return err
 }
 
 func (r *Repository) CreateAPILog(ctx context.Context, log model.APILog) (*model.APILog, error) {

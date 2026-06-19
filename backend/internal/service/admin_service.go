@@ -10,17 +10,23 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/repository"
 )
 
 type AdminService struct {
-	repos *repository.Repository
-	redis *redis.Client
+	repos           *repository.Repository
+	redis           *redis.Client
+	embeddingClient *embedding.JinaEmbedding
 }
 
-func NewAdminService(repos *repository.Repository, redis *redis.Client) *AdminService {
-	return &AdminService{repos: repos, redis: redis}
+func NewAdminService(repos *repository.Repository, redis *redis.Client, embeddingClient *embedding.JinaEmbedding) *AdminService {
+	return &AdminService{
+		repos:           repos,
+		redis:           redis,
+		embeddingClient: embeddingClient,
+	}
 }
 
 func (s *AdminService) ListFAQs(ctx context.Context, page int, pageSize int, keyword string, enabled *bool) ([]model.FAQ, int, error) {
@@ -28,11 +34,43 @@ func (s *AdminService) ListFAQs(ctx context.Context, page int, pageSize int, key
 }
 
 func (s *AdminService) CreateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
-	return s.repos.CreateFAQ(ctx, faq)
+	created, err := s.repos.CreateFAQ(ctx, faq)
+	if err != nil {
+		return nil, err
+	}
+
+	// Generate embedding asynchronously
+	if s.embeddingClient != nil {
+		go s.generateFAQEmbedding(context.Background(), created.ID, created.Question+" "+created.Answer)
+	}
+
+	return created, nil
 }
 
 func (s *AdminService) UpdateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
-	return s.repos.UpdateFAQ(ctx, faq)
+	updated, err := s.repos.UpdateFAQ(ctx, faq)
+	if err != nil {
+		return nil, err
+	}
+
+	// Regenerate embedding asynchronously
+	if s.embeddingClient != nil {
+		go s.generateFAQEmbedding(context.Background(), updated.ID, updated.Question+" "+updated.Answer)
+	}
+
+	return updated, nil
+}
+
+func (s *AdminService) generateFAQEmbedding(ctx context.Context, faqID string, text string) {
+	vec, err := s.embeddingClient.Embed(ctx, text)
+	if err != nil {
+		slog.Error("generate faq embedding failed", "faq_id", faqID, "err", err)
+		return
+	}
+
+	if err := s.repos.UpdateFAQEmbedding(ctx, faqID, vec, "jina-embeddings-v3", len(vec)); err != nil {
+		slog.Error("update faq embedding failed", "faq_id", faqID, "err", err)
+	}
 }
 
 func (s *AdminService) DeleteFAQ(ctx context.Context, faqID string) error {
