@@ -59,17 +59,27 @@ curl -X POST http://localhost:8080/api/admin/faqs \
   }'
 ```
 
+**为历史 FAQ 批量生成 embedding:**
+
+```bash
+# 进入容器
+docker compose exec backend /bin/sh
+
+# 运行批量生成（需要设置 JINA_API_KEY）
+JINA_API_KEY=jina_xxx go run ./cmd/generate-embeddings/main.go
+```
+
 **触发 AI 调用 knowledge_search tool:**
 
 通过 Widget 发送消息：
 ```
 用户: "你们的退款政策是怎样的？"
 
-AI 会自动：
-1. 识别需要查询知识库
-2. 调用 knowledge_search tool
-3. 使用向量搜索找到最相关的 FAQ
-4. 基于搜索结果生成回复
+AI 工作流程：
+1. 第一次 LLM 调用：识别需要查询知识库 → tool_call: knowledge_search
+2. 执行 knowledge_search：向量搜索 → 返回最相关的 3 条 FAQ
+3. 第二次 LLM 调用：基于工具结果生成最终回复
+4. 返回给用户
 ```
 
 ---
@@ -90,28 +100,36 @@ Admin 创建 FAQ
 更新 faqs.embedding
 ```
 
-### AI 对话流程
+### AI 对话流程（完整 Agent 闭环）
 
 ```
 用户: "退款怎么办理？"
   ↓
 Agent Runtime
   ↓
+第一次 LLM 调用（带 tools）
+  ↓
 AI 判断：需要查询知识库
   ↓
-调用 knowledge_search tool
+返回 tool_call: knowledge_search(query="退款怎么办理")
   ↓
-生成查询向量 (如果有 JINA_API_KEY)
+执行 knowledge_search tool
+  ├─ 生成查询向量 (如果有 JINA_API_KEY)
+  ├─ pgvector 向量相似度搜索
+  │   SELECT * FROM faqs
+  │   WHERE embedding IS NOT NULL
+  │   ORDER BY embedding <=> query_vector
+  │   LIMIT 3
+  └─ 返回最相关的 3 条 FAQ
   ↓
-pgvector 向量相似度搜索
-SELECT * FROM faqs
-WHERE embedding IS NOT NULL
-ORDER BY embedding <=> query_vector
-LIMIT 3
+第二次 LLM 调用
+  ├─ history: 原始对话历史
+  ├─ 新消息: "查询结果：[Tool: knowledge_search] Q1:... A1:... Q2:..."
+  └─ 不带 tools（防止无限循环）
   ↓
-返回最相关的 3 条 FAQ
+AI 基于工具结果生成最终回复
   ↓
-AI 基于搜索结果生成回复
+返回给用户
 ```
 
 ---
@@ -236,26 +254,25 @@ docker compose exec postgres psql -U chatio -d chatio_hub -c \
 
 ### Phase 2（可选）
 
-1. **批量向量生成脚本**
-   ```bash
-   # 为历史 FAQ 生成 embedding
-   go run ./cmd/tools/generate_embeddings.go
-   ```
-
-2. **创建向量索引**（FAQ > 1000 条时）
+1. **创建向量索引**（FAQ > 1000 条时）
    ```sql
    CREATE INDEX faqs_embedding_idx ON faqs 
    USING hnsw (embedding vector_cosine_ops);
    ```
 
-3. **Reranker**（精度优化）
+2. **Reranker**（精度优化）
    - 第一阶段：向量召回 top 10
    - 第二阶段：Jina Reranker 重排序 → top 3
 
-4. **Admin 可视化**
+3. **Admin 可视化**
    - FAQ 详情页显示 embedding 状态
    - 显示相似 FAQ 推荐
    - 搜索效果测试工具
+
+4. **Agent Trace 记录**
+   - 记录每次工具调用的输入输出
+   - 可追踪 RAG 召回的 FAQ
+   - 分析工具调用成功率
 
 ---
 

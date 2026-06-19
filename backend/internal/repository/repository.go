@@ -189,6 +189,11 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_tickets_assigned ON tickets(assigned_to)`,
 		`CREATE INDEX IF NOT EXISTS idx_tickets_conversation ON tickets(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_tickets_created ON tickets(created_at DESC)`,
+		`CREATE EXTENSION IF NOT EXISTS vector`,
+		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding vector(768)`,
+		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_model TEXT`,
+		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_dimensions INT`,
+		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_updated_at TIMESTAMPTZ`,
 	}
 
 	for _, statement := range statements {

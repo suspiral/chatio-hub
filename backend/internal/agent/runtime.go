@@ -87,6 +87,9 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	}
 
 	var toolCalls []ToolCall
+	finalReply := resp.Content
+
+	// If AI returned tool calls, execute them and call LLM again with results
 	if resp.ToolCalls != nil && len(resp.ToolCalls) > 0 {
 		for _, tc := range resp.ToolCalls {
 			toolStart := time.Now()
@@ -104,6 +107,34 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			}
 			toolCalls = append(toolCalls, call)
 		}
+
+		// Build tool results message for second LLM call
+		var toolResultsText string
+		for _, tc := range toolCalls {
+			if tc.Output != nil {
+				toolResultsText += fmt.Sprintf("\n[Tool: %s]\n%s\n", tc.Name, tc.Output.Content)
+			}
+		}
+
+		// Second LLM call with tool results
+		if toolResultsText != "" {
+			history := r.convertHistory(agentCtx.RecentMessages)
+			history = append(history, ai.Message{Role: "user", Content: currentMsg.Content})
+			history = append(history, ai.Message{Role: "assistant", Content: "我需要查询相关信息..."})
+			history = append(history, ai.Message{Role: "user", Content: "查询结果：" + toolResultsText})
+
+			resp2, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
+				ProviderSettings: *settings,
+				SystemPrompt:     agentCtx.SystemPrompt,
+				FAQContext:       faqs,
+				History:          history,
+				CurrentMessage:   "请基于以上查询结果生成回复。",
+				Tools:            nil, // Don't allow tool calls in second round
+			})
+			if err == nil && resp2.Content != "" {
+				finalReply = resp2.Content
+			}
+		}
 	}
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -116,7 +147,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	}()
 
 	return &RunResult{
-		Reply:        resp.Content,
+		Reply:        finalReply,
 		ToolCalls:    toolCalls,
 		InputTokens:  resp.InputTokens,
 		OutputTokens: resp.OutputTokens,
