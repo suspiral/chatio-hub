@@ -31,6 +31,10 @@ export function AIProviders() {
   async function loadProvider() {
     try {
       const result = await api.getAIProviderSettings(ADMIN_TOKEN())
+      if (!result || !Array.isArray(result)) {
+        setForm({ enabled: true, timeout_seconds: 30 })
+        return
+      }
       const defaultProvider = result.find((p: any) => p.is_default) || result[0]
       if (defaultProvider) {
         setProvider(defaultProvider)
@@ -40,6 +44,7 @@ export function AIProviders() {
       }
     } catch (error) {
       console.error(t("errors.loadFailed"), error)
+      setForm({ enabled: true, timeout_seconds: 30 })
     }
   }
 
