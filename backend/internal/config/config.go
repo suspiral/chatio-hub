@@ -129,6 +129,19 @@ func (c Config) Validate() error {
 	} else if len(c.EncryptionKey) != 32 {
 		problems = append(problems, fmt.Sprintf("ENCRYPTION_KEY must be 32 bytes, got %d", len(c.EncryptionKey)))
 	}
+	// A wildcard CORS origin combined with Allow-Credentials: true lets any
+	// website make credentialed requests to the admin API. Require concrete
+	// hostnames in production.
+	if len(c.CORS.AllowedOrigins) == 0 {
+		problems = append(problems, "CORS_ALLOWED_ORIGINS must be set in production")
+	} else {
+		for _, o := range c.CORS.AllowedOrigins {
+			if o == "*" {
+				problems = append(problems, "CORS_ALLOWED_ORIGINS must not contain '*' in production; list concrete hostnames")
+				break
+			}
+		}
+	}
 
 	if len(problems) > 0 {
 		return fmt.Errorf("invalid production config: %s", strings.Join(problems, "; "))
