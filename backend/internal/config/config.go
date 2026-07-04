@@ -25,6 +25,7 @@ type Config struct {
 	CORS            CORSConfig
 	AdminToken      string
 	EncryptionKey   string
+	Embedding       EmbeddingConfig
 	ShutdownTimeout time.Duration
 }
 
@@ -42,6 +43,18 @@ type RedisConfig struct {
 
 type CORSConfig struct {
 	AllowedOrigins []string
+}
+
+// EmbeddingConfig selects the embedder provider and its parameters. Provider is
+// "jina" or "openai"; both also work against any OpenAI-compatible gateway via
+// BaseURL. Dimensions must match the pgvector column length, so changing it
+// requires reindexing the knowledge chunks.
+type EmbeddingConfig struct {
+	Provider   string
+	Model      string
+	Dimensions int
+	APIKey     string
+	BaseURL    string
 }
 
 func Load() Config {
@@ -63,6 +76,13 @@ func Load() Config {
 		},
 		AdminToken:      getEnv("ADMIN_TOKEN", defaultAdminToken),
 		EncryptionKey:   getEnv("ENCRYPTION_KEY", defaultEncryptionKey),
+		Embedding: EmbeddingConfig{
+			Provider:   getEnv("EMBEDDING_PROVIDER", "jina"),
+			Model:      getEnv("EMBEDDING_MODEL", ""),
+			Dimensions: getEnvInt("EMBEDDING_DIMENSIONS", 0),
+			APIKey:     getEnv("EMBEDDING_API_KEY", getEnv("JINA_API_KEY", "")),
+			BaseURL:    getEnv("EMBEDDING_BASE_URL", ""),
+		},
 		ShutdownTimeout: getDurationSeconds("SHUTDOWN_TIMEOUT_SECONDS", 10),
 	}
 }

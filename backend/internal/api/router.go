@@ -9,6 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"chatio-hub/backend/internal/config"
+	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/middleware"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/service"
@@ -22,6 +23,7 @@ type RouterConfig struct {
 	EncryptionKey string
 	Postgres      *pgxpool.Pool
 	Redis         *redis.Client
+	Embedder      embedding.Embedder
 	WSHub         *websocket.Hub
 }
 
@@ -43,11 +45,13 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	})
 	repos := repository.New(cfg.Postgres, cfg.EncryptionKey)
 	services := service.NewContainer(service.ContainerConfig{
-		Repos: repos,
-		Redis: cfg.Redis,
+		Repos:    repos,
+		Redis:    cfg.Redis,
+		Embedder: cfg.Embedder,
 	})
 	widgetHandler := NewWidgetHandler(services.Widget)
 	adminHandler := NewAdminHandler(services.Admin)
+	knowledgeHandler := NewKnowledgeHandler(services.Knowledge)
 
 	wsHub := cfg.WSHub
 	if wsHub == nil {
@@ -124,6 +128,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			admin.PUT("/ai-provider-settings", adminHandler.UpdateAIProviderSettings)
 			admin.POST("/ai-provider-settings/test", adminHandler.TestAIProvider)
 			admin.DELETE("/ai-provider-settings/:id", adminHandler.DeleteAIProviderSettings)
+
+			// Knowledge base: documents split into chunks for RAG retrieval.
+			admin.GET("/knowledge/documents", knowledgeHandler.ListDocuments)
+			admin.POST("/knowledge/documents", knowledgeHandler.CreateDocument)
+			admin.GET("/knowledge/documents/:id", knowledgeHandler.GetDocument)
+			admin.DELETE("/knowledge/documents/:id", knowledgeHandler.DeleteDocument)
+			admin.POST("/knowledge/documents/:id/reindex", knowledgeHandler.ReindexDocument)
+			admin.GET("/knowledge/documents/:id/chunks", knowledgeHandler.ListChunks)
 		}
 	}
 

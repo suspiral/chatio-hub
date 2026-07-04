@@ -76,6 +76,20 @@
     "keywordsPlaceholder": "关键词（用逗号分隔）",
     "noFaq": "暂无 FAQ",
     "saveFaq": "保存 FAQ",
+    "faqHint": "添加常见问题以辅助 AI 回答",
+    "faqTab": "FAQ",
+    "documentsTab": "文档",
+    "docTitlePlaceholder": "文档标题",
+    "docContentPlaceholder": "粘贴文档内容（markdown，按标题切分并自动向量化）...",
+    "uploadDoc": "上传文档",
+    "noDocs": "暂无文档",
+    "docsHint": "上传文档将自动切分并向量化，供 AI 检索",
+    "chunks": "切片",
+    "viewChunks": "查看切片",
+    "reindex": "重建索引",
+    "noChunks": "暂无切片",
+    "tokens": "字符",
+    "confirmDeleteDoc": "确定删除该文档及其切片？",
     "conversationsTitle": "会话列表",
     "conversationsSubtitle": "管理访客会话",
     "filterAll": "全部",
@@ -156,6 +170,7 @@
     "loadFailed": "加载管理数据失败。",
     "faqRequired": "问题和答案不能为空。",
     "saveFailed": "保存 FAQ 失败。",
-    "sendFailed": "发送消息失败。"
+    "sendFailed": "发送消息失败。",
+    "deleteFailed": "删除失败。"
   }
 }

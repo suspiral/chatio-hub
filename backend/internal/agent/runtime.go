@@ -8,6 +8,7 @@ import (
 
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/embedding"
+	"chatio-hub/backend/internal/rag"
 	"chatio-hub/backend/internal/repository"
 )
 
@@ -16,11 +17,11 @@ type Runtime struct {
 	aiProvider      ai.Provider
 	contextManager  *ContextManager
 	summarizer      *Summarizer
-	embeddingClient *embedding.JinaEmbedding
+	embeddingClient embedding.Embedder
 	maxToolCalls    int
 }
 
-func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingClient *embedding.JinaEmbedding) *Runtime {
+func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingClient embedding.Embedder) *Runtime {
 	return &Runtime{
 		repos:           repos,
 		aiProvider:      aiProvider,
@@ -41,7 +42,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	toolRegistry := NewToolRegistry()
 	toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
 	toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
-	toolRegistry.Register(NewKnowledgeSearchTool(r.repos, r.embeddingClient))
+	toolRegistry.Register(NewKnowledgeSearchTool(rag.NewRetriever(r.repos, r.embeddingClient)))
 
 	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
 	if err != nil {

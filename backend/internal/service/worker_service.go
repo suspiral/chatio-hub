@@ -29,7 +29,7 @@ type WorkerService struct {
 
 const maxAIReplyRetries = 3
 
-func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider, embeddingClient *embedding.JinaEmbedding) *WorkerService {
+func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider, embeddingClient embedding.Embedder) *WorkerService {
 	return &WorkerService{
 		repos:   repos,
 		queue:   aiQueue,

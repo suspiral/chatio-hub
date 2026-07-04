@@ -200,6 +200,38 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_model TEXT`,
 		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_dimensions INT`,
 		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_updated_at TIMESTAMPTZ`,
+		// Knowledge base: documents are split into chunks, each chunk embedded
+		// for vector retrieval. The embedding column length (768) must match the
+		// configured embedder's Dimensions(); switching models requires altering
+		// the column and reindexing.
+		`CREATE TABLE IF NOT EXISTS documents (
+			id TEXT PRIMARY KEY,
+			title TEXT NOT NULL,
+			source_type TEXT NOT NULL DEFAULT 'manual',
+			source_url TEXT NOT NULL DEFAULT '',
+			content TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'indexing',
+			chunk_count INT NOT NULL DEFAULT 0,
+			error TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_chunks (
+			id TEXT PRIMARY KEY,
+			document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+			content TEXT NOT NULL,
+			chunk_index INT NOT NULL,
+			token_count INT NOT NULL DEFAULT 0,
+			embedding vector(768),
+			embedding_model TEXT,
+			embedding_dimensions INT,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_document ON knowledge_chunks(document_id)`,
+		// HNSW gives sub-linear vector search; cosine distance matches the
+		// <=> operator used by SearchKnowledgeByVector.
+		`CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)`,
 	}
 
 	// Run all schema statements inside the transaction so a failure at

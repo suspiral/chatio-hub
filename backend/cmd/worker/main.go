@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"chatio-hub/backend/internal/config"
+	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/service"
 	"chatio-hub/backend/internal/storage"
@@ -42,9 +43,15 @@ func main() {
 		}
 	}()
 
+	embedder, err := embedding.NewFromConfig(cfg.Embedding)
+	if err != nil {
+		log.Fatalf("init embedder: %v", err)
+	}
+
 	services := service.NewContainer(service.ContainerConfig{
-		Repos: repos,
-		Redis: redisClient,
+		Repos:    repos,
+		Redis:    redisClient,
+		Embedder: embedder,
 	})
 	services.Worker.SetRedis(redisClient)
 

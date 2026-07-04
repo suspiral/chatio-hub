@@ -76,6 +76,20 @@
     "keywordsPlaceholder": "Keywords (comma separated)",
     "noFaq": "No FAQs yet",
     "saveFaq": "Save FAQ",
+    "faqHint": "Add common questions to help the AI answer.",
+    "faqTab": "FAQ",
+    "documentsTab": "Documents",
+    "docTitlePlaceholder": "Document title",
+    "docContentPlaceholder": "Paste document content (markdown, split by headings and auto-embedded)...",
+    "uploadDoc": "Upload document",
+    "noDocs": "No documents",
+    "docsHint": "Uploaded docs are auto-chunked and embedded for AI retrieval.",
+    "chunks": "chunks",
+    "viewChunks": "View chunks",
+    "reindex": "Reindex",
+    "noChunks": "No chunks",
+    "tokens": "tokens",
+    "confirmDeleteDoc": "Delete this document and its chunks?",
     "conversationsTitle": "Conversations",
     "conversationsSubtitle": "Manage visitor conversations",
     "filterAll": "All",
@@ -156,6 +170,7 @@
     "loadFailed": "Failed to load admin data.",
     "faqRequired": "Question and answer are required.",
     "saveFailed": "Failed to save FAQ.",
-    "sendFailed": "Failed to send message."
+    "sendFailed": "Failed to send message.",
+    "deleteFailed": "Failed to delete."
   }
 }

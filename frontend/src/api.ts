@@ -33,6 +33,28 @@ export type FAQ = {
   priority: number;
 };
 
+export type Document = {
+  id: string;
+  title: string;
+  source_type: string;
+  source_url?: string;
+  content?: string;
+  status: string; // indexing | indexed | failed
+  chunk_count: number;
+  error?: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type KnowledgeChunk = {
+  id: string;
+  document_id: string;
+  content: string;
+  chunk_index: number;
+  token_count: number;
+  created_at: string;
+};
+
 export type Conversation = {
   id: string;
   visitor_id: string;
@@ -140,6 +162,34 @@ export const api = {
       method: "POST",
       headers: adminHeaders(token),
       body: JSON.stringify(payload),
+    }),
+  // Knowledge base (document + chunk RAG)
+  listDocuments: (token: string, status?: string) =>
+    request<{ items: Document[]; total: number }>(
+      `/api/admin/knowledge/documents${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      { headers: adminHeaders(token) },
+    ),
+  createDocument: (token: string, payload: { title: string; content: string; source_type?: string; source_url?: string }) =>
+    request<Document>("/api/admin/knowledge/documents", {
+      method: "POST",
+      headers: adminHeaders(token),
+      body: JSON.stringify(payload),
+    }),
+  getDocument: (token: string, id: string) =>
+    request<Document>(`/api/admin/knowledge/documents/${id}`, { headers: adminHeaders(token) }),
+  deleteDocument: (token: string, id: string) =>
+    request<{ deleted: boolean }>(`/api/admin/knowledge/documents/${id}`, {
+      method: "DELETE",
+      headers: adminHeaders(token),
+    }),
+  reindexDocument: (token: string, id: string) =>
+    request<Document>(`/api/admin/knowledge/documents/${id}/reindex`, {
+      method: "POST",
+      headers: adminHeaders(token),
+    }),
+  listChunks: (token: string, id: string) =>
+    request<{ items: KnowledgeChunk[] }>(`/api/admin/knowledge/documents/${id}/chunks`, {
+      headers: adminHeaders(token),
     }),
   listConversations: (token: string, params?: { keyword?: string; status?: string }) => {
     const query = new URLSearchParams()

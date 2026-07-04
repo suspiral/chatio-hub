@@ -19,10 +19,10 @@ import (
 type AdminService struct {
 	repos           *repository.Repository
 	redis           *redis.Client
-	embeddingClient *embedding.JinaEmbedding
+	embeddingClient embedding.Embedder
 }
 
-func NewAdminService(repos *repository.Repository, redis *redis.Client, embeddingClient *embedding.JinaEmbedding) *AdminService {
+func NewAdminService(repos *repository.Repository, redis *redis.Client, embeddingClient embedding.Embedder) *AdminService {
 	return &AdminService{
 		repos:           repos,
 		redis:           redis,

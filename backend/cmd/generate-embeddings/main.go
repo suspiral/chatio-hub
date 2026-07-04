@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"log"
-	"os"
 
+	"chatio-hub/backend/internal/config"
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/storage"
@@ -12,15 +12,11 @@ import (
 
 func main() {
 	ctx := context.Background()
+	cfg := config.Load()
 
-	dsn := os.Getenv("POSTGRES_DSN")
+	dsn := cfg.PostgresDSN
 	if dsn == "" {
 		dsn = "postgres://chatio:chatio@localhost:5432/chatio_hub?sslmode=disable"
-	}
-
-	jinaKey := os.Getenv("JINA_API_KEY")
-	if jinaKey == "" {
-		log.Fatal("JINA_API_KEY is required")
 	}
 
 	db, err := storage.NewPostgresPool(ctx, dsn)
@@ -29,8 +25,17 @@ func main() {
 	}
 	defer db.Close()
 
+	// Uses the same provider/dimension config as the running server so FAQ
+	// embeddings stay consistent with the knowledge_chunks index.
+	embClient, err := embedding.NewFromConfig(cfg.Embedding)
+	if err != nil {
+		log.Fatalf("init embedder: %v", err)
+	}
+	if embClient == nil {
+		log.Fatal("embedding not configured (set EMBEDDING_API_KEY / EMBEDDING_PROVIDER)")
+	}
+
 	repos := repository.New(db, "")
-	embClient := embedding.NewJinaEmbedding(jinaKey, 768)
 
 	rows, err := db.Query(ctx, `
 		SELECT id, question, answer
@@ -65,7 +70,8 @@ func main() {
 		return
 	}
 
-	log.Printf("generating embeddings for %d faqs...", len(faqs))
+	log.Printf("generating embeddings for %d faqs (model=%s dim=%d)...",
+		len(faqs), embClient.ModelName(), embClient.Dimensions())
 
 	successCount := 0
 	failCount := 0
@@ -79,7 +85,7 @@ func main() {
 			continue
 		}
 
-		if err := repos.UpdateFAQEmbedding(ctx, f.ID, vec, "jina-embeddings-v3", len(vec)); err != nil {
+		if err := repos.UpdateFAQEmbedding(ctx, f.ID, vec, embClient.ModelName(), embClient.Dimensions()); err != nil {
 			log.Printf("update embedding failed for faq %s: %v", f.ID, err)
 			failCount++
 			continue

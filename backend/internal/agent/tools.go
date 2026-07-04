@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
-	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/model"
+	"chatio-hub/backend/internal/rag"
 	"chatio-hub/backend/internal/repository"
 )
 
@@ -152,15 +153,11 @@ func (t *TicketTool) Execute(ctx context.Context, input json.RawMessage) (*ToolR
 }
 
 type KnowledgeSearchTool struct {
-	repos           *repository.Repository
-	embeddingClient *embedding.JinaEmbedding
+	retriever *rag.Retriever
 }
 
-func NewKnowledgeSearchTool(repos *repository.Repository, embeddingClient *embedding.JinaEmbedding) *KnowledgeSearchTool {
-	return &KnowledgeSearchTool{
-		repos:           repos,
-		embeddingClient: embeddingClient,
-	}
+func NewKnowledgeSearchTool(retriever *rag.Retriever) *KnowledgeSearchTool {
+	return &KnowledgeSearchTool{retriever: retriever}
 }
 
 func (t *KnowledgeSearchTool) Name() string {
@@ -168,7 +165,7 @@ func (t *KnowledgeSearchTool) Name() string {
 }
 
 func (t *KnowledgeSearchTool) Description() string {
-	return "搜索知识库获取相关FAQ。适用场景：1) 用户询问产品/服务相关问题 2) 需要查询政策/规则 3) 常见问题解答。"
+	return "搜索知识库获取相关文档片段。适用场景：1) 用户询问产品/服务相关问题 2) 需要查询政策/规则 3) 常见问题解答。返回结果会标注来源文档与片段,可在回复中引用。"
 }
 
 func (t *KnowledgeSearchTool) Schema() json.RawMessage {
@@ -191,50 +188,33 @@ func (t *KnowledgeSearchTool) Execute(ctx context.Context, input json.RawMessage
 	if err := json.Unmarshal(input, &req); err != nil {
 		return &ToolResult{Success: false, Content: "参数解析失败"}, nil
 	}
-
 	if req.Query == "" {
 		return &ToolResult{Success: false, Content: "请提供搜索关键词"}, nil
 	}
-
-	var faqs []model.FAQ
-	var searchMethod string
-	var err error
-
-	// Try vector search if embedding client available
-	if t.embeddingClient != nil {
-		vec, embErr := t.embeddingClient.Embed(ctx, req.Query)
-		if embErr == nil {
-			faqs, err = t.repos.SearchFAQsByVector(ctx, vec, 3)
-			searchMethod = "vector"
-		}
+	if t.retriever == nil {
+		return &ToolResult{Success: false, Content: "知识库检索未配置"}, nil
 	}
 
-	// Fallback to keyword search
-	if searchMethod == "" || err != nil {
-		faqs, err = t.repos.SearchFAQs(ctx, req.Query, 3)
-		searchMethod = "keyword"
-	}
-
+	// Hybrid retrieval: vector + keyword fused via RRF, with a similarity
+	// threshold so irrelevant chunks are filtered out.
+	results, err := t.retriever.Retrieve(ctx, req.Query, 5)
 	if err != nil {
 		return &ToolResult{Success: false, Content: "知识库搜索失败"}, nil
 	}
-
-	if len(faqs) == 0 {
+	if len(results) == 0 {
 		return &ToolResult{
 			Success: true,
-			Content: "未找到相关FAQ，建议转人工处理或创建工单。",
+			Content: "未找到相关知识。建议转人工处理或创建工单。",
 		}, nil
 	}
 
-	// Format results
-	var content string
-	content = fmt.Sprintf("找到 %d 条相关FAQ（%s搜索）：\n\n", len(faqs), searchMethod)
-	for i, faq := range faqs {
-		content += fmt.Sprintf("%d. Q: %s\n   A: %s\n\n", i+1, faq.Question, faq.Answer)
+	// Format with provenance so the model can cite the source document and slice.
+	var b strings.Builder
+	fmt.Fprintf(&b, "找到 %d 条相关知识片段：\n\n", len(results))
+	for i, r := range results {
+		fmt.Fprintf(&b, "%d. [来源：《%s》第 %d 段 | 匹配方式：%s]\n%s\n\n",
+			i+1, r.DocumentTitle, r.ChunkIndex+1, r.Source, r.Content)
 	}
-
-	return &ToolResult{
-		Success: true,
-		Content: content,
-	}, nil
+	b.WriteString("请在回复中基于以上片段作答,并在合适处引用来源。")
+	return &ToolResult{Success: true, Content: b.String()}, nil
 }

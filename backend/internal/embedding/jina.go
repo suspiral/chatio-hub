@@ -27,6 +27,14 @@ func NewJinaEmbedding(apiKey string, dimensions int) *JinaEmbedding {
 	}
 }
 
+func (e *JinaEmbedding) ModelName() string {
+	return e.model
+}
+
+func (e *JinaEmbedding) Dimensions() int {
+	return e.dimensions
+}
+
 func (e *JinaEmbedding) Embed(ctx context.Context, text string) ([]float32, error) {
 	reqBody := map[string]interface{}{
 		"model":      e.model,

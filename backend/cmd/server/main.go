@@ -13,6 +13,7 @@ import (
 
 	"chatio-hub/backend/internal/api"
 	"chatio-hub/backend/internal/config"
+	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/storage"
 )
@@ -52,6 +53,11 @@ func main() {
 		}
 	}()
 
+	embedder, err := embedding.NewFromConfig(cfg.Embedding)
+	if err != nil {
+		log.Fatalf("init embedder: %v", err)
+	}
+
 	// The HTTP server owns public/admin APIs; background AI work is handled by worker.
 	router := api.NewRouter(api.RouterConfig{
 		App:           cfg.App,
@@ -60,6 +66,7 @@ func main() {
 		EncryptionKey: cfg.EncryptionKey,
 		Postgres:      postgresPool,
 		Redis:         redisClient,
+		Embedder:      embedder,
 	})
 
 	server := &http.Server{
