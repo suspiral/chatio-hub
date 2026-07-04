@@ -15,7 +15,6 @@ type Runtime struct {
 	aiProvider      ai.Provider
 	contextManager  *ContextManager
 	summarizer      *Summarizer
-	toolRegistry    *ToolRegistry
 	embeddingClient *embedding.JinaEmbedding
 	maxToolCalls    int
 }
@@ -26,16 +25,22 @@ func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingC
 		aiProvider:      aiProvider,
 		contextManager:  NewContextManager(),
 		summarizer:      NewSummarizer(repos, aiProvider),
-		toolRegistry:    NewToolRegistry(),
 		embeddingClient: embeddingClient,
-		maxToolCalls:    3,
+		// maxToolCalls bounds the number of tool-execution rounds so a model that
+		// keeps requesting tools cannot drive the loop forever. The model is still
+		// allowed one final answer-producing call after the budget is exhausted.
+		maxToolCalls: 3,
 	}
 }
 
 func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
-	r.toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
-	r.toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
-	r.toolRegistry.Register(NewKnowledgeSearchTool(r.repos, r.embeddingClient))
+	// Per-run tool registry so concurrent HandleTask calls (main loop + pending
+	// recovery) cannot race on a shared map. Each tool carries its own
+	// conversationID, so a fresh registry per Run is the correct scope.
+	toolRegistry := NewToolRegistry()
+	toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
+	toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
+	toolRegistry.Register(NewKnowledgeSearchTool(r.repos, r.embeddingClient))
 
 	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
 	if err != nil {
@@ -74,26 +79,67 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	}
 
 	start := time.Now()
-	resp, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
-		ProviderSettings: *settings,
-		SystemPrompt:     agentCtx.SystemPrompt,
-		FAQContext:       faqs,
-		History:          r.convertHistory(agentCtx.RecentMessages),
-		CurrentMessage:   currentMsg.Content,
-		Tools:            r.toolRegistry.ToOpenAITools(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("ai generate: %w", err)
-	}
 
-	var toolCalls []ToolCall
-	finalReply := resp.Content
+	// Seed history with prior turns plus the current visitor message. Each loop
+	// round appends the assistant's tool_calls message and one tool-role message
+	// per result, in the OpenAI chat-completions shape so the model can attribute
+	// which result came from which call.
+	history := r.convertHistory(agentCtx.RecentMessages)
+	history = append(history, ai.Message{Role: "user", Content: currentMsg.Content})
 
-	// If AI returned tool calls, execute them and call LLM again with results
-	if resp.ToolCalls != nil && len(resp.ToolCalls) > 0 {
-		for _, tc := range resp.ToolCalls {
+	tools := toolRegistry.ToOpenAITools()
+
+	var allToolCalls []ToolCall
+	var finalReply string
+	var inputTokens, outputTokens int
+
+	for iter := 0; ; iter++ {
+		resp, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
+			ProviderSettings: *settings,
+			SystemPrompt:     agentCtx.SystemPrompt,
+			FAQContext:       faqs,
+			History:          history,
+			// CurrentMessage is empty: the user turn is already the last entry in
+			// History so tool results can be appended behind it verbatim.
+			CurrentMessage: "",
+			Tools:          tools,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("ai generate (round %d): %w", iter, err)
+		}
+		inputTokens = resp.InputTokens
+		outputTokens = resp.OutputTokens
+		finalReply = resp.Content
+
+		// No tool calls means the model produced its final answer; stop.
+		if len(resp.ToolCalls) == 0 {
+			break
+		}
+		// Budget exhausted: stop requesting tools and use the last reply.
+		if iter >= r.maxToolCalls {
+			break
+		}
+
+		// Echo the assistant's tool_calls back as a message. Synthesize IDs for
+		// providers that don't return one (OpenAI does, others may not).
+		assistantCalls := make([]ai.ToolCall, len(resp.ToolCalls))
+		for i, tc := range resp.ToolCalls {
+			id := tc.ID
+			if id == "" {
+				id = fmt.Sprintf("call_%d_%d", iter, i)
+			}
+			assistantCalls[i] = ai.ToolCall{ID: id, Name: tc.Name, Arguments: tc.Arguments}
+		}
+		history = append(history, ai.Message{
+			Role:      "assistant",
+			Content:   resp.Content,
+			ToolCalls: assistantCalls,
+		})
+
+		// Execute each tool call and append its result as a tool-role message.
+		for i, tc := range resp.ToolCalls {
 			toolStart := time.Now()
-			result, toolErr := r.toolRegistry.Execute(ctx, tc.Name, tc.Arguments)
+			result, toolErr := toolRegistry.Execute(ctx, tc.Name, tc.Arguments)
 			latency := int(time.Since(toolStart).Milliseconds())
 
 			call := ToolCall{
@@ -105,35 +151,22 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			if toolErr != nil {
 				call.Error = toolErr.Error()
 			}
-			toolCalls = append(toolCalls, call)
-		}
+			allToolCalls = append(allToolCalls, call)
 
-		// Build tool results message for second LLM call
-		var toolResultsText string
-		for _, tc := range toolCalls {
-			if tc.Output != nil {
-				toolResultsText += fmt.Sprintf("\n[Tool: %s]\n%s\n", tc.Name, tc.Output.Content)
+			// OpenAI requires a non-empty content string on tool messages.
+			toolContent := ""
+			if result != nil && result.Content != "" {
+				toolContent = result.Content
+			} else if toolErr != nil {
+				toolContent = "error: " + toolErr.Error()
+			} else {
+				toolContent = "ok"
 			}
-		}
-
-		// Second LLM call with tool results
-		if toolResultsText != "" {
-			history := r.convertHistory(agentCtx.RecentMessages)
-			history = append(history, ai.Message{Role: "user", Content: currentMsg.Content})
-			history = append(history, ai.Message{Role: "assistant", Content: "我需要查询相关信息..."})
-			history = append(history, ai.Message{Role: "user", Content: "查询结果：" + toolResultsText})
-
-			resp2, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
-				ProviderSettings: *settings,
-				SystemPrompt:     agentCtx.SystemPrompt,
-				FAQContext:       faqs,
-				History:          history,
-				CurrentMessage:   "请基于以上查询结果生成回复。",
-				Tools:            nil, // Don't allow tool calls in second round
+			history = append(history, ai.Message{
+				Role:       "tool",
+				Content:    toolContent,
+				ToolCallID: assistantCalls[i].ID,
 			})
-			if err == nil && resp2.Content != "" {
-				finalReply = resp2.Content
-			}
 		}
 	}
 
@@ -148,9 +181,9 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 
 	return &RunResult{
 		Reply:        finalReply,
-		ToolCalls:    toolCalls,
-		InputTokens:  resp.InputTokens,
-		OutputTokens: resp.OutputTokens,
+		ToolCalls:    allToolCalls,
+		InputTokens:  inputTokens,
+		OutputTokens: outputTokens,
 		LatencyMS:    latencyMS,
 		Error:        nil,
 	}, nil

@@ -18,12 +18,20 @@ import (
 
 type Message struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content string `json:"content,omitempty"`
+	// ToolCalls carries the assistant's tool call requests. Only set on
+	// assistant messages that requested tool execution. The runtime echoes these
+	// back into the next request so the model can attribute results.
+	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
+	// ToolCallID ties a tool-role message to the assistant tool call it answers.
+	// Required by the OpenAI chat completions API for role="tool" messages.
+	ToolCallID string `json:"tool_call_id,omitempty"`
 }
 
 type ToolCall struct {
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
+	ID        string          `json:"id,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
 }
 
 type GenerateReplyRequest struct {
@@ -167,7 +175,12 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 	// to be sent as a normal chat message list.
 	messages := []Message{{Role: "system", Content: buildSystemPrompt(req)}}
 	messages = append(messages, req.History...)
-	messages = append(messages, Message{Role: "user", Content: req.CurrentMessage})
+	// When the runtime drives a multi-turn tool loop it puts the user message
+	// (plus assistant tool_calls and tool results) into History and leaves
+	// CurrentMessage empty. Only append a fresh user turn when one is supplied.
+	if req.CurrentMessage != "" {
+		messages = append(messages, Message{Role: "user", Content: req.CurrentMessage})
+	}
 
 	body := map[string]any{
 		"model":    settings.Model,
@@ -203,6 +216,7 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 			Message struct {
 				Content   string `json:"content"`
 				ToolCalls []struct {
+					ID       string `json:"id"`
 					Function struct {
 						Name      string `json:"name"`
 						Arguments string `json:"arguments"`
@@ -226,6 +240,7 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 	if parsed.Choices[0].Message.ToolCalls != nil {
 		for _, tc := range parsed.Choices[0].Message.ToolCalls {
 			toolCalls = append(toolCalls, ToolCall{
+				ID:        tc.ID,
 				Name:      tc.Function.Name,
 				Arguments: json.RawMessage(tc.Function.Arguments),
 			})
@@ -261,15 +276,23 @@ func callAnthropic(ctx context.Context, req GenerateReplyRequest) (*GenerateRepl
 	// Build messages list (without system message)
 	messages := make([]map[string]string, 0, len(req.History)+1)
 	for _, msg := range req.History {
+		// Anthropic has its own tool API which this MVP does not exercise; skip
+		// any tool-role messages defensively (they only appear when a provider
+		// that supports tools was used earlier in the same conversation).
+		if msg.Role == "tool" {
+			continue
+		}
 		messages = append(messages, map[string]string{
 			"role":    msg.Role,
 			"content": msg.Content,
 		})
 	}
-	messages = append(messages, map[string]string{
-		"role":    "user",
-		"content": req.CurrentMessage,
-	})
+	if req.CurrentMessage != "" {
+		messages = append(messages, map[string]string{
+			"role":    "user",
+			"content": req.CurrentMessage,
+		})
+	}
 
 	body := map[string]any{
 		"model":      settings.Model,
@@ -353,6 +376,9 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 		} else if role == "system" {
 			// Gemini doesn't support system role in history, skip it
 			continue
+		} else if role == "tool" {
+			// Gemini tool results use a different shape; skip defensively.
+			continue
 		}
 		contents = append(contents, map[string]any{
 			"role": role,
@@ -361,12 +387,14 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 			},
 		})
 	}
-	contents = append(contents, map[string]any{
-		"role": "user",
-		"parts": []map[string]string{
-			{"text": req.CurrentMessage},
-		},
-	})
+	if req.CurrentMessage != "" {
+		contents = append(contents, map[string]any{
+			"role": "user",
+			"parts": []map[string]string{
+				{"text": req.CurrentMessage},
+			},
+		})
+	}
 
 	body := map[string]any{
 		"contents": contents,

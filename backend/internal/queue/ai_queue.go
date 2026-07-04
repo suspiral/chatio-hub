@@ -63,6 +63,29 @@ func TaskFromMessage(message redis.XMessage) AIReplyTask {
 	}
 }
 
+// ClaimPending reclaims messages that have been pending (delivered but not
+// ACKed) for longer than minIdle. This is the recovery path for tasks whose
+// consumer crashed or was restarted mid-processing: the worker re-delivers them
+// to itself and re-runs HandleTask. Idempotency is enforced downstream by
+// AssistantReplyExists, so a duplicate delivery is safe.
+//
+// It returns at most `count` messages per call; the caller loops until it gets
+// an empty slice to drain a large backlog.
+func (q *AIQueue) ClaimPending(ctx context.Context, consumer string, minIdle time.Duration, count int64) ([]redis.XMessage, error) {
+	claimed, _, err := q.redis.XAutoClaim(ctx, &redis.XAutoClaimArgs{
+		Stream:   AIReplyStream,
+		Group:    AIWorkerGroup,
+		Consumer: consumer,
+		MinIdle:  minIdle,
+		Start:    "0-0",
+		Count:    count,
+	}).Result()
+	if err != nil && err != redis.Nil {
+		return nil, fmt.Errorf("auto-claim pending ai tasks: %w", err)
+	}
+	return claimed, nil
+}
+
 func valueAsString(value any) string {
 	if value == nil {
 		return ""

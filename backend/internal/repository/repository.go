@@ -471,7 +471,17 @@ func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*mod
 	if msg.Status == "" {
 		msg.Status = model.MessageStatusSent
 	}
-	row := r.db.QueryRow(ctx, `
+
+	// Insert the message and update the conversation's status/last_message_at in
+	// a single transaction so a crash between the two statements cannot leave a
+	// persisted message with a stale conversation row.
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin message tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	row := tx.QueryRow(ctx, `
 		INSERT INTO messages (
 			id, conversation_id, sender_type, content, status, external_id, reply_to_message_id
 		)
@@ -484,18 +494,21 @@ func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*mod
 
 	created, err := scanMessage(row)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("insert message: %w", err)
 	}
 
-	_, err = r.db.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		UPDATE conversations
 		SET status = $2, last_message_at = $3, updated_at = now()
 		WHERE id = $1
 	`, created.ConversationID, conversationStatusAfterMessage(created.SenderType), created.CreatedAt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("update conversation after message: %w", err)
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit message tx: %w", err)
+	}
 	return created, nil
 }
 
@@ -506,8 +519,14 @@ func (r *Repository) CreateVisitorMessage(ctx context.Context, msg model.Message
 	msg.SenderType = model.MessageSenderVisitor
 	msg.Status = model.MessageStatusSent
 
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin visitor message tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
 	created := &model.Message{}
-	err := r.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO messages (id, conversation_id, sender_type, content, status, external_id, reply_to_message_id, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
 		ON CONFLICT (conversation_id, external_id) WHERE external_id IS NOT NULL
@@ -518,18 +537,21 @@ func (r *Repository) CreateVisitorMessage(ctx context.Context, msg model.Message
 		&created.Status, &created.ExternalID, &created.ReplyToMessageID, &created.CreatedAt, &created.UpdatedAt,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("insert visitor message: %w", err)
 	}
 
-	_, err = r.db.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		UPDATE conversations
 		SET status = $2, last_message_at = $3, updated_at = now()
 		WHERE id = $1
 	`, created.ConversationID, targetStatus, created.CreatedAt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("update conversation after visitor message: %w", err)
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit visitor message tx: %w", err)
+	}
 	return created, nil
 }
 
@@ -538,8 +560,14 @@ func (r *Repository) CreateAdminMessage(ctx context.Context, msg model.Message) 
 	msg.SenderType = model.MessageSenderAdmin
 	msg.Status = model.MessageStatusSent
 
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin admin message tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
 	created := &model.Message{}
-	err := r.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO messages (id, conversation_id, sender_type, content, status, external_id, reply_to_message_id, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
 		RETURNING id, conversation_id, sender_type, content, status, external_id, reply_to_message_id, created_at, updated_at
@@ -548,18 +576,21 @@ func (r *Repository) CreateAdminMessage(ctx context.Context, msg model.Message) 
 		&created.Status, &created.ExternalID, &created.ReplyToMessageID, &created.CreatedAt, &created.UpdatedAt,
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("insert admin message: %w", err)
 	}
 
-	_, err = r.db.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		UPDATE conversations
 		SET status = $2, last_message_at = $3, updated_at = now()
 		WHERE id = $1
 	`, created.ConversationID, model.ConversationStatusHumanActive, created.CreatedAt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("update conversation after admin message: %w", err)
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit admin message tx: %w", err)
+	}
 	return created, nil
 }
 

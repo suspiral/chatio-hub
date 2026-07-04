@@ -51,6 +51,11 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 		"consumer", consumer,
 	)
 
+	// pendingMinIdle: only reclaim tasks that have been stuck in the pending
+	// entries list longer than this. Set well above the slowest expected model
+	// call so we don't steal work an in-flight consumer is still processing.
+	const pendingMinIdle = 60 * time.Second
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -58,13 +63,19 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 		default:
 		}
 
+		// Drain any stuck pending tasks first. XAutoClaim returns instantly when
+		// there is nothing to reclaim, so this is cheap between blocking reads.
+		s.recoverPendingMessages(ctx, redisClient, consumer, pendingMinIdle)
+
 		streams, err := redisClient.XReadGroup(ctx, &redis.XReadGroupArgs{
 			Group:    queue.AIWorkerGroup,
 			Consumer: consumer,
 			Streams:  []string{queue.AIReplyStream, ">"},
 			Count:    1,
-			// Blocking keeps the loop idle without busy polling when there is no work.
-			Block: 5 * time.Second,
+			// Shorter than the pending recovery interval so we wake up to reclaim
+			// stuck tasks even when no new messages arrive. Blocking keeps the
+			// loop idle without busy polling.
+			Block: 2 * time.Second,
 		}).Result()
 		if err != nil {
 			if err == redis.Nil {
@@ -117,6 +128,52 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 						"err", err,
 					)
 				}
+			}
+		}
+	}
+}
+
+// recoverPendingMessages re-delivers stuck pending tasks to this consumer and
+// re-runs them. It loops until XAutoClaim returns nothing, draining a backlog
+// in one pass. A failure during handling leaves the message pending (not ACKed)
+// so it will be retried again on the next recovery pass after minIdle.
+func (s *WorkerService) recoverPendingMessages(ctx context.Context, redisClient *redis.Client, consumer string, minIdle time.Duration) {
+	for {
+		claimed, err := s.queue.ClaimPending(ctx, consumer, minIdle, 10)
+		if err != nil {
+			slog.Warn("claim pending ai tasks failed", "consumer", consumer, "err", err)
+			return
+		}
+		if len(claimed) == 0 {
+			return
+		}
+		for _, message := range claimed {
+			task := queue.TaskFromMessage(message)
+			slog.Info("reclaiming stuck ai task",
+				"stream_id", message.ID,
+				"task_id", task.TaskID,
+				"conversation_id", task.ConversationID,
+				"message_id", task.MessageID,
+				"retry_count", task.RetryCount,
+				"consumer", consumer,
+			)
+			if err := s.HandleTask(ctx, task); err != nil {
+				slog.Error("handle reclaimed ai task failed",
+					"task_id", task.TaskID,
+					"conversation_id", task.ConversationID,
+					"message_id", task.MessageID,
+					"err", err,
+				)
+				// Leave un-ACKed; it stays pending and will be retried on the
+				// next recovery pass.
+				continue
+			}
+			if err := redisClient.XAck(ctx, queue.AIReplyStream, queue.AIWorkerGroup, message.ID).Err(); err != nil {
+				slog.Error("ack reclaimed ai task failed",
+					"stream_id", message.ID,
+					"task_id", task.TaskID,
+					"err", err,
+				)
 			}
 		}
 	}
