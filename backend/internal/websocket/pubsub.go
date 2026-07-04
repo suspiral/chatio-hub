@@ -6,20 +6,18 @@ import (
 	"log"
 
 	"github.com/redis/go-redis/v9"
+
+	"chatio-hub/backend/internal/queue"
 )
 
-const MessagePushChannel = "chatio.message.push"
-
-type MessagePushEvent struct {
-	ConversationID string `json:"conversation_id"`
-	MessageID      string `json:"message_id"`
-	Content        string `json:"content"`
-	SenderType     string `json:"sender_type"`
-	CreatedAt      string `json:"created_at"`
-}
-
+// SubscribeToMessagePush listens on queue.MessagePushChannel for new-message
+// events published by any service (widget visitor path, admin path, worker AI
+// reply) and fans them out to the WS clients subscribed to that conversation.
+//
+// The payload is queue.MessagePushEvent — the same struct the producer
+// marshals — so the two sides cannot silently drift apart.
 func (h *Hub) SubscribeToMessagePush(ctx context.Context, redisClient *redis.Client) {
-	pubsub := redisClient.Subscribe(ctx, MessagePushChannel)
+	pubsub := redisClient.Subscribe(ctx, queue.MessagePushChannel)
 	defer pubsub.Close()
 
 	ch := pubsub.Channel()
@@ -28,7 +26,7 @@ func (h *Hub) SubscribeToMessagePush(ctx context.Context, redisClient *redis.Cli
 		case <-ctx.Done():
 			return
 		case msg := <-ch:
-			var event MessagePushEvent
+			var event queue.MessagePushEvent
 			if err := json.Unmarshal([]byte(msg.Payload), &event); err != nil {
 				log.Printf("unmarshal message push: %v", err)
 				continue

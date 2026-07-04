@@ -2,10 +2,11 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/rand"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -268,7 +269,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		if createErr != nil {
 			return createErr
 		}
-		s.publishMessagePush(ctx, assistantMsg)
+		PublishMessagePush(ctx, s.redis, assistantMsg)
 		slog.Info("ai reply generated",
 			"task_id", task.TaskID,
 			"conversation_id", task.ConversationID,
@@ -310,9 +311,34 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 	}
 
 	if runErr != nil {
+		// Permanent errors (auth/config/model-name) won't be fixed by retrying;
+		// sleeping through 3 backoffs only delays the fallback reply for nothing.
+		if !isRetryableRunErr(runErr) {
+			slog.Warn("ai task non-retryable error; creating fallback reply",
+				"task_id", task.TaskID,
+				"conversation_id", task.ConversationID,
+				"message_id", task.MessageID,
+				"err", runErr,
+			)
+			return s.createFallbackReply(ctx, task.MessageID, task.ConversationID)
+		}
 		if retryCount < maxAIReplyRetries {
 			task.RetryCount = strconv.Itoa(retryCount + 1)
-			// Re-enqueue a new task rather than sleeping inside the consumer loop.
+			// Exponential backoff with jitter before re-enqueueing so a 429/5xx
+			// from the provider gets breathing room. Jitter (±300ms) spreads
+			// concurrent retries apart — without it every retry-0 task lands at
+			// t+1s, retry-1 at t+3s, etc., producing synchronized spikes that
+			// re-trigger the very rate limit we're backing off from. We block
+			// here (not time.AfterFunc) because the worker is already in an error
+			// path; a few seconds of stall is preferable to a retry storm, and
+			// other workers keep draining the stream.
+			backoff := time.Duration(1<<retryCount) * time.Second // 1s, 2s, 4s
+			jitter := time.Duration(rand.Intn(601)-300) * time.Millisecond // ±300ms
+			select {
+			case <-time.After(backoff + jitter):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 			if enqueueErr := s.queue.Enqueue(ctx, task); enqueueErr != nil {
 				slog.Error("ai retry enqueue failed",
 					"task_id", task.TaskID,
@@ -380,34 +406,24 @@ func (s *WorkerService) createFallbackReply(ctx context.Context, messageID strin
 	return nil
 }
 
-func (s *WorkerService) publishMessagePush(ctx context.Context, msg *model.Message) {
-	if s.redis == nil {
-		return
+// isRetryableRunErr decides whether a failed AI run is worth retrying. Permanent
+// errors (bad auth, bad model name, unsupported provider) won't be fixed by a
+// retry — sleeping through the backoff only delays the fallback reply. This is
+// a heuristic on the error string because the runtime wraps the provider error;
+// a future refactor could expose a typed error from the ai package instead.
+func isRetryableRunErr(err error) bool {
+	if err == nil {
+		return true
 	}
-
-	event := map[string]any{
-		"conversation_id": msg.ConversationID,
-		"message_id":      msg.ID,
-		"content":         msg.Content,
-		"sender_type":     msg.SenderType,
-		"created_at":      msg.CreatedAt.Format(time.RFC3339),
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"401", "403", "unauthorized", "forbidden",
+		"api_key", "api key", "invalid_api_key",
+		"unsupported", "not found", "model_not_found",
+	} {
+		if strings.Contains(msg, marker) {
+			return false
+		}
 	}
-
-	payload, err := json.Marshal(event)
-	if err != nil {
-		slog.Error("marshal message push event failed",
-			"conversation_id", msg.ConversationID,
-			"message_id", msg.ID,
-			"err", err,
-		)
-		return
-	}
-
-	if err := s.redis.Publish(ctx, "chatio.message.push", payload).Err(); err != nil {
-		slog.Error("publish message push failed",
-			"conversation_id", msg.ConversationID,
-			"message_id", msg.ID,
-			"err", err,
-		)
-	}
+	return true
 }

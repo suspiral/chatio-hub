@@ -36,14 +36,20 @@ func NewID() string {
 }
 
 func (r *Repository) Migrate(ctx context.Context) error {
-	// Server and worker may start at the same time in Docker Compose.
-	// The advisory lock keeps schema creation serialized across processes.
-	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_lock(42424201)`); err != nil {
+	// pg_advisory_xact_lock is transaction-scoped: acquired and released with the
+	// transaction below, so it cannot leak onto an idle pooled connection the way
+	// the old session-scoped pg_advisory_lock did (Exec returns the connection to
+	// the pool still holding the lock, a later unlock on a different connection
+	// would be a no-op and the worker could hang waiting on the idle lock owner).
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin migration tx: %w", err)
+	}
+	defer tx.Rollback(ctx) // no-op after Commit; releases the xact lock too
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(42424201)`); err != nil {
 		return fmt.Errorf("acquire migration lock: %w", err)
 	}
-	defer func() {
-		_, _ = r.db.Exec(context.Background(), `SELECT pg_advisory_unlock(42424201)`)
-	}()
 
 	statements := []string{
 		`CREATE TABLE IF NOT EXISTS conversations (
@@ -196,10 +202,19 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_updated_at TIMESTAMPTZ`,
 	}
 
+	// Run all schema statements inside the transaction so a failure at
+	// statement N rolls back statements 1..N-1 too. Without this the DB could
+	// be left half-migrated and the next start would rely on IF NOT EXISTS to
+	// skip the done ones — which works for additive changes but breaks on any
+	// destructive/rename change.
 	for _, statement := range statements {
-		if _, err := r.db.Exec(ctx, statement); err != nil {
-			return fmt.Errorf("run migration: %w", err)
+		if _, err := tx.Exec(ctx, statement); err != nil {
+			return fmt.Errorf("run migration statement: %w", err)
 		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit migration tx: %w", err)
 	}
 
 	return r.seedDefaults(ctx)
@@ -1247,12 +1262,32 @@ func (r *Repository) ListTickets(ctx context.Context, page int, pageSize int, st
 	return items, total, rows.Err()
 }
 
+// allowedTicketColumns is the whitelist of columns UpdateTicket may set.
+// UpdateTicket takes a map whose keys become SQL column names; without this
+// allowlist any caller passing user-controlled keys would open a SQL injection
+// even though values stay parameterized.
+var allowedTicketColumns = map[string]bool{
+	"title":        true,
+	"description":  true,
+	"category":     true,
+	"priority":     true,
+	"status":       true,
+	"assigned_to":  true,
+	"assigned_at":  true,
+	"resolved_at":  true,
+	"resolved_by":  true,
+	"resolution":   true,
+}
+
 func (r *Repository) UpdateTicket(ctx context.Context, id string, updates map[string]interface{}) (*model.Ticket, error) {
 	sets := []string{"updated_at = now()"}
 	args := []interface{}{}
 	argIdx := 1
 
 	for k, v := range updates {
+		if !allowedTicketColumns[k] {
+			return nil, fmt.Errorf("update ticket: unknown column %q", k)
+		}
 		sets = append(sets, fmt.Sprintf("%s = $%d", k, argIdx))
 		args = append(args, v)
 		argIdx++
@@ -1279,7 +1314,10 @@ func scanTicket(row interface{ Scan(...interface{}) error }) (*model.Ticket, err
 
 func generateTicketNumber() string {
 	now := time.Now()
-	return fmt.Sprintf("T%d%02d%02d%05d", now.Year(), now.Month(), now.Day(), now.Unix()%100000)
+	// Date prefix keeps ticket numbers human-sortable; a UUID suffix removes the
+	// same-second collision the old Unix%100000 scheme had (the UNIQUE constraint
+	// used to turn that into a create failure under concurrency).
+	return fmt.Sprintf("T%04d%02d%02d%s", now.Year(), int(now.Month()), now.Day(), uuid.NewString()[:8])
 }
 
 func (r *Repository) GetConversationSummary(ctx context.Context, conversationID string) (*model.ConversationSummary, error) {

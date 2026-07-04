@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -209,13 +208,34 @@ func (s *AdminService) CreateTicket(ctx context.Context, ticket model.Ticket) (*
 }
 
 func (s *AdminService) UpdateTicketStatus(ctx context.Context, id string, status string) (*model.Ticket, error) {
+	if !isValidTicketStatus(status) {
+		return nil, fmt.Errorf("invalid ticket status: %s", status)
+	}
 	return s.repos.UpdateTicket(ctx, id, map[string]interface{}{"status": status})
+}
+
+// isValidTicketStatus is the whitelist for ticket status transitions, mirroring
+// the conversation status guard. Without it the admin API would persist any
+// arbitrary string into tickets.status.
+func isValidTicketStatus(status string) bool {
+	switch status {
+	case model.TicketStatusOpen,
+		model.TicketStatusInProgress,
+		model.TicketStatusResolved,
+		model.TicketStatusClosed:
+		return true
+	}
+	return false
 }
 
 func (s *AdminService) AssignTicket(ctx context.Context, id string, assignedTo string) (*model.Ticket, error) {
 	updates := map[string]interface{}{
 		"assigned_to": assignedTo,
-		"assigned_at": "now()",
+		// time.Time is marshalled by pgx into a proper timestamptz value. The old
+		// code passed the string "now()" as a parameter, which PG rejects with
+		// "invalid input syntax for type timestamp" because parameterized values
+		// are data, not SQL functions — so /tickets/:id/assign always 500'd.
+		"assigned_at": time.Now(),
 	}
 	return s.repos.UpdateTicket(ctx, id, updates)
 }
@@ -223,7 +243,7 @@ func (s *AdminService) AssignTicket(ctx context.Context, id string, assignedTo s
 func (s *AdminService) ResolveTicket(ctx context.Context, id string, resolvedBy string, resolution string) (*model.Ticket, error) {
 	updates := map[string]interface{}{
 		"status":      model.TicketStatusResolved,
-		"resolved_at": "now()",
+		"resolved_at": time.Now(),
 		"resolved_by": resolvedBy,
 		"resolution":  resolution,
 	}
@@ -251,7 +271,7 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 	}
 
 	// Publish message push event for WebSocket
-	s.publishMessagePush(ctx, msg)
+	PublishMessagePush(ctx, s.redis, msg)
 
 	return msg, nil
 }
@@ -267,36 +287,4 @@ func validateMessageContent(content string) error {
 		return fmt.Errorf("content must be 2000 characters or less")
 	}
 	return nil
-}
-
-func (s *AdminService) publishMessagePush(ctx context.Context, msg *model.Message) {
-	if s.redis == nil {
-		return
-	}
-
-	event := map[string]any{
-		"conversation_id": msg.ConversationID,
-		"message_id":      msg.ID,
-		"content":         msg.Content,
-		"sender_type":     msg.SenderType,
-		"created_at":      msg.CreatedAt.Format(time.RFC3339),
-	}
-
-	payload, err := json.Marshal(event)
-	if err != nil {
-		slog.Error("marshal admin message push event failed",
-			"conversation_id", msg.ConversationID,
-			"message_id", msg.ID,
-			"err", err,
-		)
-		return
-	}
-
-	if err := s.redis.Publish(ctx, "chatio.message.push", payload).Err(); err != nil {
-		slog.Error("publish admin message failed",
-			"conversation_id", msg.ConversationID,
-			"message_id", msg.ID,
-			"err", err,
-		)
-	}
 }

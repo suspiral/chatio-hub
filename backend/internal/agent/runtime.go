@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"chatio-hub/backend/internal/ai"
@@ -173,9 +174,22 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	latencyMS := int(time.Since(start).Milliseconds())
 
 	go func() {
-		should, _ := r.summarizer.ShouldSummarize(context.Background(), req.ConversationID)
-		if should {
-			_ = r.summarizer.GenerateSummary(context.Background(), req.ConversationID)
+		// Summary generation is best-effort and must never break the reply path,
+		// but the errors used to be silently dropped (`should, _ :=` and
+		// `_ = GenerateSummary`). After the ShouldSummarize fix they carry real
+		// signal (e.g. a DB outage), so log them instead of swallowing.
+		should, serr := r.summarizer.ShouldSummarize(context.Background(), req.ConversationID)
+		if serr != nil {
+			slog.Warn("check should summarize failed",
+				"conversation_id", req.ConversationID, "err", serr)
+			return
+		}
+		if !should {
+			return
+		}
+		if gerr := r.summarizer.GenerateSummary(context.Background(), req.ConversationID); gerr != nil {
+			slog.Warn("generate summary failed",
+				"conversation_id", req.ConversationID, "err", gerr)
 		}
 	}()
 

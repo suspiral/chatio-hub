@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/model"
@@ -34,15 +37,26 @@ func (s *Summarizer) ShouldSummarize(ctx context.Context, conversationID string)
 
 	summary, err := s.repos.GetConversationSummary(ctx, conversationID)
 	if err != nil {
-		return true, nil
+		// No existing summary means a fresh conversation that needs one. A real
+		// DB error must NOT be treated as "needs summarize" — that would call
+		// the LLM during a DB outage and compound the failure.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return true, nil
+		}
+		return false, fmt.Errorf("load summary: %w", err)
 	}
 
-	newMessageCount := 0
-	for _, msg := range messages {
+	// messages is ascending (oldest first, see repository ListRecentMessages
+	// ORDER BY created_at ASC). CoveredUntilMessageID is the newest message the
+	// last summary covered. Count the messages AFTER it (the new ones), not the
+	// ones before it — the old loop broke on the first match and counted the
+	// already-summarized prefix, triggering re-summary far too eagerly.
+	newMessageCount := len(messages) // covered id not in window → all are new
+	for i, msg := range messages {
 		if msg.ID == summary.CoveredUntilMessageID {
+			newMessageCount = len(messages) - i - 1
 			break
 		}
-		newMessageCount++
 	}
 
 	return newMessageCount >= 10, nil

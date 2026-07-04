@@ -239,7 +239,14 @@ func (h *AdminHandler) UpdateTicket(c *gin.Context) {
 	}
 
 	if err != nil {
-		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		errMsg := err.Error()
+		// Validation errors (invalid ticket status, unknown column) are client
+		// mistakes → 400, not 500. Mirrors the UpdateConversation handler.
+		if strings.Contains(errMsg, "invalid ticket status") || strings.Contains(errMsg, "unknown column") {
+			respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", errMsg)
+		} else {
+			respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", errMsg)
+		}
 		return
 	}
 	respondOK(c, item)
