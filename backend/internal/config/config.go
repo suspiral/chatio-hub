@@ -1,10 +1,20 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+)
+
+// These are the insecure development defaults. They exist purely so the project
+// runs out of the box with `docker-compose up` for local demos. Validate() rejects
+// them when APP_ENV=production so a misconfigured deploy fails fast instead of
+// silently using publicly-known secrets.
+const (
+	defaultAdminToken    = "dev-admin-token"
+	defaultEncryptionKey = "0123456789abcdef0123456789abcdef"
 )
 
 type Config struct {
@@ -51,8 +61,8 @@ func Load() Config {
 		CORS: CORSConfig{
 			AllowedOrigins: splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "*")),
 		},
-		AdminToken:      getEnv("ADMIN_TOKEN", "dev-admin-token"),
-		EncryptionKey:   getEnv("ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef"),
+		AdminToken:      getEnv("ADMIN_TOKEN", defaultAdminToken),
+		EncryptionKey:   getEnv("ENCRYPTION_KEY", defaultEncryptionKey),
 		ShutdownTimeout: getDurationSeconds("SHUTDOWN_TIMEOUT_SECONDS", 10),
 	}
 }
@@ -98,4 +108,30 @@ func splitCSV(value string) []string {
 	}
 
 	return items
+}
+
+// Validate enforces production-only constraints. In development it is a no-op so
+// the project keeps running with the bundled defaults. In production it refuses
+// to start when ADMIN_TOKEN or ENCRYPTION_KEY are missing or still set to the
+// insecure development defaults, and when ENCRYPTION_KEY is not the required
+// 32-byte length.
+func (c Config) Validate() error {
+	if c.App.Environment != "production" {
+		return nil
+	}
+
+	var problems []string
+	if c.AdminToken == "" || c.AdminToken == defaultAdminToken {
+		problems = append(problems, "ADMIN_TOKEN must be set to a non-default value")
+	}
+	if c.EncryptionKey == "" || c.EncryptionKey == defaultEncryptionKey {
+		problems = append(problems, "ENCRYPTION_KEY must be set to a non-default 32-byte value")
+	} else if len(c.EncryptionKey) != 32 {
+		problems = append(problems, fmt.Sprintf("ENCRYPTION_KEY must be 32 bytes, got %d", len(c.EncryptionKey)))
+	}
+
+	if len(problems) > 0 {
+		return fmt.Errorf("invalid production config: %s", strings.Join(problems, "; "))
+	}
+	return nil
 }

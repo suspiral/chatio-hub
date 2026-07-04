@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"strings"
 
@@ -14,7 +15,10 @@ func AdminToken(expected string) gin.HandlerFunc {
 			token = strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
 		}
 
-		if expected == "" || token != expected {
+		// Constant-time comparison avoids leaking the expected token length or
+		// prefix via response timing. Empty expected is treated as unset and
+		// always rejects (Validate() makes this fatal in production).
+		if expected == "" || subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"success": false,
 				"error": gin.H{

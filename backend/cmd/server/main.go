@@ -28,6 +28,9 @@ func main() {
 	}
 
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("config: %v", err)
+	}
 	ctx := context.Background()
 
 	postgresPool, err := storage.NewPostgresPool(ctx, cfg.PostgresDSN)

@@ -70,7 +70,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			widget.POST("/conversations", widgetHandler.CreateConversation)
 			widget.POST("/messages", widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
-			widget.GET("/ws/:conversation_id", websocket.HandleWebSocket(wsHub))
+			widget.GET("/ws/:conversation_id", websocket.HandleWebSocket(wsHub, cfg.CORS.AllowedOrigins))
 		}
 		// Admin routes require the shared admin token until a real auth layer is added.
 		admin := apiGroup.Group("/admin")

@@ -281,7 +281,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			"message_id", task.MessageID,
 			"retry_count", retryCount,
 			"max_retries", maxAIReplyRetries,
-			"err", err,
+			"err", runErr,
 		)
 		return s.createFallbackReply(ctx, task.MessageID, task.ConversationID)
 	}

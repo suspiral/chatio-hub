@@ -1,185 +1,123 @@
 package service
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"chatio-hub/backend/internal/model"
 )
 
-// TestWidgetServiceStateMachine tests the conversation status machine
-func TestWidgetServiceStateMachine(t *testing.T) {
+// TestIsValidConversationStatus covers the conversation status whitelist used by
+// AdminService.UpdateConversationStatus. Pure function, no DB.
+func TestIsValidConversationStatus(t *testing.T) {
 	tests := []struct {
-		name                string
-		currentStatus       string
-		expectTargetStatus  string
-		expectAIEnqueued    bool
-		expectError         string
+		name   string
+		status string
+		want   bool
 	}{
-		{
-			name:               "human_active preserves status and skips AI",
-			currentStatus:      model.ConversationStatusHumanActive,
-			expectTargetStatus: model.ConversationStatusHumanActive,
-			expectAIEnqueued:   false,
-		},
-		{
-			name:               "closed rejects message",
-			currentStatus:      model.ConversationStatusClosed,
-			expectError:        "conversation is closed",
-		},
-		{
-			name:               "open changes to pending and enqueues AI",
-			currentStatus:      model.ConversationStatusOpen,
-			expectTargetStatus: model.ConversationStatusPending,
-			expectAIEnqueued:   true,
-		},
-		{
-			name:               "pending stays pending and enqueues AI",
-			currentStatus:      model.ConversationStatusPending,
-			expectTargetStatus: model.ConversationStatusPending,
-			expectAIEnqueued:   true,
-		},
-		{
-			name:               "needs_human changes to pending and enqueues AI",
-			currentStatus:      model.ConversationStatusNeedsHuman,
-			expectTargetStatus: model.ConversationStatusPending,
-			expectAIEnqueued:   true,
-		},
+		{"open is valid", model.ConversationStatusOpen, true},
+		{"needs_human is valid", model.ConversationStatusNeedsHuman, true},
+		{"human_active is valid", model.ConversationStatusHumanActive, true},
+		{"closed is valid", model.ConversationStatusClosed, true},
+		{"pending is rejected (not admin-settable)", model.ConversationStatusPending, false},
+		{"empty is rejected", "", false},
+		{"garbage is rejected", "invalid_status", false},
+		{"case sensitive", "OPEN", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// This test documents the expected behavior.
-			// Full integration test would require database setup.
-			// Key logic verified:
-			// 1. human_active → no AI, preserve status
-			// 2. closed → reject
-			// 3. others → pending, trigger AI
-
-			if tt.expectError != "" {
-				t.Logf("Expected error: %s", tt.expectError)
-			} else {
-				t.Logf("Expected target status: %s, AI enqueued: %v",
-					tt.expectTargetStatus, tt.expectAIEnqueued)
+			if got := isValidConversationStatus(tt.status); got != tt.want {
+				t.Errorf("isValidConversationStatus(%q) = %v, want %v", tt.status, got, tt.want)
 			}
 		})
 	}
 }
 
-// TestAdminServiceStatusValidation tests conversation status updates
-func TestAdminServiceStatusValidation(t *testing.T) {
+// TestValidateMessageContent covers the admin message content rules: empty and
+// whitespace-only rejected, length cap enforced, valid content accepted. Pure
+// function, no DB.
+func TestValidateMessageContent(t *testing.T) {
 	tests := []struct {
-		name        string
-		status      string
-		expectError string
+		name    string
+		content string
+		wantErr bool
 	}{
-		{
-			name:        "valid status open",
-			status:      model.ConversationStatusOpen,
-			expectError: "",
-		},
-		{
-			name:        "valid status needs_human",
-			status:      model.ConversationStatusNeedsHuman,
-			expectError: "",
-		},
-		{
-			name:        "valid status human_active",
-			status:      model.ConversationStatusHumanActive,
-			expectError: "",
-		},
-		{
-			name:        "valid status closed",
-			status:      model.ConversationStatusClosed,
-			expectError: "",
-		},
-		{
-			name:        "invalid status rejected",
-			status:      "invalid_status",
-			expectError: "invalid status",
-		},
+		{"empty rejected", "", true},
+		{"whitespace only rejected", "   ", true},
+		{"newline only rejected", "\n\t ", true},
+		{"short message accepted", "Hello", false},
+		{"max length accepted", strings.Repeat("a", 2000), false},
+		{"over max rejected", strings.Repeat("a", 2001), true},
+		{"leading/trailing spaces accepted after trim", "  hi  ", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Status validation logic from AdminService.UpdateConversationStatus
-			validStatuses := map[string]bool{
-				model.ConversationStatusOpen:        true,
-				model.ConversationStatusNeedsHuman:  true,
-				model.ConversationStatusHumanActive: true,
-				model.ConversationStatusClosed:      true,
-			}
-
-			isValid := validStatuses[tt.status]
-
-			if tt.expectError != "" {
-				if isValid {
-					t.Errorf("Expected error for status %s, but it's valid", tt.status)
-				}
-			} else {
-				if !isValid {
-					t.Errorf("Status %s should be valid", tt.status)
-				}
+			err := validateMessageContent(tt.content)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("validateMessageContent(%q) err = %v, wantErr = %v", tt.content, err, tt.wantErr)
 			}
 		})
 	}
 }
 
-// TestAdminMessageValidation tests admin message creation validation
-func TestAdminMessageValidation(t *testing.T) {
+// TestValidateMessageContent_LengthBoundary confirms the exact boundary at 2000.
+func TestValidateMessageContent_LengthBoundary(t *testing.T) {
+	if err := validateMessageContent(strings.Repeat("a", 2000)); err != nil {
+		t.Errorf("2000 chars should be accepted, got %v", err)
+	}
+	if err := validateMessageContent(strings.Repeat("a", 2001)); err == nil {
+		t.Error("2001 chars should be rejected")
+	}
+}
+
+// TestComputeVisitorMessageTransition covers the widget conversation state
+// machine: human_active preserves status and skips AI; any other status flips
+// to pending and enqueues AI. Pure function, no DB.
+func TestComputeVisitorMessageTransition(t *testing.T) {
 	tests := []struct {
-		name        string
-		content     string
-		expectError string
+		name            string
+		current         string
+		wantTarget      string
+		wantEnqueueAI   bool
 	}{
 		{
-			name:        "empty content rejected",
-			content:     "",
-			expectError: "content cannot be empty",
+			name:          "human_active preserves status and skips AI",
+			current:       model.ConversationStatusHumanActive,
+			wantTarget:    model.ConversationStatusHumanActive,
+			wantEnqueueAI: false,
 		},
 		{
-			name:        "whitespace only rejected",
-			content:     "   ",
-			expectError: "content cannot be empty",
+			name:          "open becomes pending and enqueues AI",
+			current:       model.ConversationStatusOpen,
+			wantTarget:    model.ConversationStatusPending,
+			wantEnqueueAI: true,
 		},
 		{
-			name:        "valid short message",
-			content:     "Hello",
-			expectError: "",
+			name:          "pending stays pending and enqueues AI",
+			current:       model.ConversationStatusPending,
+			wantTarget:    model.ConversationStatusPending,
+			wantEnqueueAI: true,
 		},
 		{
-			name:        "valid long message",
-			content:     strings.Repeat("a", 2000),
-			expectError: "",
+			name:          "needs_human becomes pending and enqueues AI",
+			current:       model.ConversationStatusNeedsHuman,
+			wantTarget:    model.ConversationStatusPending,
+			wantEnqueueAI: true,
 		},
-		{
-			name:        "too long message rejected",
-			content:     strings.Repeat("a", 2001),
-			expectError: "content must be 2000 characters or less",
-		},
+		// Note: closed conversations are rejected earlier in CreateMessage before
+		// this function is reached, so it is intentionally not tested here.
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Validation logic from AdminService.CreateAdminMessage
-			content := strings.TrimSpace(tt.content)
-
-			var err error
-			if content == "" {
-				err = context.DeadlineExceeded // placeholder
-				if !strings.Contains(tt.expectError, "empty") {
-					t.Errorf("Expected empty content error")
-				}
-			} else if len(content) > 2000 {
-				err = context.DeadlineExceeded // placeholder
-				if !strings.Contains(tt.expectError, "2000") {
-					t.Errorf("Expected length error")
-				}
+			target, enqueue := computeVisitorMessageTransition(tt.current)
+			if target != tt.wantTarget {
+				t.Errorf("target status = %q, want %q", target, tt.wantTarget)
 			}
-
-			if tt.expectError == "" && err != nil {
-				t.Errorf("Expected no error, got validation error")
+			if enqueue != tt.wantEnqueueAI {
+				t.Errorf("shouldEnqueueAI = %v, want %v", enqueue, tt.wantEnqueueAI)
 			}
 		})
 	}

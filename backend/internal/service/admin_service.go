@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
 	"chatio-hub/backend/internal/embedding"
@@ -86,25 +88,30 @@ func (s *AdminService) ListMessages(ctx context.Context, conversationID string) 
 }
 
 func (s *AdminService) UpdateConversationStatus(ctx context.Context, conversationID string, status string) (*model.Conversation, error) {
-	// Validate status transition
-	validStatuses := map[string]bool{
-		model.ConversationStatusOpen:        true,
-		model.ConversationStatusNeedsHuman:  true,
-		model.ConversationStatusHumanActive: true,
-		model.ConversationStatusClosed:      true,
-	}
-	if !validStatuses[status] {
+	if !isValidConversationStatus(status) {
 		return nil, fmt.Errorf("invalid status: %s", status)
 	}
 	conv, err := s.repos.UpdateConversationStatus(ctx, conversationID, status)
 	if err != nil {
-		// Check if it's a not found error
-		if err.Error() == "no rows in result set" || strings.Contains(err.Error(), "no rows") {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("conversation not found")
 		}
 		return nil, err
 	}
 	return conv, nil
+}
+
+// isValidConversationStatus is the pure validation rule used by
+// UpdateConversationStatus. Extracted so it can be unit-tested without a DB.
+func isValidConversationStatus(status string) bool {
+	switch status {
+	case model.ConversationStatusOpen,
+		model.ConversationStatusNeedsHuman,
+		model.ConversationStatusHumanActive,
+		model.ConversationStatusClosed:
+		return true
+	}
+	return false
 }
 
 func (s *AdminService) ListAPILogs(ctx context.Context, page int, pageSize int, conversationID string, status string) ([]model.APILog, int, error) {
@@ -225,11 +232,8 @@ func (s *AdminService) ResolveTicket(ctx context.Context, id string, resolvedBy 
 
 func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID string, content string) (*model.Message, error) {
 	content = strings.TrimSpace(content)
-	if content == "" {
-		return nil, fmt.Errorf("content cannot be empty")
-	}
-	if len(content) > 2000 {
-		return nil, fmt.Errorf("content must be 2000 characters or less")
+	if err := validateMessageContent(content); err != nil {
+		return nil, err
 	}
 
 	// Check conversation exists
@@ -250,6 +254,19 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 	s.publishMessagePush(ctx, msg)
 
 	return msg, nil
+}
+
+// validateMessageContent is the pure validation rule for admin-authored message
+// content. Extracted so it can be unit-tested without a DB.
+func validateMessageContent(content string) error {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return fmt.Errorf("content cannot be empty")
+	}
+	if len(trimmed) > 2000 {
+		return fmt.Errorf("content must be 2000 characters or less")
+	}
+	return nil
 }
 
 func (s *AdminService) publishMessagePush(ctx context.Context, msg *model.Message) {

@@ -105,16 +105,7 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	}
 
 	// Determine target status based on current conversation state
-	targetStatus := conversation.Status
-	shouldEnqueueAI := true
-
-	if conversation.Status == model.ConversationStatusHumanActive {
-		// Preserve human control state - no AI intervention
-		shouldEnqueueAI = false
-	} else {
-		// Normal flow: visitor message puts conversation in pending state
-		targetStatus = model.ConversationStatusPending
-	}
+	targetStatus, shouldEnqueueAI := computeVisitorMessageTransition(conversation.Status)
 
 	// client_message_id becomes external_id in storage. This gives the widget a
 	// safe retry path if the HTTP request succeeds but the browser misses the response.
@@ -171,4 +162,17 @@ func (s *WidgetService) validateSiteKey(ctx context.Context, siteKey string) err
 		return errors.New("site_key is invalid")
 	}
 	return nil
+}
+
+// computeVisitorMessageTransition decides the conversation's target status and
+// whether an AI reply should be enqueued after a visitor sends a message. When
+// a human agent is active the conversation stays in human control and the AI is
+// skipped; otherwise a new visitor message flips the conversation to pending so
+// the worker can pick it up. Extracted so the state machine can be unit-tested
+// without a DB.
+func computeVisitorMessageTransition(currentStatus string) (targetStatus string, shouldEnqueueAI bool) {
+	if currentStatus == model.ConversationStatusHumanActive {
+		return currentStatus, false
+	}
+	return model.ConversationStatusPending, true
 }
