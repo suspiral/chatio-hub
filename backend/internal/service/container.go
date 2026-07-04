@@ -41,7 +41,7 @@ func NewContainer(cfg ContainerConfig) *Container {
 
 	admin := NewAdminService(cfg.Repos, cfg.Redis, embeddingClient)
 	return &Container{
-		Widget: NewWidgetService(cfg.Repos, aiQueue),
+		Widget: NewWidgetService(cfg.Repos, aiQueue, cfg.Redis),
 		Admin:  admin,
 		Worker: NewWorkerService(cfg.Repos, aiQueue, aiRouter, embeddingClient),
 	}

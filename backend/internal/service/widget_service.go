@@ -2,9 +2,13 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/queue"
@@ -14,10 +18,11 @@ import (
 type WidgetService struct {
 	repos *repository.Repository
 	queue *queue.AIQueue
+	redis *redis.Client
 }
 
-func NewWidgetService(repos *repository.Repository, aiQueue *queue.AIQueue) *WidgetService {
-	return &WidgetService{repos: repos, queue: aiQueue}
+func NewWidgetService(repos *repository.Repository, aiQueue *queue.AIQueue, redis *redis.Client) *WidgetService {
+	return &WidgetService{repos: repos, queue: aiQueue, redis: redis}
 }
 
 type CreateConversationInput struct {
@@ -118,6 +123,12 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 		return nil, err
 	}
 
+	// Push the visitor's message to the admin console in real time. Without this
+	// the agent only sees the visitor's message when the AI reply arrives (or,
+	// in human_active mode where no AI reply is generated, never via WS — only
+	// via the 3s polling fallback). Publishing here makes both sides symmetric.
+	s.publishMessagePush(ctx, message)
+
 	if !shouldEnqueueAI {
 		slog.Info("widget message skipped ai reply - conversation in human control",
 			"conversation_id", message.ConversationID,
@@ -162,6 +173,41 @@ func (s *WidgetService) validateSiteKey(ctx context.Context, siteKey string) err
 		return errors.New("site_key is invalid")
 	}
 	return nil
+}
+
+// publishMessagePush broadcasts a message event over Redis pubsub so any WS
+// client subscribed to the conversation (the admin console, and the visitor's
+// own widget on reconnect) refetches and sees the new message immediately.
+func (s *WidgetService) publishMessagePush(ctx context.Context, msg *model.Message) {
+	if s.redis == nil {
+		return
+	}
+
+	event := map[string]any{
+		"conversation_id": msg.ConversationID,
+		"message_id":      msg.ID,
+		"content":         msg.Content,
+		"sender_type":     msg.SenderType,
+		"created_at":      msg.CreatedAt.Format(time.RFC3339),
+	}
+
+	payload, err := json.Marshal(event)
+	if err != nil {
+		slog.Error("marshal widget message push event failed",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"err", err,
+		)
+		return
+	}
+
+	if err := s.redis.Publish(ctx, "chatio.message.push", payload).Err(); err != nil {
+		slog.Error("publish widget message failed",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"err", err,
+		)
+	}
 }
 
 // computeVisitorMessageTransition decides the conversation's target status and
