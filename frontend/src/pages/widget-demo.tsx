@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { BookOpen, CheckCircle2, Circle, MessageSquare, RefreshCw, Send, Sparkles } from "lucide-react"
-import { Conversation, FAQ, Message, api } from "@/api"
+import { API_BASE, Conversation, FAQ, Message, api } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useConversationSocket } from "@/hooks/useConversationSocket"
 import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN_STORAGE_KEY = "chatio_admin_token"
@@ -80,12 +81,24 @@ export function WidgetDemo() {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages])
 
+  // WebSocket drives live updates: the server pushes a "new message" event and
+  // we refetch via HTTP to get the full, authoritative message rows (including
+  // id/status so optimistic temp messages get replaced correctly).
+  const socketStatus = useConversationSocket({
+    conversationId: conversation?.id,
+    apiBase: API_BASE,
+    onMessage: () => { void refreshMessages() },
+  })
+
+  // Fallback: while the socket is not open (connecting / closed / idle), poll
+  // every 2s so messages are never missed. Cleared once the socket is live.
   useEffect(() => {
+    if (socketStatus === "open" || !conversation?.id) return
     const timer = window.setInterval(() => {
       void refreshMessages()
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [conversation?.id])
+  }, [socketStatus, conversation?.id])
 
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -94,8 +107,17 @@ export function WidgetDemo() {
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-semibold text-slate-950">{t("widget.title")}</h3>
-              <Badge variant="secondary" className="border border-slate-200 bg-slate-50 text-slate-600">
-                {t("widget.polling")}
+              <Badge
+                variant="secondary"
+                className={
+                  socketStatus === "open"
+                    ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : socketStatus === "connecting"
+                      ? "border border-amber-200 bg-amber-50 text-amber-700"
+                      : "border border-slate-200 bg-slate-50 text-slate-600"
+                }
+              >
+                {t(`widget.socket.${socketStatus}`)}
               </Badge>
             </div>
             <p className="mt-1 text-xs text-slate-500">

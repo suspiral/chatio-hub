@@ -41,6 +41,12 @@
     "polling": "Polling",
     "noConversation": "No active conversation",
     "conversation": "Conversation",
+    "socket": {
+      "idle": "Not connected",
+      "connecting": "Connecting",
+      "open": "Realtime",
+      "closed": "Disconnected"
+    },
     "noMessages": "No messages yet.",
     "startChat": "Send a message to start the conversation.",
     "placeholder": "Type your question...",

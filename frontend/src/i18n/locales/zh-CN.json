@@ -41,6 +41,12 @@
     "polling": "轮询模式",
     "noConversation": "无活动会话",
     "conversation": "会话",
+    "socket": {
+      "idle": "未连接",
+      "connecting": "连接中",
+      "open": "实时",
+      "closed": "已断开"
+    },
     "noMessages": "暂无消息。",
     "startChat": "发送一条消息开始对话。",
     "placeholder": "输入你的问题...",
