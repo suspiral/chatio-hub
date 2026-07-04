@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react"
 import { MessageSquare, Search, Send } from "lucide-react"
-import { api, Conversation, Message } from "@/api"
+import { API_BASE, api, Conversation, Message } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { useConversationSocket } from "@/hooks/useConversationSocket"
 import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
@@ -28,13 +29,31 @@ export function Conversations() {
     return () => clearInterval(interval)
   }, [keyword, statusFilter])
 
+  // Live messages via WebSocket. The admin authenticates the WS handshake with
+  // the admin token (passed as a query param since browsers can't set headers on
+  // the WS upgrade). Both the visitor and the admin subscribe to the same
+  // conversation, so a message from either side is pushed to this page instantly.
+  const socketStatus = useConversationSocket({
+    conversationId: selectedId ?? undefined,
+    apiBase: API_BASE,
+    auth: { kind: "admin", token: ADMIN_TOKEN() },
+    onMessage: () => { if (selectedId) void loadMessages(selectedId) },
+  })
+
+  // Load immediately when a conversation is selected.
   useEffect(() => {
-    if (selectedId) {
-      loadMessages(selectedId)
-      const interval = setInterval(() => loadMessages(selectedId), 3000)
-      return () => clearInterval(interval)
-    }
+    if (selectedId) loadMessages(selectedId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
+
+  // Fallback: while the socket is not open, poll messages every 3s so nothing
+  // is missed during reconnect or if WS is unreachable.
+  useEffect(() => {
+    if (socketStatus === "open" || !selectedId) return
+    const interval = setInterval(() => loadMessages(selectedId), 3000)
+    return () => clearInterval(interval)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [socketStatus, selectedId])
 
   async function loadConversations() {
     setLoading(true)

@@ -7,18 +7,18 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// WSAuthFunc authorizes a WebSocket handshake for the given conversation. It
+// lets the router plug in different rules per endpoint (visitor proves
+// ownership of the conversation; admin proves an admin token) without coupling
+// this package to the repository or token configuration.
+type WSAuthFunc func(c *gin.Context, conversationID string) bool
+
 // buildOriginChecker returns a CheckOrigin function that honours the configured
 // allowed origins. When the config is empty or contains "*" (the development
 // default) it allows any origin so the local widget demo keeps working. In a
 // production deployment the operator is expected to set CORS_ALLOWED_ORIGINS to
 // the concrete hostnames that may embed the widget, at which point the WS
 // handshake rejects cross-origin connections just like the HTTP CORS middleware.
-//
-// NOTE: per-site origin enforcement (from widget_settings.allowed_origins) and
-// visitor-token authentication on the WS endpoint are intentionally left as a
-// follow-up; today any client that knows a conversation_id can subscribe to its
-// message push. This is acceptable for the MVP demo but must be tightened before
-// production. Tracking as a known security debt item.
 func buildOriginChecker(allowedOrigins []string) func(*http.Request) bool {
 	allowAll := len(allowedOrigins) == 0
 	allowed := make(map[string]struct{}, len(allowedOrigins))
@@ -44,10 +44,14 @@ func buildOriginChecker(allowedOrigins []string) func(*http.Request) bool {
 	}
 }
 
-// HandleWebSocket upgrades the widget client to a WebSocket connection and
-// registers it with the hub so it receives message push events for the given
-// conversation.
-func HandleWebSocket(hub *Hub, allowedOrigins []string) gin.HandlerFunc {
+// HandleWebSocket upgrades a client to a WebSocket connection and registers it
+// with the hub so it receives message push events for the given conversation.
+//
+// authorize is called before the upgrade; returning false rejects the handshake
+// with 403. Browser WebSocket clients cannot set custom headers on the
+// handshake, so authorization uses query parameters (visitor_id for the widget
+// endpoint, token for the admin endpoint) rather than Authorization headers.
+func HandleWebSocket(hub *Hub, allowedOrigins []string, authorize WSAuthFunc) gin.HandlerFunc {
 	upgrader := websocket.Upgrader{
 		ReadBufferSize:  1024,
 		WriteBufferSize: 1024,
@@ -57,6 +61,11 @@ func HandleWebSocket(hub *Hub, allowedOrigins []string) gin.HandlerFunc {
 		conversationID := c.Param("conversation_id")
 		if conversationID == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "conversation_id required"})
+			return
+		}
+
+		if authorize != nil && !authorize(c, conversationID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "not authorized for this conversation"})
 			return
 		}
 

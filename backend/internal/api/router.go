@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -70,8 +71,31 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			widget.POST("/conversations", widgetHandler.CreateConversation)
 			widget.POST("/messages", widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
-			widget.GET("/ws/:conversation_id", websocket.HandleWebSocket(wsHub, cfg.CORS.AllowedOrigins))
+			// Widget WS: the visitor proves they own the conversation by passing
+			// visitor_id as a query param (browsers can't set headers on the WS
+			// handshake). The handler checks conversation.VisitorID matches.
+			widget.GET("/ws/:conversation_id", websocket.HandleWebSocket(wsHub, cfg.CORS.AllowedOrigins, func(c *gin.Context, conversationID string) bool {
+				visitorID := c.Query("visitor_id")
+				if visitorID == "" {
+					return false
+				}
+				conv, err := repos.GetConversation(c.Request.Context(), conversationID)
+				if err != nil {
+					return false
+				}
+				return conv.VisitorID == visitorID
+			}))
 		}
+		// Admin WS is registered outside the admin middleware group because the
+		// browser WS handshake cannot carry an Authorization header; the token is
+		// passed as a query param and checked here with constant-time comparison.
+		apiGroup.GET("/admin/ws/:conversation_id", websocket.HandleWebSocket(wsHub, cfg.CORS.AllowedOrigins, func(c *gin.Context, _ string) bool {
+			token := c.Query("token")
+			if token == "" || cfg.AdminToken == "" {
+				return false
+			}
+			return subtle.ConstantTimeCompare([]byte(token), []byte(cfg.AdminToken)) == 1
+		}))
 		// Admin routes require the shared admin token until a real auth layer is added.
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))

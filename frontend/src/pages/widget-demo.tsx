@@ -87,6 +87,7 @@ export function WidgetDemo() {
   const socketStatus = useConversationSocket({
     conversationId: conversation?.id,
     apiBase: API_BASE,
+    auth: { kind: "visitor", visitorId },
     onMessage: () => { void refreshMessages() },
   })
 
