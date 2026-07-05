@@ -38,6 +38,8 @@
   },
   "widget": {
     "title": "组件沙盒",
+    "demoSubtitle": "下方是真实嵌入的 widget(与客户网站加载同一份 widget.js),可在模拟页面里体验完整对话。",
+    "demoNote": "widget 配置(配色/启动器/位置)在「Widget 设置」页修改,实时生效。",
     "polling": "轮询模式",
     "noConversation": "无活动会话",
     "conversation": "会话",

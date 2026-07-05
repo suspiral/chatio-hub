@@ -64,7 +64,7 @@
     launcherStyle: initialConfig.launcherStyle || "pill",
     rotatingText: initialConfig.rotatingText || "",
     launcherMark: initialConfig.launcherMark || "AI",
-    primaryColor: initialConfig.primaryColor || "#18181b",
+    primaryColor: initialConfig.primaryColor || "#2563eb",
     pollIntervalMs: initialConfig.pollIntervalMs || 2000,
     position: initialConfig.position || "bottom-right",
   };
@@ -84,6 +84,10 @@
     pollTimer: null,
     configPollTimer: null,
     ws: null,
+    wsReconnectTimer: null,
+    wsReconnectAttempts: 0,
+    wsReconnectBackoff: 1000,
+    lastFailedSend: null,
     launcherScrollBound: false,
     launcherScrollFrame: 0,
     launcherIntro: false,
@@ -175,7 +179,17 @@
   elements.close.addEventListener("click", close);
   elements.form.addEventListener("submit", function (event) {
     event.preventDefault();
+    // Enter is handled by the input keydown listener (with IME guard); this
+    // handler now only fires for the Send button click.
     sendMessage();
+  });
+  // Enter-to-send with IME guard: when a Chinese IME is composing (selecting
+  // candidates), Enter confirms the candidate and must NOT send the message.
+  elements.input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      sendMessage();
+    }
   });
 
   elements.input.placeholder = t.placeholder;
@@ -560,6 +574,10 @@
   }
 
   function renderMessages() {
+    // Remember whether the user was parked at the bottom before we re-render,
+    // so a background refresh (poll/WS) doesn't yank them back down while they
+    // are scrolling through history.
+    var wasNearBottom = isNearBottom();
     elements.messages.textContent = "";
 
     if (!state.messages.length) {
@@ -586,7 +604,14 @@
       elements.messages.appendChild(bubble);
     });
 
-    elements.messages.scrollTop = elements.messages.scrollHeight;
+    if (wasNearBottom) {
+      elements.messages.scrollTop = elements.messages.scrollHeight;
+    }
+  }
+
+  function isNearBottom() {
+    var el = elements.messages;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }
 
   function renderError() {
@@ -606,6 +631,9 @@
     await boot();
     startPolling();
     startConfigPolling();
+    // Open the WS as soon as we have a conversation so the visitor receives AI
+    // replies instantly without waiting for their next outbound message.
+    if (state.conversationId) connectWebSocket(state.conversationId);
     elements.input.focus();
   }
 
@@ -671,6 +699,15 @@
     state.error = "";
     elements.input.value = "";
     var localID = "local_" + Date.now();
+    // Reuse the client_message_id of the last failed send with the same text so
+    // the backend's ON CONFLICT dedup kicks in on retry instead of creating a
+    // duplicate message.
+    var clientMessageId;
+    if (state.lastFailedSend && state.lastFailedSend.text === text) {
+      clientMessageId = state.lastFailedSend.clientMessageId;
+    } else {
+      clientMessageId = createId("client_msg");
+    }
     var messageAccepted = false;
     state.messages = state.messages.concat({
       id: localID,
@@ -689,11 +726,12 @@
           site_key: config.siteKey,
           conversation_id: conversationId,
           visitor_id: state.visitorId,
-          client_message_id: createId("client_msg"),
+          client_message_id: clientMessageId,
           content: text,
         }),
       });
       messageAccepted = true;
+      state.lastFailedSend = null;
       await refreshMessages();
       connectWebSocket(conversationId);
     } catch (error) {
@@ -702,6 +740,8 @@
           return message.id !== localID;
         });
         elements.input.value = text;
+        // Remember this attempt so a retry with the same text reuses the id.
+        state.lastFailedSend = { text: text, clientMessageId: clientMessageId };
       }
       state.error = error.message || "Failed to send message.";
     } finally {
@@ -760,12 +800,30 @@
   }
 
   function connectWebSocket(conversationId) {
+    if (!conversationId) return;
     if (state.ws && state.ws.readyState === WebSocket.OPEN) return;
-
+    if (state.wsReconnectTimer) {
+      window.clearTimeout(state.wsReconnectTimer);
+      state.wsReconnectTimer = null;
+    }
     disconnectWebSocket();
 
-    var wsUrl = config.apiBase.replace(/^http/, "ws") + "/api/widget/ws/" + conversationId;
+    // The backend WS endpoint requires visitor_id and checks it against the
+    // conversation's owner; without it the handshake is 403'd and realtime
+    // push silently falls back to polling.
+    var wsUrl =
+      config.apiBase.replace(/^http/, "ws") +
+      "/api/widget/ws/" + encodeURIComponent(conversationId) +
+      "?visitor_id=" + encodeURIComponent(state.visitorId);
     state.ws = new WebSocket(wsUrl);
+
+    state.ws.onopen = function () {
+      // Reset backoff and attempts on a clean connection; cap prevents
+      // infinite reconnect loops when the handshake is being rejected (e.g.
+      // visitor/conversation mismatch).
+      state.wsReconnectAttempts = 0;
+      state.wsReconnectBackoff = 1000;
+    };
 
     state.ws.onmessage = function (event) {
       try {
@@ -790,18 +848,41 @@
       }
     };
 
-    state.ws.onerror = function (error) {
-      console.error("WebSocket error:", error);
-      startPolling();
+    state.ws.onerror = function () {
+      // onclose will follow and schedule a reconnect if appropriate.
     };
 
     state.ws.onclose = function () {
       state.ws = null;
+      // Only auto-reconnect while the panel is open and we have a conversation.
+      // Cap attempts so a 403/forbidden handshake doesn't loop forever; after
+      // the cap, polling (already running) keeps messages flowing.
+      if (state.open && state.conversationId && state.wsReconnectAttempts < 5) {
+        state.wsReconnectAttempts++;
+        scheduleWsReconnect(conversationId);
+      }
     };
   }
 
+  function scheduleWsReconnect(conversationId) {
+    if (state.wsReconnectTimer) return;
+    var backoff = state.wsReconnectBackoff || 1000;
+    state.wsReconnectTimer = window.setTimeout(function () {
+      state.wsReconnectTimer = null;
+      state.wsReconnectBackoff = Math.min(backoff * 2, 10000);
+      if (state.open && state.conversationId) {
+        connectWebSocket(conversationId);
+      }
+    }, backoff);
+  }
+
   function disconnectWebSocket() {
+    if (state.wsReconnectTimer) {
+      window.clearTimeout(state.wsReconnectTimer);
+      state.wsReconnectTimer = null;
+    }
     if (state.ws) {
+      state.ws.onclose = null; // prevent scheduled reconnect on intentional close
       state.ws.close();
       state.ws = null;
     }

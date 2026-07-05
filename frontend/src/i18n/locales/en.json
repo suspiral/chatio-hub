@@ -38,6 +38,8 @@
   },
   "widget": {
     "title": "Widget sandbox",
+    "demoSubtitle": "Below is the real embedded widget (the same widget.js customers load), try a full conversation in the mock page.",
+    "demoNote": "Widget config (color/launcher/position) is edited on the Widget Settings page and applies live.",
     "polling": "Polling",
     "noConversation": "No active conversation",
     "conversation": "Conversation",

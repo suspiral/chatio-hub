@@ -2,32 +2,33 @@
 
 @theme {
   --color-background: #ffffff;
-  --color-foreground: #111827;
+  --color-foreground: #172033;
   --color-card: #ffffff;
-  --color-card-foreground: #111827;
+  --color-card-foreground: #172033;
   --color-popover: #ffffff;
-  --color-popover-foreground: #111827;
-  --color-primary: #18181b;
+  --color-popover-foreground: #172033;
+  --color-primary: #2563eb;
   --color-primary-foreground: #ffffff;
+  --color-primary-light: #dbeafe;
   --color-secondary: #eef2ff;
   --color-secondary-foreground: #1f2937;
   --color-muted: #f3f4f6;
-  --color-muted-foreground: #667085;
+  --color-muted-foreground: #475467;
   --color-accent: #eff6ff;
   --color-accent-foreground: #1d4ed8;
   --color-destructive: #dc2626;
   --color-destructive-foreground: #ffffff;
-  --color-border: #e5e7eb;
+  --color-border: #e3e8f2;
   --color-input: #d1d5db;
-  --color-ring: #18181b;
+  --color-ring: #2563eb;
 }
 
 * {
-  border-color: #e5e7eb;
+  border-color: #e3e8f2;
 }
 
 body {
-  background: #f5f7fb;
+  background: #f8fafc;
   color: #172033;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
