@@ -69,7 +69,7 @@ func (s *AdminService) generateFAQEmbedding(ctx context.Context, faqID string, t
 		return
 	}
 
-	if err := s.repos.UpdateFAQEmbedding(ctx, faqID, vec, "jina-embeddings-v3", len(vec)); err != nil {
+	if err := s.repos.UpdateFAQEmbedding(ctx, faqID, vec, s.embeddingClient.ModelName(), len(vec)); err != nil {
 		slog.Error("update faq embedding failed", "faq_id", faqID, "err", err)
 	}
 }

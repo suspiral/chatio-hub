@@ -97,10 +97,13 @@ docker compose up -d --build
 
 `.env` 或 docker-compose 设:
 ```env
-EMBEDDING_PROVIDER=jina          # jina | openai
-EMBEDDING_API_KEY=...             # 留空则禁用向量检索,降级关键词
-EMBEDDING_DIMENSIONS=768          # 需与 knowledge_chunks 列维度一致
+EMBEDDING_PROVIDER=openai        # openai | jina
+OPENAI_API_KEY=sk-...            # OpenAI API key(或 JINA_API_KEY)
+EMBEDDING_MODEL=text-embedding-3-small  # 或 jina-embeddings-v3
+EMBEDDING_DIMENSIONS=768         # 需与 knowledge_chunks 列维度一致
 ```
+
+**推荐**:OpenAI text-embedding-3-small(MTEB top 5,768 维 Matryoshka 截断)。Jina v3 备选(国内直连,100 万 tokens/月免费)。
 
 ### 上传知识库文档
 
