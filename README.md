@@ -97,13 +97,13 @@ docker compose up -d --build
 
 `.env` 或 docker-compose 设:
 ```env
-EMBEDDING_PROVIDER=openai        # openai | jina
-OPENAI_API_KEY=sk-...            # OpenAI API key(或 JINA_API_KEY)
-EMBEDDING_MODEL=text-embedding-3-small  # 或 jina-embeddings-v3
+EMBEDDING_PROVIDER=dashscope     # dashscope | openai | jina
+DASHSCOPE_API_KEY=sk-...         # 阿里云百炼 key(或 OPENAI_API_KEY / JINA_API_KEY)
+EMBEDDING_MODEL=text-embedding-v4  # 或 text-embedding-3-small / jina-embeddings-v3
 EMBEDDING_DIMENSIONS=768         # 需与 knowledge_chunks 列维度一致
 ```
 
-**推荐**:OpenAI text-embedding-3-small(MTEB top 5,768 维 Matryoshka 截断)。Jina v3 备选(国内直连,100 万 tokens/月免费)。
+**推荐**:阿里云百炼 text-embedding-v4(Qwen3-Embedding,768 维,国内直连,无需 VPN)。OpenAI text-embedding-3-small 备选(MTEB top 5,需 VPN)。
 
 ### 上传知识库文档
 

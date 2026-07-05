@@ -21,7 +21,9 @@ func NewFromConfig(cfg config.EmbeddingConfig) (Embedder, error) {
 		return NewJinaEmbedding(cfg.APIKey, cfg.Dimensions), nil
 	case "openai":
 		return NewOpenAIEmbedding(cfg.APIKey, cfg.BaseURL, cfg.Model, cfg.Dimensions), nil
+	case "dashscope":
+		return NewDashScopeEmbedding(cfg.APIKey, cfg.Model, cfg.Dimensions), nil
 	default:
-		return nil, fmt.Errorf("unknown embedding provider: %q (want jina or openai)", cfg.Provider)
+		return nil, fmt.Errorf("unknown embedding provider: %q (want jina, openai, or dashscope)", cfg.Provider)
 	}
 }
