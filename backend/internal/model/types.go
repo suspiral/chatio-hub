@@ -133,6 +133,11 @@ type APILog struct {
 
 type WidgetAppearance struct {
 	LauncherType    string  `json:"launcher_type"`
+	// PanelLayout controls how the chat surface opens: popup (default floating
+	// panel), sidebar (docked right/left full height), fullscreen (mobile-style
+	// full viewport). Decoupled from LauncherType so a sidebar can be triggered
+	// by any launcher shape.
+	PanelLayout     string  `json:"panel_layout"`
 	Size            int     `json:"size"`
 	Position        string  `json:"position"`
 	BackgroundStyle string  `json:"background_style"`

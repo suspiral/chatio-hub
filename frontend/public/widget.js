@@ -116,6 +116,8 @@
     ".wrap[data-intro='true'] .launcher{animation:chatioLauncherScale 2s cubic-bezier(.16,1,.3,1) both}",
     "@keyframes chatioLauncherScale{0%{transform:scale(1.5)}100%{transform:scale(1)}}",
     ".launcher:hover{transform:scale(1.05)}",
+    ".launcher.bubble-launcher{position:relative}",
+    ".launcher.bubble-launcher::after{content:'';position:absolute;right:14px;bottom:-5px;width:14px;height:14px;background:inherit;border-radius:50%;clip-path:polygon(0 0,100% 100%,0 100%)}",
     ".launcher.circle-with-text{width:118px;height:118px;min-width:0;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative;background:transparent;border:0;box-shadow:none;color:var(--chatio-color);overflow:visible}",
     ".launcher.circle-with-text:hover{transform:scale(1.04)}",
     ".launcher.circle-with-text .icon{z-index:2;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.82);border:1px solid color-mix(in srgb,var(--chatio-color) 24%,transparent);color:var(--chatio-color);font-size:12px;font-weight:900;line-height:1;box-shadow:0 10px 30px rgba(15,23,42,.12);transition:background .2s,box-shadow .2s}",
@@ -128,6 +130,8 @@
     ".launcher.circle-with-text .icon .chatio-icon{width:58%;height:58%}",
     ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
     ".panel[data-open='true']{display:flex;flex-direction:column}",
+    ".panel[data-layout='sidebar']{height:calc(100vh - 40px);max-height:calc(100vh - 40px);border-radius:16px}",
+    ".panel[data-layout='fullscreen']{width:100vw!important;max-width:none!important;height:100vh!important;max-height:none!important;border-radius:0;border:0;position:fixed;top:0;left:0;right:0;bottom:0}",
     ".header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--chatio-color);color:#fff}",
     ".title{margin:0;font-size:15px;font-weight:800;line-height:1.2}",
     ".status{margin:4px 0 0;font-size:12px;opacity:.85}",
@@ -266,6 +270,7 @@
     elements.title.textContent = title;
     elements.status.textContent = state.loading ? t.statusConnecting : state.error ? t.statusOffline : t.statusOnline;
     elements.panel.dataset.open = String(state.open);
+    elements.panel.dataset.layout = app.panel_layout || "popup";
     elements.panel.setAttribute("aria-hidden", String(!state.open));
     renderMessages();
     renderError();
@@ -376,6 +381,34 @@
       }
       elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content));
       elements.launcher.setAttribute("aria-label", t.ariaLabel);
+    } else if (style === "bubble") {
+      // Chat-bubble launcher: a rounded pill with a small tail, distinct from
+      // the plain pill so it reads as "chat" without a label.
+      elements.launcher.className = "launcher bubble-launcher";
+      elements.launcher.textContent = "";
+      elements.launcher.style.width = "";
+      elements.launcher.style.height = (size && size !== 48) ? size + "px" : "";
+      elements.launcher.style.minWidth = "";
+      elements.launcher.style.padding = "";
+      elements.launcher.style.borderRadius = "999px";
+      if (bgStyle === "transparent") {
+        elements.launcher.style.background = "transparent";
+        elements.launcher.style.color = primaryColor;
+        elements.launcher.style.boxShadow = "none";
+      } else if (bgStyle === "translucent") {
+        elements.launcher.style.background = primaryColor + "cc";
+        elements.launcher.style.color = "#fff";
+      } else {
+        elements.launcher.style.background = primaryColor;
+        elements.launcher.style.color = "#fff";
+      }
+      if (app.icon_content) {
+        elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content));
+      } else {
+        elements.launcher.textContent = config.launcherLabel;
+      }
+      elements.launcher.setAttribute("aria-label", t.ariaLabel);
+      cleanupScrollRotation();
     } else {
       elements.launcher.className = "launcher";
       elements.launcher.textContent = "";

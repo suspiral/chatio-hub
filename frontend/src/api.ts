@@ -102,6 +102,7 @@ export type AIProviderSettings = {
 
 export type WidgetAppearance = {
   launcher_type: string;
+  panel_layout?: string; // popup | sidebar | fullscreen
   size: number;
   position: string;
   background_style: string;

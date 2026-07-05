@@ -83,7 +83,21 @@ export function WidgetSettings() {
                 >
                   <option value="pill">Pill Button</option>
                   <option value="circle">Circle Button</option>
+                  <option value="bubble">Chat Bubble</option>
                   <option value="wordmark-ring">Wordmark Ring</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium text-slate-700">Panel Layout</label>
+                <select
+                  value={app.panel_layout || "popup"}
+                  onChange={(e) => updateAppearance({ panel_layout: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option value="popup">Popup (floating)</option>
+                  <option value="sidebar">Sidebar (docked)</option>
+                  <option value="fullscreen">Fullscreen (mobile)</option>
                 </select>
               </div>
 
@@ -240,7 +254,13 @@ export function WidgetSettings() {
 function WidgetPreview({ appearance }: { appearance: WidgetAppearance }) {
   const isWordmark = appearance.launcher_type === "wordmark-ring"
   const isPill = appearance.launcher_type === "pill"
+  const isBubble = appearance.launcher_type === "bubble"
   const isTransparent = appearance.background_style === "transparent"
+  const buttonBg = isTransparent
+    ? "transparent"
+    : appearance.background_style === "translucent"
+      ? `${appearance.primary_color}cc`
+      : appearance.primary_color
 
   const renderIcon = () => {
     if (appearance.icon_type === "preset") {
@@ -297,22 +317,35 @@ function WidgetPreview({ appearance }: { appearance: WidgetAppearance }) {
           </div>
         </div>
       ) : (
-        <button
-          className="rounded-full shadow-lg font-bold flex items-center justify-center"
-          style={{
-            width: isPill ? "auto" : `${appearance.size}px`,
-            height: `${appearance.size}px`,
-            minWidth: isPill ? `${appearance.size * 2}px` : `${appearance.size}px`,
-            paddingLeft: isPill ? `${appearance.size * 0.4}px` : 0,
-            paddingRight: isPill ? `${appearance.size * 0.4}px` : 0,
-            background: isTransparent ? "transparent" : appearance.background_style === "translucent" ? `${appearance.primary_color}cc` : appearance.primary_color,
-            color: isTransparent ? appearance.primary_color : "#fff",
-            boxShadow: isTransparent ? "none" : undefined,
-            fontSize: `${appearance.size * 0.3}px`,
-          }}
-        >
-          {renderIcon()}
-        </button>
+        <div className="relative">
+          <button
+            className="rounded-full shadow-lg font-bold flex items-center justify-center"
+            style={{
+              width: isPill || isBubble ? "auto" : `${appearance.size}px`,
+              height: `${appearance.size}px`,
+              minWidth: isPill || isBubble ? `${appearance.size * 2}px` : `${appearance.size}px`,
+              paddingLeft: isPill || isBubble ? `${appearance.size * 0.4}px` : 0,
+              paddingRight: isPill || isBubble ? `${appearance.size * 0.4}px` : 0,
+              background: buttonBg,
+              color: isTransparent ? appearance.primary_color : "#fff",
+              boxShadow: isTransparent ? "none" : undefined,
+              fontSize: `${appearance.size * 0.3}px`,
+            }}
+          >
+            {renderIcon()}
+          </button>
+          {isBubble && !isTransparent && (
+            <div
+              className="absolute h-3 w-3"
+              style={{
+                right: `${appearance.size * 0.35}px`,
+                bottom: "-5px",
+                background: buttonBg,
+                borderRadius: "0 0 50% 50%",
+              }}
+            />
+          )}
+        </div>
       )}
     </div>
   )
