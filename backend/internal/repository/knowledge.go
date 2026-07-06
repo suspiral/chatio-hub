@@ -58,7 +58,7 @@ func (r *Repository) ListDocuments(ctx context.Context, page int, pageSize int, 
 	var (
 		total int
 		args  []interface{}
-		where = "WHERE deleted_at IS NULL"
+		where = ""
 	)
 	// documents has no deleted_at; status filter only.
 	if status != "" {

@@ -29,7 +29,11 @@ type Message struct {
 }
 
 type ToolCall struct {
-	ID        string          `json:"id,omitempty"`
+	ID   string `json:"id,omitempty"`
+	// Type is "function" for OpenAI-compatible tool calls. Some gateways
+	// (DeepSeek) reject the request when this field is missing on tool_calls
+	// entries or on tool result messages.
+	Type      string          `json:"type,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 }

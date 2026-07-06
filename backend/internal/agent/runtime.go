@@ -130,7 +130,9 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			if id == "" {
 				id = fmt.Sprintf("call_%d_%d", iter, i)
 			}
-			assistantCalls[i] = ai.ToolCall{ID: id, Name: tc.Name, Arguments: tc.Arguments}
+			// Type="function" is required by DeepSeek and other strict
+			// OpenAI-compatible gateways; omit it and the request 400s.
+			assistantCalls[i] = ai.ToolCall{ID: id, Type: "function", Name: tc.Name, Arguments: tc.Arguments}
 		}
 		history = append(history, ai.Message{
 			Role:      "assistant",

@@ -80,7 +80,7 @@ func Load() Config {
 			Provider:   getEnv("EMBEDDING_PROVIDER", "jina"),
 			Model:      getEnv("EMBEDDING_MODEL", ""),
 			Dimensions: getEnvInt("EMBEDDING_DIMENSIONS", 0),
-			APIKey:     getEnv("EMBEDDING_API_KEY", getEnv("JINA_API_KEY", "")),
+			APIKey:     getEmbeddingAPIKey(),
 			BaseURL:    getEnv("EMBEDDING_BASE_URL", ""),
 		},
 		ShutdownTimeout: getDurationSeconds("SHUTDOWN_TIMEOUT_SECONDS", 10),
@@ -128,6 +128,31 @@ func splitCSV(value string) []string {
 	}
 
 	return items
+}
+
+// getEmbeddingAPIKey returns the embedding API key based on the provider.
+// It tries provider-specific keys first, then falls back to generic keys.
+func getEmbeddingAPIKey() string {
+	provider := getEnv("EMBEDDING_PROVIDER", "jina")
+
+	// Try provider-specific key first
+	switch provider {
+	case "dashscope":
+		if key := getEnv("DASHSCOPE_API_KEY", ""); key != "" {
+			return key
+		}
+	case "openai":
+		if key := getEnv("OPENAI_API_KEY", ""); key != "" {
+			return key
+		}
+	case "jina", "":
+		if key := getEnv("JINA_API_KEY", ""); key != "" {
+			return key
+		}
+	}
+
+	// Fall back to generic EMBEDDING_API_KEY
+	return getEnv("EMBEDDING_API_KEY", "")
 }
 
 // Validate enforces production-only constraints. In development it is a no-op so
