@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"chatio-hub/backend/internal/agent/memory"
 	"chatio-hub/backend/internal/model"
 )
 
@@ -45,6 +46,7 @@ func (cm *ContextManager) Build(ctx context.Context, req BuildContextRequest) (*
 	}
 
 	agentCtx.Knowledge = cm.selectKnowledge(req.Knowledge, cm.tokenBudget.Knowledge)
+	agentCtx.LongTermMemories = cm.selectMemories(req.LongTermMemories)
 	agentCtx.RecentMessages = cm.selectRecentMessages(req.Messages, cm.maxRecentMessages)
 
 	agentCtx.EstimatedTokens = cm.estimate(agentCtx)
@@ -52,14 +54,28 @@ func (cm *ContextManager) Build(ctx context.Context, req BuildContextRequest) (*
 }
 
 type BuildContextRequest struct {
-	CurrentMessage string
-	Messages       []model.Message
-	Knowledge      []model.FAQ
-	Summary        string
+	CurrentMessage   string
+	Messages         []model.Message
+	Knowledge        []model.FAQ
+	Summary          string
+	LongTermMemories []memory.Memory
 }
 
 func (cm *ContextManager) buildSystemPrompt() string {
-	return "你是网站客服助手。回答要简洁、准确、礼貌；如果知识库没有答案，不要编造。"
+	return `你是网站客服助手。
+
+**核心原则**:
+1. 回答要简洁、准确、礼貌
+2. 优先使用知识库和历史记忆中的信息
+3. 如果知识库没有答案,不要编造
+4. 使用工具前,简要说明理由
+
+**推理方式**:
+- 分析用户问题的核心需求
+- 检查是否需要调用工具获取信息
+- 根据已有信息组织清晰的回答
+
+**长期记忆**: 如果系统提供了用户的历史偏好或重要信息,优先参考这些记忆。`
 }
 
 func (cm *ContextManager) selectKnowledge(faqs []model.FAQ, budget int) []KnowledgeItem {
@@ -72,6 +88,19 @@ func (cm *ContextManager) selectKnowledge(faqs []model.FAQ, budget int) []Knowle
 			Question: faq.Question,
 			Answer:   faq.Answer,
 			Score:    1.0,
+		})
+	}
+	return items
+}
+
+func (cm *ContextManager) selectMemories(memories []memory.Memory) []MemoryItem {
+	var items []MemoryItem
+	for _, mem := range memories {
+		// Already filtered and ranked by retriever, just convert
+		items = append(items, MemoryItem{
+			Type:       string(mem.Type),
+			Content:    mem.Content,
+			Importance: mem.Importance,
 		})
 	}
 	return items
@@ -111,6 +140,9 @@ func (cm *ContextManager) estimate(ctx *Context) int {
 	for _, k := range ctx.Knowledge {
 		total += (len(k.Question) + len(k.Answer)) / 4
 	}
+	for _, mem := range ctx.LongTermMemories {
+		total += len(mem.Content) / 4
+	}
 	for _, m := range ctx.RecentMessages {
 		total += len(m.Content) / 4
 	}
@@ -122,6 +154,22 @@ func (cm *ContextManager) FormatForAI(ctx *Context) string {
 
 	if ctx.Summary != "" {
 		parts = append(parts, fmt.Sprintf("对话摘要：%s", ctx.Summary))
+	}
+
+	if len(ctx.LongTermMemories) > 0 {
+		parts = append(parts, "用户历史记忆：")
+		for _, mem := range ctx.LongTermMemories {
+			memType := ""
+			switch mem.Type {
+			case "fact":
+				memType = "事实"
+			case "preference":
+				memType = "偏好"
+			case "context":
+				memType = "上下文"
+			}
+			parts = append(parts, fmt.Sprintf("[%s] %s", memType, mem.Content))
+		}
 	}
 
 	if len(ctx.Knowledge) > 0 {

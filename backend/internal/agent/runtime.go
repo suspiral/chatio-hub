@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"chatio-hub/backend/internal/agent/memory"
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/rag"
@@ -18,16 +19,24 @@ type Runtime struct {
 	contextManager  *ContextManager
 	summarizer      *Summarizer
 	embeddingClient embedding.Embedder
+	memoryStore     *memory.Store
+	memoryRetriever *memory.Retriever
+	memoryExtractor *memory.Extractor
 	maxToolCalls    int
 }
 
 func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingClient embedding.Embedder) *Runtime {
+	memStore := memory.NewStore(repos.DB())
+
 	return &Runtime{
 		repos:           repos,
 		aiProvider:      aiProvider,
 		contextManager:  NewContextManager(),
 		summarizer:      NewSummarizer(repos, aiProvider),
 		embeddingClient: embeddingClient,
+		memoryStore:     memStore,
+		memoryRetriever: memory.NewRetriever(memStore, embeddingClient),
+		memoryExtractor: memory.NewExtractor(aiProvider, embeddingClient, repos),
 		// maxToolCalls bounds the number of tool-execution rounds so a model that
 		// keeps requesting tools cannot drive the loop forever. The model is still
 		// allowed one final answer-producing call after the budget is exhausted.
@@ -65,11 +74,20 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		summaryText = summary.Summary
 	}
 
+	// Retrieve long-term memories relevant to the current message
+	longTermMemories, err := r.memoryRetriever.Retrieve(ctx, req.ConversationID, req.VisitorMessage, 5)
+	if err != nil {
+		// Memory retrieval is best-effort; log and continue
+		slog.Warn("failed to retrieve memories", "conversation_id", req.ConversationID, "err", err)
+		longTermMemories = []memory.Memory{}
+	}
+
 	agentCtx, err := r.contextManager.Build(ctx, BuildContextRequest{
-		CurrentMessage: req.VisitorMessage,
-		Messages:       messages,
-		Knowledge:      faqs,
-		Summary:        summaryText,
+		CurrentMessage:   req.VisitorMessage,
+		Messages:         messages,
+		Knowledge:        faqs,
+		Summary:          summaryText,
+		LongTermMemories: longTermMemories,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build context: %w", err)
@@ -193,6 +211,30 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		if gerr := r.summarizer.GenerateSummary(context.Background(), req.ConversationID); gerr != nil {
 			slog.Warn("generate summary failed",
 				"conversation_id", req.ConversationID, "err", gerr)
+		}
+	}()
+
+	// Extract and save memories asynchronously (best-effort)
+	go func() {
+		bgCtx := context.Background()
+		// Get recent messages for memory extraction (last 10 messages)
+		recentMsgs, err := r.repos.ListRecentMessages(bgCtx, req.ConversationID, 10)
+		if err != nil {
+			slog.Warn("failed to load messages for memory extraction",
+				"conversation_id", req.ConversationID, "err", err)
+			return
+		}
+
+		// Skip if too few messages
+		if len(recentMsgs) < 3 {
+			return
+		}
+
+		// Extract memories using LLM
+		err = r.memoryExtractor.ExtractAndSave(bgCtx, r.memoryStore, req.ConversationID, recentMsgs)
+		if err != nil {
+			slog.Warn("failed to extract memories",
+				"conversation_id", req.ConversationID, "err", err)
 		}
 	}()
 

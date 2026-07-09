@@ -31,6 +31,11 @@ func New(db *pgxpool.Pool, encryptionKey string) *Repository {
 	}
 }
 
+// DB returns the underlying database connection pool.
+func (r *Repository) DB() *pgxpool.Pool {
+	return r.db
+}
+
 func NewID() string {
 	return uuid.NewString()
 }
@@ -232,6 +237,25 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		// HNSW gives sub-linear vector search; cosine distance matches the
 		// <=> operator used by SearchKnowledgeByVector.
 		`CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)`,
+		// Agent memories: long-term memory extracted from conversations for
+		// context retrieval. Each memory is embedded for semantic search.
+		`CREATE TABLE IF NOT EXISTS agent_memories (
+			id TEXT PRIMARY KEY,
+			conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+			memory_type TEXT NOT NULL,
+			content TEXT NOT NULL,
+			importance FLOAT NOT NULL DEFAULT 0.5,
+			access_count INT NOT NULL DEFAULT 0,
+			last_accessed_at TIMESTAMPTZ,
+			embedding vector(768),
+			embedding_model TEXT,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_agent_memories_conversation ON agent_memories(conversation_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_agent_memories_type ON agent_memories(memory_type)`,
+		`CREATE INDEX IF NOT EXISTS idx_agent_memories_importance ON agent_memories(importance DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_agent_memories_embedding ON agent_memories USING hnsw (embedding vector_cosine_ops)`,
 	}
 
 	// Run all schema statements inside the transaction so a failure at
