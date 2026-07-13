@@ -3,8 +3,8 @@ export function Hero() {
     <section className="py-32 px-6">
       <div className="mx-auto max-w-4xl text-center">
         {/* Badge */}
-        <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 border border-blue-200 px-4 py-1.5 text-sm text-blue-700 mb-8 animate-fade-in">
-          <span className="h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
+        <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200 px-4 py-1.5 text-sm text-slate-700 mb-8 animate-fade-in">
+          <span className="h-2 w-2 rounded-full bg-slate-950" />
           Open Source AI Support Hub
         </div>
 
@@ -26,7 +26,7 @@ export function Hero() {
         <div className="flex items-center justify-center gap-4 animate-fade-in-up animation-delay-300">
           <a
             href="#demo"
-            className="px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-all shadow-lg shadow-blue-500/30 hover:shadow-blue-500/40 hover:scale-105"
+            className="px-6 py-3 bg-slate-950 text-white rounded-lg hover:bg-slate-800 transition-colors shadow-sm"
           >
             查看演示 →
           </a>

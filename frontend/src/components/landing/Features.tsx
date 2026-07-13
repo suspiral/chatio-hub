@@ -4,27 +4,18 @@ export function Features() {
       icon: "📦",
       title: "即插即用",
       description: "一行代码嵌入你的网站，无需复杂配置",
-      color: "blue",
     },
     {
       icon: "💬",
       title: "多渠道支持",
       description: "统一管理 Web、微信等多个渠道的客服消息",
-      color: "purple",
     },
     {
       icon: "🤖",
       title: "AI 驱动",
       description: "集成大语言模型，提供智能问答和自动回复",
-      color: "green",
     },
   ];
-
-  const colorClasses = {
-    blue: "bg-blue-50",
-    purple: "bg-purple-50",
-    green: "bg-green-50",
-  };
 
   return (
     <section id="features" className="py-20 px-6 bg-white">
@@ -42,13 +33,9 @@ export function Features() {
           {features.map((feature, index) => (
             <div
               key={index}
-              className="p-8 rounded-xl border border-slate-200 bg-white hover:shadow-lg hover:-translate-y-1 transition-all duration-200 cursor-default"
+              className="p-8 rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm transition-all duration-200"
             >
-              <div
-                className={`h-12 w-12 rounded-lg ${
-                  colorClasses[feature.color as keyof typeof colorClasses]
-                } flex items-center justify-center text-2xl mb-4`}
-              >
+              <div className="h-12 w-12 rounded-lg bg-slate-100 flex items-center justify-center text-2xl mb-4">
                 {feature.icon}
               </div>
               <h3 className="text-xl font-semibold text-slate-900 mb-2">

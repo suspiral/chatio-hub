@@ -3,7 +3,7 @@ export function Header() {
     <header className="border-b border-slate-200 bg-white/80 backdrop-blur-sm sticky top-0 z-50">
       <div className="mx-auto max-w-7xl px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center">
+          <div className="h-9 w-9 rounded-lg bg-slate-950 flex items-center justify-center">
             <span className="text-white text-lg font-bold">C</span>
           </div>
           <span className="text-xl font-semibold text-slate-900">ChatioHub</span>

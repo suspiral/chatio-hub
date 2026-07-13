@@ -8,7 +8,7 @@ export function Footer() {
         <div className="flex flex-col md:flex-row items-center justify-between gap-6">
           {/* Logo 和简介 */}
           <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center">
+            <div className="h-8 w-8 rounded-lg bg-slate-950 flex items-center justify-center">
               <span className="text-white text-sm font-bold">C</span>
             </div>
             <div>

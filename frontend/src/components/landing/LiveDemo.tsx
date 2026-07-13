@@ -11,10 +11,10 @@ export function LiveDemo() {
         </p>
 
         {/* Demo 区域 */}
-        <div className="relative h-96 rounded-xl border-2 border-dashed border-slate-300 bg-white/50 backdrop-blur-sm flex items-center justify-center overflow-hidden">
+        <div className="relative h-96 rounded-lg border-2 border-dashed border-slate-300 bg-white/50 backdrop-blur-sm flex items-center justify-center overflow-hidden">
           {/* 占位内容 */}
           <div className="text-center">
-            <div className="inline-flex items-center justify-center h-16 w-16 rounded-full bg-slate-100 mb-4">
+            <div className="inline-flex items-center justify-center h-16 w-16 rounded-lg bg-slate-100 mb-4">
               <svg
                 className="h-8 w-8 text-slate-400"
                 fill="none"
@@ -36,7 +36,7 @@ export function LiveDemo() {
           </div>
 
           {/* 装饰性元素 */}
-          <div className="absolute top-4 right-4 h-3 w-3 rounded-full bg-green-500 animate-pulse" />
+          <div className="absolute top-4 right-4 h-2 w-2 rounded-full bg-slate-400" />
           <div className="absolute bottom-4 left-4 text-xs text-slate-400">
             Live Preview
           </div>
