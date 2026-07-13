@@ -1,6 +1,6 @@
 export function Hero() {
   return (
-    <section className="py-32 px-6">
+    <section className="py-32 px-6 relative bg-grid-slate-100">
       <div className="mx-auto max-w-4xl text-center">
         {/* Badge */}
         <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200 px-4 py-1.5 text-sm text-slate-700 mb-8 animate-fade-in">

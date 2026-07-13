@@ -76,3 +76,12 @@ body {
   animation-delay: 0.3s;
   animation-fill-mode: both;
 }
+
+/* Grid Background Pattern */
+.bg-grid-slate-100 {
+  background-image:
+    radial-gradient(ellipse 80% 60% at center, transparent 0%, rgb(15 23 42 / 0.35) 100%),
+    linear-gradient(to right, rgb(203 213 225 / 0.6) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(203 213 225 / 0.6) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
