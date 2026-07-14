@@ -18,10 +18,19 @@ interface UseConversationSocketOptions {
   apiBase: string
   // Credentials for the handshake. visitor → /api/widget/ws, admin → /api/admin/ws.
   auth: SocketAuth
-  // Called whenever the server pushes a message event. We treat the WS event
-  // as a "something changed" signal and refetch via HTTP so the message data
-  // (id, status, ...) is always complete and authoritative.
-  onMessage: () => void
+  // Called whenever the server pushes a message event. We pass the parsed event
+  // so the caller can cache reasoning_trace or other real-time data before refetch.
+  onMessage: (event?: MessagePushEvent) => void
+}
+
+// WebSocket message push event structure from backend
+interface MessagePushEvent {
+  conversation_id: string
+  message_id: string
+  content: string
+  sender_type: string
+  created_at: string
+  reasoning_trace?: any
 }
 
 // buildWSUrl turns the HTTP API base into the per-conversation WS URL with the
@@ -74,10 +83,16 @@ export function useConversationSocket({
         setStatus("open")
       }
 
-      ws.onmessage = () => {
-        // The backend pushes a JSON event per new message. We don't parse it
-        // here — just signal the caller to refetch so we get full message rows.
-        onMessageRef.current()
+      ws.onmessage = (event) => {
+        // Parse the backend's JSON event and pass it to the caller so they can
+        // cache reasoning_trace or other real-time fields before refetching.
+        try {
+          const data = JSON.parse(event.data) as MessagePushEvent
+          onMessageRef.current(data)
+        } catch (err) {
+          // If parsing fails, still trigger a refetch (backward compat)
+          onMessageRef.current()
+        }
       }
 
       ws.onclose = () => {

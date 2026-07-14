@@ -72,6 +72,22 @@ export type Message = {
   content: string;
   status: string;
   created_at: string;
+  reasoning_trace?: {
+    steps: Array<{
+      type: string;
+      timestamp: string;
+      title: string;
+      content: string;
+      data?: Record<string, any>;
+      duration_ms: number;
+    }>;
+    total_time_ms: number;
+    token_usage?: {
+      prompt_tokens: number;
+      completion_tokens: number;
+      total_tokens: number;
+    };
+  };
 };
 
 export type APILog = {

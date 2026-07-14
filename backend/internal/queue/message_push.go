@@ -1,5 +1,7 @@
 package queue
 
+import "chatio-hub/backend/internal/agent"
+
 // MessagePushChannel is the Redis pubsub channel over which new-message
 // notifications fan out from the services that produce messages (widget visitor
 // path, admin path, worker AI reply path) to the WebSocket subscribers in the
@@ -14,9 +16,10 @@ const MessagePushChannel = "chatio.message.push"
 // type, so adding a field is a compile-time change on both sides rather than a
 // silent zero-value on the consumer.
 type MessagePushEvent struct {
-	ConversationID string `json:"conversation_id"`
-	MessageID      string `json:"message_id"`
-	Content        string `json:"content"`
-	SenderType     string `json:"sender_type"`
-	CreatedAt      string `json:"created_at"`
+	ConversationID string                `json:"conversation_id"`
+	MessageID      string                `json:"message_id"`
+	Content        string                `json:"content"`
+	SenderType     string                `json:"sender_type"`
+	CreatedAt      string                `json:"created_at"`
+	ReasoningTrace *agent.ReasoningTrace `json:"reasoning_trace,omitempty"`
 }

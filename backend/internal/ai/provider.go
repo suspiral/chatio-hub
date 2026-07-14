@@ -33,9 +33,22 @@ type ToolCall struct {
 	// Type is "function" for OpenAI-compatible tool calls. Some gateways
 	// (DeepSeek) reject the request when this field is missing on tool_calls
 	// entries or on tool result messages.
-	Type      string          `json:"type,omitempty"`
-	Name      string          `json:"name,omitempty"`
-	Arguments json.RawMessage `json:"arguments,omitempty"`
+	Type string `json:"type,omitempty"`
+	// Function wraps the name and arguments in a nested object, as required by
+	// OpenAI and DeepSeek APIs. When present, it's serialized to JSON; when nil,
+	// the field is omitted entirely.
+	Function *ToolFunction `json:"function,omitempty"`
+
+	// Name and Arguments are internal fields used by the runtime for tool
+	// execution. They're not sent to the API (json:"-" tag) to avoid conflicts
+	// with the nested Function object.
+	Name      string          `json:"-"`
+	Arguments json.RawMessage `json:"-"`
+}
+
+type ToolFunction struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
 }
 
 type GenerateReplyRequest struct {
@@ -244,7 +257,13 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 	if parsed.Choices[0].Message.ToolCalls != nil {
 		for _, tc := range parsed.Choices[0].Message.ToolCalls {
 			toolCalls = append(toolCalls, ToolCall{
-				ID:        tc.ID,
+				ID:   tc.ID,
+				Type: "function",
+				Function: &ToolFunction{
+					Name:      tc.Function.Name,
+					Arguments: json.RawMessage(tc.Function.Arguments),
+				},
+				// Fill internal fields for runtime tool execution
 				Name:      tc.Function.Name,
 				Arguments: json.RawMessage(tc.Function.Arguments),
 			})

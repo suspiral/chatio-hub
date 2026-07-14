@@ -269,7 +269,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		if createErr != nil {
 			return createErr
 		}
-		PublishMessagePush(ctx, s.redis, assistantMsg)
+		PublishMessagePush(ctx, s.redis, assistantMsg, result.ReasoningTrace)
 		slog.Info("ai reply generated",
 			"task_id", task.TaskID,
 			"conversation_id", task.ConversationID,

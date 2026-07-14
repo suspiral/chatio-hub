@@ -45,6 +45,9 @@ func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingC
 }
 
 func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
+	// Initialize reasoning trace
+	trace := NewTrace()
+
 	// Per-run tool registry so concurrent HandleTask calls (main loop + pending
 	// recovery) cannot race on a shared map. Each tool carries its own
 	// conversationID, so a fresh registry per Run is the correct scope.
@@ -53,6 +56,8 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
 	toolRegistry.Register(NewKnowledgeSearchTool(rag.NewRetriever(r.repos, r.embeddingClient)))
 
+	// Step 1: Load conversation context
+	step1Start := time.Now()
 	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
 	if err != nil {
 		return nil, fmt.Errorf("load messages: %w", err)
@@ -74,7 +79,20 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		summaryText = summary.Summary
 	}
 
-	// Retrieve long-term memories relevant to the current message
+	trace.Steps = append(trace.Steps, ReasoningStep{
+		Type:      "intent",
+		Timestamp: step1Start,
+		Title:     "加载对话上下文",
+		Content:   fmt.Sprintf("加载了 %d 条历史消息和 %d 条知识库条目", len(messages), len(faqs)),
+		Data: map[string]interface{}{
+			"message_count":   len(messages),
+			"knowledge_count": len(faqs),
+		},
+		Duration: time.Since(step1Start).Milliseconds(),
+	})
+
+	// Step 2: Retrieve long-term memories
+	step2Start := time.Now()
 	longTermMemories, err := r.memoryRetriever.Retrieve(ctx, req.ConversationID, req.VisitorMessage, 5)
 	if err != nil {
 		// Memory retrieval is best-effort; log and continue
@@ -82,6 +100,29 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		longTermMemories = []memory.Memory{}
 	}
 
+	memoryData := make([]map[string]interface{}, 0, len(longTermMemories))
+	for _, mem := range longTermMemories {
+		memoryData = append(memoryData, map[string]interface{}{
+			"content":    mem.Content,
+			"importance": mem.Importance,
+			"type":       mem.Type,
+		})
+	}
+
+	trace.Steps = append(trace.Steps, ReasoningStep{
+		Type:      "memory",
+		Timestamp: step2Start,
+		Title:     "检索长期记忆",
+		Content:   fmt.Sprintf("找到 %d 条相关记忆", len(longTermMemories)),
+		Data: map[string]interface{}{
+			"memory_count": len(longTermMemories),
+			"memories":     memoryData,
+		},
+		Duration: time.Since(step2Start).Milliseconds(),
+	})
+
+	// Step 3: Build agent context
+	step3Start := time.Now()
 	agentCtx, err := r.contextManager.Build(ctx, BuildContextRequest{
 		CurrentMessage:   req.VisitorMessage,
 		Messages:         messages,
@@ -92,6 +133,19 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build context: %w", err)
 	}
+
+	trace.Steps = append(trace.Steps, ReasoningStep{
+		Type:      "reasoning",
+		Timestamp: step3Start,
+		Title:     "构建推理上下文",
+		Content:   fmt.Sprintf("整合 %d 条历史消息、%d 条知识、%d 条记忆", len(messages), len(faqs), len(longTermMemories)),
+		Data: map[string]interface{}{
+			"message_count":   len(messages),
+			"knowledge_count": len(faqs),
+			"memory_count":    len(longTermMemories),
+		},
+		Duration: time.Since(step3Start).Milliseconds(),
+	})
 
 	settings, err := r.repos.GetAIProviderSettings(ctx)
 	if err != nil {
@@ -114,6 +168,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	var inputTokens, outputTokens int
 
 	for iter := 0; ; iter++ {
+		stepStart := time.Now()
 		resp, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
 			ProviderSettings: *settings,
 			SystemPrompt:     agentCtx.SystemPrompt,
@@ -130,6 +185,21 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		inputTokens = resp.InputTokens
 		outputTokens = resp.OutputTokens
 		finalReply = resp.Content
+
+		// Record AI generation step
+		trace.Steps = append(trace.Steps, ReasoningStep{
+			Type:      "generate",
+			Timestamp: stepStart,
+			Title:     fmt.Sprintf("AI 生成回复（第 %d 轮）", iter+1),
+			Content:   fmt.Sprintf("调用 %s 模型生成回复", settings.Model),
+			Data: map[string]interface{}{
+				"model":        settings.Model,
+				"provider":     settings.ProviderType,
+				"has_tools":    len(resp.ToolCalls) > 0,
+				"tool_count":   len(resp.ToolCalls),
+			},
+			Duration: time.Since(stepStart).Milliseconds(),
+		})
 
 		// No tool calls means the model produced its final answer; stop.
 		if len(resp.ToolCalls) == 0 {
@@ -148,9 +218,18 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			if id == "" {
 				id = fmt.Sprintf("call_%d_%d", iter, i)
 			}
-			// Type="function" is required by DeepSeek and other strict
-			// OpenAI-compatible gateways; omit it and the request 400s.
-			assistantCalls[i] = ai.ToolCall{ID: id, Type: "function", Name: tc.Name, Arguments: tc.Arguments}
+			// Build nested function structure required by DeepSeek and OpenAI.
+			// The Function field is serialized to JSON; Name/Arguments are internal.
+			assistantCalls[i] = ai.ToolCall{
+				ID:   id,
+				Type: "function",
+				Function: &ai.ToolFunction{
+					Name:      tc.Name,
+					Arguments: tc.Arguments,
+				},
+				Name:      tc.Name,
+				Arguments: tc.Arguments,
+			}
 		}
 		history = append(history, ai.Message{
 			Role:      "assistant",
@@ -174,6 +253,29 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				call.Error = toolErr.Error()
 			}
 			allToolCalls = append(allToolCalls, call)
+
+			// Record tool execution step
+			toolStatus := "success"
+			toolResult := "执行成功"
+			if toolErr != nil {
+				toolStatus = "error"
+				toolResult = toolErr.Error()
+			} else if result != nil {
+				toolResult = result.Content
+			}
+
+			trace.Steps = append(trace.Steps, ReasoningStep{
+				Type:      "tool",
+				Timestamp: toolStart,
+				Title:     fmt.Sprintf("执行工具: %s", tc.Name),
+				Content:   toolResult,
+				Data: map[string]interface{}{
+					"tool_name": tc.Name,
+					"status":    toolStatus,
+					"success":   toolErr == nil,
+				},
+				Duration: int64(latency),
+			})
 
 			// OpenAI requires a non-empty content string on tool messages.
 			toolContent := ""
@@ -238,13 +340,21 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		}
 	}()
 
+	// Finalize trace with token usage
+	trace.Finalize(&TokenUsage{
+		PromptTokens:     inputTokens,
+		CompletionTokens: outputTokens,
+		TotalTokens:      inputTokens + outputTokens,
+	})
+
 	return &RunResult{
-		Reply:        finalReply,
-		ToolCalls:    allToolCalls,
-		InputTokens:  inputTokens,
-		OutputTokens: outputTokens,
-		LatencyMS:    latencyMS,
-		Error:        nil,
+		Reply:          finalReply,
+		ToolCalls:      allToolCalls,
+		InputTokens:    inputTokens,
+		OutputTokens:   outputTokens,
+		LatencyMS:      latencyMS,
+		Error:          nil,
+		ReasoningTrace: trace,
 	}, nil
 }
 

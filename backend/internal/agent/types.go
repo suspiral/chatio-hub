@@ -54,12 +54,13 @@ type RunRequest struct {
 }
 
 type RunResult struct {
-	Reply         string
-	ToolCalls     []ToolCall
-	InputTokens   int
-	OutputTokens  int
-	LatencyMS     int
-	Error         error
+	Reply          string
+	ToolCalls      []ToolCall
+	InputTokens    int
+	OutputTokens   int
+	LatencyMS      int
+	Error          error
+	ReasoningTrace *ReasoningTrace
 }
 
 type ToolCall struct {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"chatio-hub/backend/internal/agent"
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/queue"
 )
@@ -21,7 +22,7 @@ import (
 // The payload is queue.MessagePushEvent — the same struct the websocket
 // consumer unmarshals — so producer and consumer share a compile-time contract
 // instead of a free-form map that could drift from the consumer's struct.
-func PublishMessagePush(ctx context.Context, rdb *redis.Client, msg *model.Message) {
+func PublishMessagePush(ctx context.Context, rdb *redis.Client, msg *model.Message, trace *agent.ReasoningTrace) {
 	if rdb == nil {
 		return
 	}
@@ -32,6 +33,7 @@ func PublishMessagePush(ctx context.Context, rdb *redis.Client, msg *model.Messa
 		Content:        msg.Content,
 		SenderType:     msg.SenderType,
 		CreatedAt:      msg.CreatedAt.Format(time.RFC3339),
+		ReasoningTrace: trace,
 	}
 
 	payload, err := json.Marshal(event)

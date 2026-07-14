@@ -127,7 +127,7 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	// the agent only sees the visitor's message when the AI reply arrives (or,
 	// in human_active mode where no AI reply is generated, never via WS — only
 	// via the 3s polling fallback). Publishing here makes both sides symmetric.
-	PublishMessagePush(ctx, s.redis, message)
+	PublishMessagePush(ctx, s.redis, message, nil)
 
 	if !shouldEnqueueAI {
 		slog.Info("widget message skipped ai reply - conversation in human control",

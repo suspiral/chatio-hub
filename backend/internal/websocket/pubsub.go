@@ -41,6 +41,7 @@ func (h *Hub) SubscribeToMessagePush(ctx context.Context, redisClient *redis.Cli
 					"sender_type": event.SenderType,
 					"created_at":  event.CreatedAt,
 				},
+				"reasoning_trace": event.ReasoningTrace,
 			})
 			if err != nil {
 				log.Printf("marshal websocket payload: %v", err)

@@ -271,7 +271,7 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 	}
 
 	// Publish message push event for WebSocket
-	PublishMessagePush(ctx, s.redis, msg)
+	PublishMessagePush(ctx, s.redis, msg, nil)
 
 	return msg, nil
 }

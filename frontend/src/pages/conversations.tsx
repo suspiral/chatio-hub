@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { useConversationSocket } from "@/hooks/useConversationSocket"
 import { useTranslation } from "@/i18n"
+import { ReasoningTrace } from "@/components/ReasoningTrace"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
@@ -23,6 +24,9 @@ export function Conversations() {
   const [error, setError] = useState("")
   const [accepting, setAccepting] = useState(false)
 
+  // Cache reasoning traces from WebSocket pushes (keyed by message_id)
+  const [reasoningTraces, setReasoningTraces] = useState<Record<string, any>>({})
+
   useEffect(() => {
     loadConversations()
     const interval = setInterval(loadConversations, 5000)
@@ -37,7 +41,17 @@ export function Conversations() {
     conversationId: selectedId ?? undefined,
     apiBase: API_BASE,
     auth: { kind: "admin", token: ADMIN_TOKEN() },
-    onMessage: () => { if (selectedId) void loadMessages(selectedId) },
+    onMessage: (event) => {
+      // Cache reasoning trace if present
+      if (event?.reasoning_trace && event?.message_id) {
+        setReasoningTraces(prev => ({
+          ...prev,
+          [event.message_id]: event.reasoning_trace
+        }))
+      }
+      // Then refresh messages
+      if (selectedId) void loadMessages(selectedId)
+    },
   })
 
   // Load immediately when a conversation is selected.
@@ -290,7 +304,7 @@ export function Conversations() {
                 messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`flex ${msg.sender_type === "visitor" ? "justify-end" : "justify-start"}`}
+                    className={`flex flex-col ${msg.sender_type === "visitor" ? "items-end" : "items-start"}`}
                   >
                     <div
                       className={`max-w-[70%] rounded-lg px-4 py-2 ${
@@ -304,6 +318,13 @@ export function Conversations() {
                         {new Date(msg.created_at).toLocaleTimeString()}
                       </p>
                     </div>
+
+                    {/* 显示推理追踪 (仅 AI 回复) */}
+                    {msg.sender_type === "assistant" && reasoningTraces[msg.id] && (
+                      <div className="max-w-[70%] mt-2">
+                        <ReasoningTrace trace={reasoningTraces[msg.id]} />
+                      </div>
+                    )}
                   </div>
                 ))
               )}
