@@ -54,6 +54,7 @@ func (h *Hub) SubscribeToMessagePush(ctx context.Context, redisClient *redis.Cli
 			payload, err := json.Marshal(map[string]any{
 				"type":            "new_message",
 				"conversation_id": event.ConversationID,
+				"message_id":      event.MessageID, // 顶层字段供前端判断
 				"message": map[string]any{
 					"id":          event.MessageID,
 					"content":     event.Content,

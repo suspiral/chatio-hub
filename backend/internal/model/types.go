@@ -55,15 +55,40 @@ type Conversation struct {
 }
 
 type Message struct {
-	ID               string    `json:"id"`
-	ConversationID   string    `json:"conversation_id"`
-	SenderType       string    `json:"sender_type"`
-	Content          string    `json:"content"`
-	Status           string    `json:"status"`
-	ExternalID       *string   `json:"external_id,omitempty"`
-	ReplyToMessageID *string   `json:"reply_to_message_id,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               string          `json:"id"`
+	ConversationID   string          `json:"conversation_id"`
+	SenderType       string          `json:"sender_type"`
+	Content          string          `json:"content"`
+	Status           string          `json:"status"`
+	ExternalID       *string         `json:"external_id,omitempty"`
+	ReplyToMessageID *string         `json:"reply_to_message_id,omitempty"`
+	ReasoningTrace   *ReasoningTrace `json:"reasoning_trace,omitempty"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+// ReasoningTrace captures the agent's reasoning process
+type ReasoningTrace struct {
+	Steps      []ReasoningStep `json:"steps"`
+	TotalTime  int64           `json:"total_time_ms"`
+	TokenUsage *TokenUsage     `json:"token_usage,omitempty"`
+}
+
+// ReasoningStep represents a single reasoning step
+type ReasoningStep struct {
+	Type      string                 `json:"type"` // "intent" | "memory" | "tool" | "reasoning" | "generate"
+	Timestamp time.Time              `json:"timestamp"`
+	Title     string                 `json:"title"`
+	Content   string                 `json:"content"`
+	Data      map[string]interface{} `json:"data,omitempty"`
+	Duration  int64                  `json:"duration_ms"`
+}
+
+// TokenUsage tracks token consumption
+type TokenUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
 }
 
 type FAQ struct {

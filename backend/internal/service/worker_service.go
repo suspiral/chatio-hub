@@ -265,6 +265,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			Content:          result.Reply,
 			Status:           model.MessageStatusSent,
 			ReplyToMessageID: &replyTo,
+			ReasoningTrace:   convertAgentTrace(result.ReasoningTrace),
 		})
 		if createErr != nil {
 			return createErr
@@ -426,4 +427,37 @@ func isRetryableRunErr(err error) bool {
 		}
 	}
 	return true
+}
+
+// convertAgentTrace converts agent.ReasoningTrace to model.ReasoningTrace
+func convertAgentTrace(agentTrace *agent.ReasoningTrace) *model.ReasoningTrace {
+	if agentTrace == nil {
+		return nil
+	}
+
+	modelTrace := &model.ReasoningTrace{
+		TotalTime: agentTrace.TotalTime,
+		Steps:     make([]model.ReasoningStep, len(agentTrace.Steps)),
+	}
+
+	for i, step := range agentTrace.Steps {
+		modelTrace.Steps[i] = model.ReasoningStep{
+			Type:      step.Type,
+			Timestamp: step.Timestamp,
+			Title:     step.Title,
+			Content:   step.Content,
+			Data:      step.Data,
+			Duration:  step.Duration,
+		}
+	}
+
+	if agentTrace.TokenUsage != nil {
+		modelTrace.TokenUsage = &model.TokenUsage{
+			PromptTokens:     agentTrace.TokenUsage.PromptTokens,
+			CompletionTokens: agentTrace.TokenUsage.CompletionTokens,
+			TotalTokens:      agentTrace.TokenUsage.TotalTokens,
+		}
+	}
+
+	return modelTrace
 }

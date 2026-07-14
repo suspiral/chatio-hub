@@ -559,16 +559,29 @@ func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*mod
 	}
 	defer tx.Rollback(ctx)
 
+	// Serialize reasoning_trace to JSON for metadata
+	var metadataJSON []byte
+	if msg.ReasoningTrace != nil {
+		metadataJSON, err = json.Marshal(map[string]interface{}{
+			"reasoning_trace": msg.ReasoningTrace,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("marshal reasoning trace: %w", err)
+		}
+	} else {
+		metadataJSON = []byte("{}")
+	}
+
 	row := tx.QueryRow(ctx, `
 		INSERT INTO messages (
-			id, conversation_id, sender_type, content, status, external_id, reply_to_message_id
+			id, conversation_id, sender_type, content, status, external_id, reply_to_message_id, metadata
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (conversation_id, external_id) WHERE external_id IS NOT NULL
 		DO UPDATE SET updated_at = messages.updated_at
 		RETURNING id, conversation_id, sender_type, content, status, external_id,
-			reply_to_message_id, created_at, updated_at
-	`, msg.ID, msg.ConversationID, msg.SenderType, msg.Content, msg.Status, msg.ExternalID, msg.ReplyToMessageID)
+			reply_to_message_id, metadata, created_at, updated_at
+	`, msg.ID, msg.ConversationID, msg.SenderType, msg.Content, msg.Status, msg.ExternalID, msg.ReplyToMessageID, metadataJSON)
 
 	created, err := scanMessage(row)
 	if err != nil {
@@ -702,7 +715,7 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, af
 
 	rows, err := r.db.Query(ctx, fmt.Sprintf(`
 		SELECT id, conversation_id, sender_type, content, status, external_id,
-			reply_to_message_id, created_at, updated_at
+			reply_to_message_id, metadata, created_at, updated_at
 		FROM messages
 		WHERE %s
 		ORDER BY created_at ASC
@@ -732,7 +745,7 @@ func (r *Repository) ListRecentMessages(ctx context.Context, conversationID stri
 	// prompt/history is sent to the model in natural conversation order.
 	rows, err := r.db.Query(ctx, `
 		SELECT id, conversation_id, sender_type, content, status, external_id,
-			reply_to_message_id, created_at, updated_at
+			reply_to_message_id, metadata, created_at, updated_at
 		FROM (
 			SELECT *
 			FROM messages
@@ -1111,8 +1124,27 @@ func scanConversation(row pgx.Row) (*model.Conversation, error) {
 
 func scanMessage(row pgx.Row) (*model.Message, error) {
 	var item model.Message
-	err := row.Scan(&item.ID, &item.ConversationID, &item.SenderType, &item.Content, &item.Status, &item.ExternalID, &item.ReplyToMessageID, &item.CreatedAt, &item.UpdatedAt)
-	return &item, err
+	var metadataJSON []byte
+	err := row.Scan(&item.ID, &item.ConversationID, &item.SenderType, &item.Content, &item.Status, &item.ExternalID, &item.ReplyToMessageID, &metadataJSON, &item.CreatedAt, &item.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	// Extract reasoning_trace from metadata
+	if len(metadataJSON) > 0 {
+		var metadata map[string]interface{}
+		if err := json.Unmarshal(metadataJSON, &metadata); err == nil {
+			if traceData, ok := metadata["reasoning_trace"]; ok {
+				// Re-marshal and unmarshal to convert map to struct
+				if traceBytes, err := json.Marshal(traceData); err == nil {
+					var trace model.ReasoningTrace
+					if err := json.Unmarshal(traceBytes, &trace); err == nil {
+						item.ReasoningTrace = &trace
+					}
+				}
+			}
+		}
+	}
+	return &item, nil
 }
 
 func scanFAQ(row pgx.Row) (*model.FAQ, error) {
