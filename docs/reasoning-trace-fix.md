@@ -430,6 +430,6 @@ func TestWorkerStoresReasoningTrace(t *testing.T) {
 
 ---
 
-**修复完成时间：** 2024（当前会话）
+**修复完成时间：** 2026年1月（当前会话）
 **审查者：** 用户
 **实施者：** Assistant

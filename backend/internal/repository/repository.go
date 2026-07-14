@@ -459,7 +459,7 @@ func (r *Repository) GetConversation(ctx context.Context, conversationID string)
 func (r *Repository) GetMessage(ctx context.Context, messageID string) (*model.Message, error) {
 	row := r.db.QueryRow(ctx, `
 		SELECT id, conversation_id, sender_type, content, status, external_id,
-			reply_to_message_id, created_at, updated_at
+			reply_to_message_id, metadata, created_at, updated_at
 		FROM messages
 		WHERE id = $1 AND deleted_at IS NULL
 	`, messageID)

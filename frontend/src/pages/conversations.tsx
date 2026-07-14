@@ -320,9 +320,9 @@ export function Conversations() {
                     </div>
 
                     {/* 显示推理追踪 (仅 AI 回复) */}
-                    {msg.sender_type === "assistant" && reasoningTraces[msg.id] && (
+                    {msg.sender_type === "assistant" && (msg.reasoning_trace || reasoningTraces[msg.id]) && (
                       <div className="max-w-[70%] mt-2">
-                        <ReasoningTrace trace={reasoningTraces[msg.id]} />
+                        <ReasoningTrace trace={msg.reasoning_trace ?? reasoningTraces[msg.id]} />
                       </div>
                     )}
                   </div>
