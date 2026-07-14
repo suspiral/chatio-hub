@@ -24,11 +24,21 @@ export function Hero() {
 
         {/* CTA 按钮 */}
         <div className="flex items-center justify-center gap-4 animate-fade-in-up animation-delay-300">
+          <button
+            onClick={() => {
+              localStorage.setItem('chatio_admin_token', 'dev-admin-token');
+              window.location.href = '/admin';
+            }}
+            className="px-6 py-3 bg-slate-950 text-white rounded-lg hover:bg-slate-800 transition-colors shadow-sm font-medium"
+          >
+            体验管理后台 →
+          </button>
+
           <a
             href="#demo"
-            className="px-6 py-3 bg-slate-950 text-white rounded-lg hover:bg-slate-800 transition-colors shadow-sm"
+            className="px-6 py-3 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors font-medium"
           >
-            查看演示 →
+            查看演示
           </a>
 
           <a
