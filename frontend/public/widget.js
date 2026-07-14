@@ -426,8 +426,13 @@
         elements.launcher.style.background = primaryColor;
         elements.launcher.style.color = "#fff";
       }
+      // Pill 支持图标 + 文字标签
       if (app.icon_content) {
         elements.launcher.appendChild(renderIconElement(app.icon_type, app.icon_content));
+        var labelSpan = document.createElement("span");
+        labelSpan.textContent = config.launcherLabel || t.launcherLabel;
+        labelSpan.style.marginLeft = "0.5em";
+        elements.launcher.appendChild(labelSpan);
       } else {
         elements.launcher.textContent = config.launcherLabel;
       }

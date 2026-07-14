@@ -279,13 +279,29 @@ func (r *Repository) Migrate(ctx context.Context) error {
 func (r *Repository) seedDefaults(ctx context.Context) error {
 	// Seed records make the local demo usable immediately after the first boot.
 	// They are no-ops on later starts because of the conflict/exists checks.
+
+	// Default theme: Tech Dynamic (wordmark-ring with rotation)
+	defaultAppearance := `{
+		"launcher_type": "wordmark-ring",
+		"panel_layout": "popup",
+		"size": 60,
+		"position": "bottom-right",
+		"background_style": "solid",
+		"enable_rotation": true,
+		"rotation_speed": 0.5,
+		"rotation_text": "CHATIOHUB • AI SUPPORT • ",
+		"icon_type": "text",
+		"icon_content": "AI",
+		"primary_color": "#0066FF"
+	}`
+
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO widget_settings (
 			id, site_key, site_name, welcome_message, primary_color,
-			position, launcher_style, language, allowed_origins
+			position, launcher_style, language, allowed_origins, appearance
 		)
-		VALUES ($1, 'site_demo', 'ChatioHub Demo', '你好，有什么可以帮你？', '#18181b',
-			'bottom-right', 'pill', 'zh-CN', ARRAY[
+		VALUES ($1, 'site_demo', 'ChatioHub Demo', '你好，有什么可以帮你？', '#0066FF',
+			'bottom-right', 'wordmark-ring', 'zh-CN', ARRAY[
 				'http://localhost:5173',
 				'http://localhost:3000',
 				'http://localhost:3001',
@@ -298,20 +314,11 @@ func (r *Repository) seedDefaults(ctx context.Context) error {
 				'http://127.0.0.1:3002',
 				'http://127.0.0.1:3003',
 				'http://127.0.0.1:3004'
-			])
+			], $2::jsonb)
 		ON CONFLICT (site_key) DO NOTHING
-	`, NewID())
+	`, NewID(), defaultAppearance)
 	if err != nil {
 		return fmt.Errorf("seed widget settings: %w", err)
-	}
-
-	_, err = r.db.Exec(ctx, `
-		UPDATE widget_settings
-		SET primary_color = '#18181b', updated_at = now()
-		WHERE site_key = 'site_demo' AND primary_color = '#2563eb'
-	`)
-	if err != nil {
-		return fmt.Errorf("normalize widget settings: %w", err)
 	}
 
 	_, err = r.db.Exec(ctx, `

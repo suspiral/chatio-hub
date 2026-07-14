@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Widget 风格预览</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f7f8fa;
+      padding: 40px 20px;
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-bottom: 8px;
+    }
+    .subtitle {
+      font-size: 14px;
+      color: #64748b;
+      margin-bottom: 32px;
+    }
+    .themes {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 24px;
+    }
+    .theme-card {
+      background: white;
+      border: 2px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 24px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .theme-card:hover {
+      border-color: #cbd5e1;
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+    .theme-card.selected {
+      border-color: #3b82f6;
+      background: #eff6ff;
+    }
+    .preview-box {
+      height: 120px;
+      background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-center;
+      margin-bottom: 16px;
+      position: relative;
+    }
+    .theme-name {
+      font-size: 18px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-bottom: 4px;
+    }
+    .theme-desc {
+      font-size: 14px;
+      color: #64748b;
+    }
+    .check-icon {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 24px;
+      height: 24px;
+      background: #3b82f6;
+      border-radius: 50%;
+      display: none;
+      align-items: center;
+      justify-center;
+      color: white;
+      font-size: 14px;
+    }
+    .theme-card.selected .check-icon {
+      display: flex;
+    }
+
+    /* Widget 样式 */
+    .widget-tech {
+      position: relative;
+      width: 48px;
+      height: 48px;
+    }
+    .widget-tech-button {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%);
+      display: flex;
+      align-items: center;
+      justify-center;
+      color: white;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+    }
+    .widget-tech-ring {
+      position: absolute;
+      inset: 0;
+      border: 2px solid #60a5fa;
+      border-radius: 50%;
+      animation: spin 3s linear infinite;
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .widget-professional {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: #2563eb;
+      display: flex;
+      align-items: center;
+      justify-center;
+      color: white;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    .widget-minimal {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 20px;
+      background: #2563eb;
+      color: white;
+      font-size: 14px;
+      font-weight: 500;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    /* SVG Icons */
+    .icon {
+      width: 20px;
+      height: 20px;
+    }
+
+    .save-button {
+      margin-top: 32px;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .btn {
+      padding: 10px 24px;
+      background: #0f172a;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .btn:hover {
+      background: #1e293b;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Widget 风格设置</h1>
+    <p class="subtitle">选择一个预设风格，无需复杂配置</p>
+
+    <div class="themes">
+      <!-- 科技动感 -->
+      <div class="theme-card selected" data-theme="tech">
+        <div class="check-icon">✓</div>
+        <div class="preview-box">
+          <div class="widget-tech">
+            <div class="widget-tech-button">
+              <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
+              </svg>
+            </div>
+            <div class="widget-tech-ring"></div>
+          </div>
+        </div>
+        <div class="theme-name">科技动感</div>
+        <div class="theme-desc">现代科技风格，带旋转光圈动画</div>
+      </div>
+
+      <!-- 专业简约 -->
+      <div class="theme-card" data-theme="professional">
+        <div class="check-icon">✓</div>
+        <div class="preview-box">
+          <div class="widget-professional">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+          </div>
+        </div>
+        <div class="theme-name">专业简约</div>
+        <div class="theme-desc">简洁专业，适合企业服务</div>
+      </div>
+
+      <!-- 轻量扁平 -->
+      <div class="theme-card" data-theme="minimal">
+        <div class="check-icon">✓</div>
+        <div class="preview-box">
+          <div class="widget-minimal">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span>联系我们</span>
+          </div>
+        </div>
+        <div class="theme-name">轻量扁平</div>
+        <div class="theme-desc">扁平化设计，带文字标签</div>
+      </div>
+    </div>
+
+    <div class="save-button">
+      <button class="btn" onclick="saveTheme()">保存设置</button>
+    </div>
+  </div>
+
+  <script>
+    // 选择风格
+    document.querySelectorAll('.theme-card').forEach(card => {
+      card.addEventListener('click', () => {
+        document.querySelectorAll('.theme-card').forEach(c => c.classList.remove('selected'));
+        card.classList.add('selected');
+      });
+    });
+
+    // 保存设置
+    function saveTheme() {
+      const selected = document.querySelector('.theme-card.selected');
+      const theme = selected.dataset.theme;
+      alert(`已选择风格：${theme}\n\n这将保存到后端并应用到 Widget`);
+    }
+  </script>
+</body>
+</html>
