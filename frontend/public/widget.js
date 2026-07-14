@@ -67,6 +67,8 @@
     primaryColor: initialConfig.primaryColor || "#2563eb",
     pollIntervalMs: initialConfig.pollIntervalMs || 2000,
     position: initialConfig.position || "bottom-right",
+    theme: initialConfig.theme || "light",
+    mockScenario: initialConfig.mockScenario || "live",
   };
 
   var RING_INTRO_DEGREES = -1080;
@@ -80,7 +82,9 @@
     settings: null,
     messages: [],
     visitorId: readOrCreateVisitorId(),
-    conversationId: getStored(storageKey("conversation_id")),
+    conversationId: initialConfig.mockScenario && initialConfig.mockScenario !== "live"
+      ? "mock_conversation"
+      : getStored(storageKey("conversation_id")),
     pollTimer: null,
     configPollTimer: null,
     ws: null,
@@ -99,6 +103,7 @@
     rotationSpeed: 0.5,
     launcherRotationBase: 0,
     launcherScrollOriginY: null,
+    destroyed: false,
   };
 
   var host = document.createElement("div");
@@ -149,6 +154,12 @@
     ".input:focus{border-color:var(--chatio-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--chatio-color) 20%,transparent)}",
     ".send{width:72px;height:40px;border:0;border-radius:10px;background:var(--chatio-color);color:#fff;font-weight:700;cursor:pointer}",
     ".send:disabled{opacity:.6;cursor:not-allowed}",
+    ":host([data-theme='dark']){color:#e5e7eb}",
+    ":host([data-theme='dark']) .panel{background:#111827;border-color:#334155}",
+    ":host([data-theme='dark']) .messages{background:#0f172a}",
+    ":host([data-theme='dark']) .empty,:host([data-theme='dark']) .bubble.assistant,:host([data-theme='dark']) .bubble.system,:host([data-theme='dark']) .bubble.admin{background:#1e293b;border-color:#334155;color:#e5e7eb}",
+    ":host([data-theme='dark']) .composer{background:#111827;border-color:#334155}",
+    ":host([data-theme='dark']) .input{background:#0f172a;border-color:#475569;color:#f8fafc}",
     "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none;animation:none!important}.launcher.circle-with-text>svg{animation:none!important;transform:none!important}}",
     "@media (max-width:480px){.wrap{right:16px;bottom:16px}.wrap[data-side='left']{left:16px}.launcher.circle-with-text{width:92px;height:92px}.launcher.circle-with-text .icon{width:34px;height:34px;font-size:10px}.panel{width:calc(100vw - 32px);height:calc(100vh - 88px)}}",
     "</style>",
@@ -206,15 +217,57 @@
     close: close,
     toggle: toggle,
     refresh: refreshMessages,
+    destroy: destroy,
   });
 
   function mount() {
-    if (!document.body || document.getElementById("chatio-hub-widget")) return;
+    if (state.destroyed || !document.body || document.getElementById("chatio-hub-widget")) return;
     document.body.appendChild(host);
     fetchInitialSettings().then(function () {
+      if (state.destroyed) return;
       elements.launcher.dataset.ready = "true";
       startLauncherIntro();
+      emitState("mounted");
     });
+  }
+
+  function destroy() {
+    if (state.destroyed) return;
+    state.destroyed = true;
+    state.open = false;
+
+    document.removeEventListener("DOMContentLoaded", mount);
+    stopPolling();
+    stopConfigPolling();
+    disconnectWebSocket();
+    cleanupScrollRotation();
+
+    if (state.launcherIntroTimer) {
+      window.clearTimeout(state.launcherIntroTimer);
+      state.launcherIntroTimer = null;
+    }
+    if (state.ringIntroTimer) {
+      window.clearTimeout(state.ringIntroTimer);
+      state.ringIntroTimer = null;
+    }
+    if (state.ringIntroFrame) {
+      window.cancelAnimationFrame(state.ringIntroFrame);
+      state.ringIntroFrame = 0;
+    }
+
+    if (host.parentNode) host.parentNode.removeChild(host);
+    emitState("destroyed");
+    window.ChatioHub = initialConfig;
+    window.__CHATIO_HUB_WIDGET_LOADED__ = false;
+  }
+
+  function emitState(status, detail) {
+    var payload = Object.assign({ status: status }, detail || {});
+    try {
+      window.dispatchEvent(new CustomEvent("chatio:widget-state", { detail: payload }));
+    } catch (error) {
+      // CustomEvent may be unavailable in very old embed hosts.
+    }
   }
 
   function startLauncherIntro() {
@@ -244,24 +297,27 @@
 
   async function fetchInitialSettings() {
     try {
-      state.settings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
+      var settings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
+      if (!state.destroyed) state.settings = settings;
     } catch (error) {
       console.error("Failed to load initial settings:", error);
     }
   }
 
   function renderShell() {
+    if (state.destroyed) return;
     var settings = state.settings || {};
     var app = settings.appearance || {};
     var title = initialConfig.title || settings.site_name || config.title;
-    var color = app.primary_color || initialConfig.primaryColor || settings.primary_color || config.primaryColor;
-    var side = getSide(app.position || initialConfig.position || settings.position || config.position);
-    var launcherStyle = app.launcher_type || initialConfig.launcherStyle || settings.launcher_style || config.launcherStyle;
+    var color = appearanceValue(initialConfig.primaryColor, app.primary_color, settings.primary_color, config.primaryColor);
+    var side = getSide(appearanceValue(initialConfig.position, app.position, settings.position, config.position));
+    var launcherStyle = appearanceValue(initialConfig.launcherStyle, app.launcher_type, settings.launcher_style, config.launcherStyle);
     var hasWordmarkRing = launcherStyle === "wordmark-ring" || launcherStyle === "circle-with-text" || launcherStyle === "rotating";
-    var hasRingText = app.rotation_text || initialConfig.rotatingText || settings.rotating_text || config.launcherLabel;
+    var hasRingText = appearanceValue(initialConfig.rotatingText, app.rotation_text, settings.rotating_text, config.launcherLabel);
     var shouldRingIntro = state.ringIntro && hasWordmarkRing && app.enable_rotation !== false && Boolean(app.enable_rotation || hasRingText);
 
     host.style.setProperty("--chatio-color", color);
+    host.dataset.theme = config.theme === "dark" ? "dark" : "light";
     elements.wrap.dataset.side = side;
     elements.wrap.dataset.open = String(state.open);
     elements.wrap.dataset.intro = String(state.launcherIntro);
@@ -280,11 +336,11 @@
   function renderLauncher() {
     var settings = state.settings || {};
     var app = settings.appearance || {};
-    var style = app.launcher_type || initialConfig.launcherStyle || settings.launcher_style || config.launcherStyle;
-    var rotatingText = app.rotation_text || initialConfig.rotatingText || settings.rotating_text || config.launcherLabel;
-    var size = app.size || 60;
-    var bgStyle = app.background_style || "solid";
-    var primaryColor = app.primary_color || settings.primary_color || config.primaryColor;
+    var style = appearanceValue(initialConfig.launcherStyle, app.launcher_type, settings.launcher_style, config.launcherStyle);
+    var rotatingText = appearanceValue(initialConfig.rotatingText, app.rotation_text, settings.rotating_text, config.launcherLabel);
+    var size = appearanceValue(initialConfig.launcherSize, app.size, settings.launcher_size, 60);
+    var bgStyle = appearanceValue(initialConfig.backgroundStyle, app.background_style, settings.background_style, "solid");
+    var primaryColor = appearanceValue(initialConfig.primaryColor, app.primary_color, settings.primary_color, config.primaryColor);
 
     elements.launcher.removeAttribute("style");
 
@@ -664,6 +720,7 @@
   }
 
   async function open() {
+    if (state.destroyed) return;
     state.open = true;
     renderShell();
     await boot();
@@ -673,14 +730,17 @@
     // replies instantly without waiting for their next outbound message.
     if (state.conversationId) connectWebSocket(state.conversationId);
     elements.input.focus();
+    emitState("opened");
   }
 
   function close() {
+    if (state.destroyed) return;
     state.open = false;
     stopPolling();
     stopConfigPolling();
     disconnectWebSocket();
     renderShell();
+    emitState("closed");
   }
 
   function toggle() {
@@ -692,12 +752,14 @@
   }
 
   async function boot() {
-    if (state.booted || state.loading) return;
+    if (state.destroyed || state.booted || state.loading) return;
     state.loading = true;
     state.error = "";
     renderShell();
     try {
-      state.settings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
+      var settings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
+      if (state.destroyed) return;
+      state.settings = settings;
       if (state.conversationId) {
         await refreshMessages();
       }
@@ -707,7 +769,7 @@
       state.error = error.message || t.errorLoad;
     } finally {
       state.loading = false;
-      renderShell();
+      if (!state.destroyed) renderShell();
     }
   }
 
@@ -804,6 +866,7 @@
   }
 
   function startPolling() {
+    if (state.destroyed) return;
     stopPolling();
     state.pollTimer = window.setInterval(function () {
       if (state.open && state.conversationId) refreshMessages();
@@ -818,12 +881,15 @@
   }
 
   function startConfigPolling() {
+    if (state.destroyed) return;
     stopConfigPolling();
     state.configPollTimer = window.setInterval(async function () {
       try {
         var newSettings = await fetchJson("/api/widget/config?site_key=" + encodeURIComponent(config.siteKey));
-        state.settings = newSettings;
-        renderShell();
+        if (!state.destroyed) {
+          state.settings = newSettings;
+          renderShell();
+        }
       } catch (error) {
         console.error("Config poll failed:", error);
       }
@@ -838,7 +904,7 @@
   }
 
   function connectWebSocket(conversationId) {
-    if (!conversationId) return;
+    if (state.destroyed || !conversationId) return;
     if (state.ws && state.ws.readyState === WebSocket.OPEN) return;
     if (state.wsReconnectTimer) {
       window.clearTimeout(state.wsReconnectTimer);
@@ -861,6 +927,7 @@
       // visitor/conversation mismatch).
       state.wsReconnectAttempts = 0;
       state.wsReconnectBackoff = 1000;
+      emitState("socket-open");
     };
 
     state.ws.onmessage = function (event) {
@@ -892,10 +959,11 @@
 
     state.ws.onclose = function () {
       state.ws = null;
+      emitState("socket-closed");
       // Only auto-reconnect while the panel is open and we have a conversation.
       // Cap attempts so a 403/forbidden handshake doesn't loop forever; after
       // the cap, polling (already running) keeps messages flowing.
-      if (state.open && state.conversationId && state.wsReconnectAttempts < 5) {
+      if (!state.destroyed && state.open && state.conversationId && state.wsReconnectAttempts < 5) {
         state.wsReconnectAttempts++;
         scheduleWsReconnect(conversationId);
       }
@@ -903,12 +971,12 @@
   }
 
   function scheduleWsReconnect(conversationId) {
-    if (state.wsReconnectTimer) return;
+    if (state.destroyed || state.wsReconnectTimer) return;
     var backoff = state.wsReconnectBackoff || 1000;
     state.wsReconnectTimer = window.setTimeout(function () {
       state.wsReconnectTimer = null;
       state.wsReconnectBackoff = Math.min(backoff * 2, 10000);
-      if (state.open && state.conversationId) {
+      if (!state.destroyed && state.open && state.conversationId) {
         connectWebSocket(conversationId);
       }
     }, backoff);
@@ -927,6 +995,7 @@
   }
 
   async function fetchJson(path, options) {
+    if (config.mockScenario !== "live") return mockFetchJson(path, options);
     var requestOptions = Object.assign({}, options || {});
     var headers = Object.assign({}, requestOptions.headers || {});
     if (requestOptions.body && !headers["Content-Type"]) {
@@ -952,6 +1021,47 @@
       throw new Error((body.error && body.error.message) || t.errorRequest + response.status);
     }
     return body.data;
+  }
+
+  async function mockFetchJson(path, options) {
+    var scenario = config.mockScenario;
+    if (scenario === "offline") throw new Error(t.errorConnect);
+
+    if (path.indexOf("/api/widget/config") === 0) {
+      return {
+        site_name: config.title,
+        welcome_message: getWelcomeMessage(),
+        appearance: {},
+      };
+    }
+
+    if (path.indexOf("/api/widget/conversations/") === 0 && path.indexOf("/messages") > 0) {
+      var now = new Date().toISOString();
+      var items = [
+        { id: "mock_1", sender_type: "visitor", content: "你们的产品可以接入自己的知识库吗？", created_at: now },
+      ];
+      if (scenario === "handoff") {
+        items.push({ id: "mock_2", sender_type: "assistant", content: "可以。我已经检索到部署文档，也可以为你转接人工客服。", created_at: now });
+        items.push({ id: "mock_3", sender_type: "admin", content: "你好，我来继续协助你确认私有化部署方案。", created_at: now });
+      } else if (scenario === "long") {
+        items.push({ id: "mock_2", sender_type: "assistant", content: "可以。ChatioHub 支持把产品文档、常见问题和内部说明写入知识库，通过向量检索与 BM25 搜索召回内容，再由 Rerank 选择更相关的片段。回答会保留引用来源，管理员可以在后台检查会话与检索结果。", created_at: now });
+      } else if (scenario === "generating") {
+        items.push({ id: "mock_2", sender_type: "system", content: "正在检索知识库并组织回复...", created_at: now });
+      } else {
+        items.push({ id: "mock_2", sender_type: "assistant", content: "可以，上传文档后即可用于客服问答，并保留检索来源。", created_at: now });
+      }
+      return { items: items };
+    }
+
+    if (path === "/api/widget/conversations" && options && options.method === "POST") {
+      return { id: "mock_conversation" };
+    }
+
+    if (path === "/api/widget/messages" && options && options.method === "POST") {
+      return { accepted: true };
+    }
+
+    return {};
   }
 
   function getWelcomeMessage() {
@@ -1000,6 +1110,15 @@
 
   function getSide(position) {
     return String(position).indexOf("left") >= 0 ? "left" : "right";
+  }
+
+  function appearanceValue(localValue, remoteValue, legacyValue, fallback) {
+    var hasLocal = localValue !== undefined && localValue !== null && localValue !== "";
+    if (initialConfig.preferLocalAppearance && hasLocal) return localValue;
+    if (remoteValue !== undefined && remoteValue !== null && remoteValue !== "") return remoteValue;
+    if (hasLocal) return localValue;
+    if (legacyValue !== undefined && legacyValue !== null && legacyValue !== "") return legacyValue;
+    return fallback;
   }
 
   function normalizeSender(sender) {

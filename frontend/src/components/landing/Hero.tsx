@@ -1,61 +1,53 @@
+import { ArrowRight, MessageCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { requestLandingWidgetOpen } from "./LandingWidget";
+
 export function Hero() {
   return (
-    <section className="py-32 px-6 relative bg-grid-slate-100">
-      <div className="mx-auto max-w-4xl text-center">
-        {/* Badge */}
-        <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 border border-slate-200 px-4 py-1.5 text-sm text-slate-700 mb-8 animate-fade-in">
-          <span className="h-2 w-2 rounded-full bg-slate-950" />
-          Open Source AI Support Hub
+    <section className="relative min-h-[calc(100dvh-68px)] border-b border-[var(--landing-line)]">
+      <div className="landing-grid pointer-events-none absolute inset-0" aria-hidden="true" />
+      <div className="relative mx-auto grid min-h-[calc(100dvh-68px)] max-w-7xl items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-16">
+        <div className="landing-reveal lg:col-span-5">
+          <p className="mb-5 font-mono text-xs font-semibold tracking-[0.16em] text-[var(--landing-accent)]">
+            OPEN SOURCE AI SUPPORT
+          </p>
+          <h1 className="max-w-[720px] text-4xl font-bold leading-[1.04] tracking-[-0.055em] text-[var(--landing-text)] sm:text-5xl lg:text-[58px]">
+            让网站先由 AI 接住每一次咨询
+          </h1>
+          <p className="mt-6 max-w-[54ch] text-base leading-7 text-[var(--landing-muted)] sm:text-lg">
+            一行接入 Widget，把知识库、工具调用和人工接管带进网站。
+          </p>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={requestLandingWidgetOpen}
+              className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[var(--landing-accent)] px-5 text-sm font-bold text-white shadow-[0_14px_30px_color-mix(in_srgb,var(--landing-accent)_24%,transparent)] transition hover:-translate-y-px hover:bg-[var(--landing-accent-hover)] active:translate-y-0"
+            >
+              <MessageCircle className="h-4 w-4" strokeWidth={2} />
+              打开在线客服
+            </button>
+            <Link
+              to="/admin"
+              className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border border-[var(--landing-line)] bg-[var(--landing-surface)] px-5 text-sm font-bold text-[var(--landing-text)] transition hover:-translate-y-px hover:border-[var(--landing-accent)] active:translate-y-0"
+            >
+              体验管理后台
+              <ArrowRight className="h-4 w-4" strokeWidth={2} />
+            </Link>
+          </div>
         </div>
 
-        {/* 主标题 */}
-        <h1 className="text-6xl font-bold text-slate-900 mb-6 animate-fade-in-up">
-          ChatioHub
-        </h1>
-
-        {/* 副标题 */}
-        <p className="text-2xl text-slate-600 mb-4 animate-fade-in-up animation-delay-100">
-          Web Widget first, multi-channel ready
-        </p>
-
-        <p className="text-xl text-slate-500 mb-12 animate-fade-in-up animation-delay-200">
-          为您的网站提供智能客服支持，一行代码即可嵌入
-        </p>
-
-        {/* CTA 按钮 */}
-        <div className="flex items-center justify-center gap-4 animate-fade-in-up animation-delay-300">
-          <button
-            onClick={() => {
-              localStorage.setItem('chatio_admin_token', 'dev-admin-token');
-              window.location.href = '/admin';
-            }}
-            className="px-6 py-3 bg-slate-950 text-white rounded-lg hover:bg-slate-800 transition-colors shadow-sm font-medium"
-          >
-            体验管理后台 →
-          </button>
-
-          <a
-            href="#demo"
-            className="px-6 py-3 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors font-medium"
-          >
-            查看演示
-          </a>
-
-          <a
-            href="https://github.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-6 py-3 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2"
-          >
-            <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
-              <path
-                fillRule="evenodd"
-                d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
-                clipRule="evenodd"
-              />
-            </svg>
-            GitHub
-          </a>
+        <div className="landing-reveal min-w-0 lg:col-span-7" style={{ animationDelay: "120ms" }}>
+          <div className="overflow-hidden rounded-[16px] border border-[var(--landing-line)] bg-[var(--landing-surface)] p-2 shadow-[0_28px_80px_color-mix(in_srgb,var(--landing-text)_12%,transparent)] sm:p-3">
+            <div className="mb-2 flex items-center justify-between px-2 py-1 text-xs text-[var(--landing-muted)]">
+              <span className="font-semibold text-[var(--landing-text)]">真实 Widget 预览</span>
+              <span>独立客户网站环境</span>
+            </div>
+            <iframe
+              src="/examples/widget-sandbox.html?scenario=default&launcherStyle=pill&autoOpen=1&primaryColor=%230066ff"
+              title="ChatioHub 真实 Widget 预览"
+              className="h-[500px] w-full rounded-[12px] border border-[var(--landing-line)] bg-white sm:h-[530px]"
+            />
+          </div>
         </div>
       </div>
     </section>

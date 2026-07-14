@@ -1,6 +1,7 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import LandingPage from "./pages/LandingPage";
 import AdminDashboard from "./pages/AdminDashboard";
+import WidgetLab from "./pages/WidgetLab";
 
 export default function App() {
   return (
@@ -8,6 +9,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/admin" element={<AdminDashboard />} />
+        <Route path="/lab" element={<Navigate to="/lab/widget" replace />} />
+        <Route path="/lab/widget" element={<WidgetLab />} />
       </Routes>
     </BrowserRouter>
   );

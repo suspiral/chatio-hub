@@ -127,9 +127,7 @@ export default function AdminDashboard() {
           </div>
           <a
             className="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
-            href="/examples/widget-test.html"
-            target="_blank"
-            rel="noreferrer"
+            href="/lab/widget"
           >
             {t("app.openTestPage")}
           </a>

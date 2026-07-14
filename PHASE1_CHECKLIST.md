@@ -15,7 +15,7 @@
 
 | 测试项 | 操作步骤 | 预期结果 | 实际结果 | 备注 |
 |-------|---------|---------|---------|------|
-| Widget 页面加载 | 访问 http://localhost:5173/examples/widget-test.html | 页面显示 widget launcher | | |
+| Widget 页面加载 | 访问 http://localhost:5173/lab/widget | 页面显示 widget launcher | | |
 | 打开聊天窗口 | 点击 launcher | 聊天窗口打开，显示欢迎消息 | | |
 | 发送消息 | 输入 "Hello" 并发送 | 消息在窗口正确显示 | | |
 | 消息状态 | 检查消息发送状态 | 显示 "sent" 或时间戳 | | |

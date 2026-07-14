@@ -15,7 +15,7 @@ export function WidgetDemo() {
       </div>
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <iframe
-          src="/examples/widget-test.html"
+          src="/examples/widget-sandbox.html?scenario=default&autoOpen=1"
           title="ChatioHub Widget Preview"
           className="h-[640px] w-full border-0"
         />
