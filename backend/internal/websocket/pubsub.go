@@ -3,7 +3,7 @@ package websocket
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 
 	"github.com/redis/go-redis/v9"
 
@@ -17,6 +17,8 @@ import (
 // The payload is queue.MessagePushEvent — the same struct the producer
 // marshals — so the two sides cannot silently drift apart.
 func (h *Hub) SubscribeToMessagePush(ctx context.Context, redisClient *redis.Client) {
+	slog.Info("websocket pubsub started", "channel", queue.MessagePushChannel)
+
 	pubsub := redisClient.Subscribe(ctx, queue.MessagePushChannel)
 	defer pubsub.Close()
 
@@ -24,12 +26,29 @@ func (h *Hub) SubscribeToMessagePush(ctx context.Context, redisClient *redis.Cli
 	for {
 		select {
 		case <-ctx.Done():
+			slog.Info("websocket pubsub stopped")
 			return
 		case msg := <-ch:
+			slog.Debug("websocket: received redis message", "channel", msg.Channel)
+
 			var event queue.MessagePushEvent
 			if err := json.Unmarshal([]byte(msg.Payload), &event); err != nil {
-				log.Printf("unmarshal message push: %v", err)
+				slog.Error("unmarshal message push", "err", err)
 				continue
+			}
+
+			// Debug: log trace status
+			if event.ReasoningTrace != nil {
+				slog.Info("websocket: broadcasting message with reasoning trace",
+					"conversation_id", event.ConversationID,
+					"message_id", event.MessageID,
+					"steps", len(event.ReasoningTrace.Steps),
+				)
+			} else {
+				slog.Debug("websocket: broadcasting message without trace",
+					"conversation_id", event.ConversationID,
+					"message_id", event.MessageID,
+				)
 			}
 
 			payload, err := json.Marshal(map[string]any{
@@ -44,7 +63,7 @@ func (h *Hub) SubscribeToMessagePush(ctx context.Context, redisClient *redis.Cli
 				"reasoning_trace": event.ReasoningTrace,
 			})
 			if err != nil {
-				log.Printf("marshal websocket payload: %v", err)
+				slog.Error("marshal websocket payload", "err", err)
 				continue
 			}
 

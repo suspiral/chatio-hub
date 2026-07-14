@@ -36,6 +36,20 @@ func PublishMessagePush(ctx context.Context, rdb *redis.Client, msg *model.Messa
 		ReasoningTrace: trace,
 	}
 
+	// Debug: log trace status
+	if trace != nil {
+		slog.Info("publishing message with reasoning trace",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"trace_steps", len(trace.Steps),
+		)
+	} else {
+		slog.Debug("publishing message without reasoning trace",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+		)
+	}
+
 	payload, err := json.Marshal(event)
 	if err != nil {
 		slog.Error("marshal message push event failed",
@@ -46,11 +60,27 @@ func PublishMessagePush(ctx context.Context, rdb *redis.Client, msg *model.Messa
 		return
 	}
 
-	if err := rdb.Publish(ctx, queue.MessagePushChannel, payload).Err(); err != nil {
+	slog.Info("publishing to redis",
+		"channel", queue.MessagePushChannel,
+		"conversation_id", msg.ConversationID,
+		"message_id", msg.ID,
+		"payload_size", len(payload),
+	)
+
+	result := rdb.Publish(ctx, queue.MessagePushChannel, payload)
+	if err := result.Err(); err != nil {
 		slog.Error("publish message failed",
 			"conversation_id", msg.ConversationID,
 			"message_id", msg.ID,
 			"err", err,
 		)
+		return
 	}
+
+	receivers := result.Val()
+	slog.Info("message published",
+		"conversation_id", msg.ConversationID,
+		"message_id", msg.ID,
+		"receivers", receivers,
+	)
 }
