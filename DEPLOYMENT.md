@@ -1,5 +1,30 @@
 # 代码同步与部署方案
 
+## 当前生产更新方式
+
+生产仓库位于 `/home/ubuntu/chatio-hub`，服务器可以直接访问公开的 GitHub 仓库，不需要上传源码包或安装代理。
+
+从本地执行：
+
+```powershell
+.\scripts\deploy.ps1
+```
+
+等价的 SSH 命令：
+
+```bash
+ssh tencent-vps "cd /home/ubuntu/chatio-hub && git pull --ff-only origin main && bash scripts/deploy.sh"
+```
+
+脚本会依次执行：
+
+1. 从 `origin/main` 拉取并进行 fast-forward 更新。
+2. 使用 Docker Compose 构建并更新全部服务。
+3. 检查后端 readiness 和前端首页。
+4. 输出最终 commit 与容器状态。
+
+服务器只允许 Nginx 对外提供 80/443。Backend 和 Frontend 绑定在 `127.0.0.1`，PostgreSQL 与 Redis 不发布宿主机端口。
+
 ## 当前状态
 
 - **本地环境**: Windows 开发环境 (Docker Desktop)

@@ -4,11 +4,11 @@ import { requestLandingWidgetOpen } from "./LandingWidget";
 
 const embedCode = `<script>
   window.ChatioHub = {
-    siteKey: "your-site-key",
-    apiBase: "https://api.your-domain.com"
+    siteKey: "site_demo",
+    apiBase: "https://chatiohub.com"
   };
 </script>
-<script async src="https://cdn.your-domain.com/widget.js"></script>`;
+<script async src="https://chatiohub.com/widget.js?v=0.1.0"></script>`;
 
 export function LiveDemo() {
   const [copied, setCopied] = useState(false);
