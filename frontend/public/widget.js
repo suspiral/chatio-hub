@@ -56,9 +56,24 @@
   };
   var t = i18n[language];
 
+  function detectApiBase() {
+    var pageIsLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+    if (pageIsLocal) return "http://localhost:8080";
+
+    var script = document.currentScript;
+    if (script && script.src) {
+      try {
+        return new URL(script.src, document.baseURI).origin;
+      } catch (error) {
+        console.warn("[ChatioHub] Unable to infer API origin from widget script", error);
+      }
+    }
+    return window.location.origin;
+  }
+
   var config = {
     siteKey: initialConfig.siteKey || "site_demo",
-    apiBase: trimTrailingSlash(initialConfig.apiBase || "http://localhost:8080"),
+    apiBase: trimTrailingSlash(initialConfig.apiBase || detectApiBase()),
     title: initialConfig.title || "ChatioHub",
     launcherLabel: initialConfig.launcherLabel || t.launcherLabel,
     launcherStyle: initialConfig.launcherStyle || "pill",

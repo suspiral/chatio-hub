@@ -73,6 +73,8 @@
       (function () {
         var params = new URLSearchParams(window.location.search);
         var currentScript = null;
+        var isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+        var defaultApiBase = isLocal ? "http://localhost:8080" : window.location.origin;
 
         function value(name, fallback) {
           return params.get(name) || fallback;
@@ -81,7 +83,7 @@
         function buildConfig(overrides) {
           return Object.assign({
             siteKey: value("siteKey", "site_demo"),
-            apiBase: value("apiBase", "http://localhost:8080"),
+            apiBase: value("apiBase", defaultApiBase),
             title: "ChatioHub 在线客服",
             language: value("language", "zh"),
             launcherStyle: value("launcherStyle", "pill"),

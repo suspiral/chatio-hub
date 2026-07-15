@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clipboard, ExternalLink, GitFork, Home, Monitor, PanelLeft, RefreshCw, Smartphone, Tablet, Trash2 } from "lucide-react";
+import { API_BASE } from "../api";
 
 type Viewport = "desktop" | "tablet" | "mobile";
 
@@ -46,7 +47,7 @@ export default function WidgetLab() {
   const embedCode = useMemo(() => `<script>
   window.ChatioHub = {
     siteKey: "site_demo",
-    apiBase: "http://localhost:8080",
+    apiBase: "${API_BASE}",
     language: "${config.language}",
     launcherStyle: "${config.launcherStyle}",
     primaryColor: "${config.primaryColor}",

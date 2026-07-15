@@ -302,6 +302,8 @@ func (r *Repository) seedDefaults(ctx context.Context) error {
 		)
 		VALUES ($1, 'site_demo', 'ChatioHub Demo', '你好，有什么可以帮你？', '#0066FF',
 			'bottom-right', 'wordmark-ring', 'zh-CN', ARRAY[
+				'https://chatiohub.com',
+				'https://www.chatiohub.com',
 				'http://localhost:5173',
 				'http://localhost:3000',
 				'http://localhost:3001',

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { API_BASE } from "../../api";
 
 export type ChatioHubConfig = {
   siteKey?: string;
@@ -47,7 +48,7 @@ export function LandingWidget() {
     window.addEventListener("chatio:request-open", openWidget);
     window.ChatioHub = {
       siteKey: "site_demo",
-      apiBase: import.meta.env.VITE_API_BASE_URL || "http://localhost:8080",
+      apiBase: API_BASE,
       title: "ChatioHub 在线客服",
       language: "zh",
       launcherStyle: "pill",

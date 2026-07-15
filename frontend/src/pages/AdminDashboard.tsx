@@ -81,7 +81,7 @@ export default function AdminDashboard() {
           </TabsTrigger>
           <TabsTrigger value="widget" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <Palette className="h-4 w-4" />
-            {t("nav.widgetSettings")}
+            {t("nav.widget")}
           </TabsTrigger>
           <TabsTrigger value="ai-providers" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
             <Zap className="h-4 w-4" />

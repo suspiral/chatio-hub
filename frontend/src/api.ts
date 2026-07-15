@@ -1,4 +1,6 @@
-export const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+const defaultApiBase = import.meta.env.DEV ? "http://localhost:8080" : window.location.origin;
+
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || defaultApiBase).replace(/\/+$/, "");
 
 type ApiResponse<T> = {
   success: boolean;
