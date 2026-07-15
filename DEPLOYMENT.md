@@ -25,6 +25,8 @@ ssh tencent-vps "cd /home/ubuntu/chatio-hub && git pull --ff-only origin main &&
 
 服务器只允许 Nginx 对外提供 80/443。Backend 和 Frontend 绑定在 `127.0.0.1`，PostgreSQL 与 Redis 不发布宿主机端口。
 
+如果服务器无法访问 Go 官方模块源，可在服务器 `.env` 中设置 `GOPROXY=https://goproxy.cn,direct`。该配置只影响镜像构建，不需要安装系统代理。
+
 ## 当前状态
 
 - **本地环境**: Windows 开发环境 (Docker Desktop)
