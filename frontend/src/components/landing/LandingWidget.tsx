@@ -51,9 +51,9 @@ export function LandingWidget() {
       title: "ChatioHub 在线客服",
       language: "zh",
       launcherStyle: "pill",
-      rotatingText: "CHATIOHUB AI SUPPORT",
+      rotatingText: "",
       launcherMark: "AI",
-      primaryColor: "#0066ff",
+      primaryColor: "#0f172a",
       position: "bottom-right",
     };
 

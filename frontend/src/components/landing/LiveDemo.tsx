@@ -1,4 +1,4 @@
-import { Check, Clipboard, MessageCircle, TerminalSquare } from "lucide-react";
+import { Check, Clipboard, MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { requestLandingWidgetOpen } from "./LandingWidget";
 
@@ -25,36 +25,29 @@ export function LiveDemo() {
   };
 
   return (
-    <section id="demo" className="border-b border-[var(--landing-line)] px-4 py-20 sm:px-6 lg:px-8 lg:py-24">
-      <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-12 lg:items-center">
-        <div className="lg:col-span-5">
-          <MessageCircle className="h-8 w-8 text-[var(--landing-accent)]" strokeWidth={1.7} />
-          <h2 className="mt-8 text-3xl font-bold tracking-[-0.045em] text-[var(--landing-text)] sm:text-4xl">现在就能打开，不是占位演示</h2>
-          <p className="mt-4 max-w-[52ch] leading-7 text-[var(--landing-muted)]">页面右下角运行的就是客户实际嵌入的脚本。发送消息、断线提示和实时回复使用同一套代码。</p>
-          <button
-            type="button"
-            onClick={requestLandingWidgetOpen}
-            className="mt-8 inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-[10px] bg-[var(--landing-accent)] px-5 text-sm font-bold text-white transition hover:-translate-y-px hover:bg-[var(--landing-accent-hover)] active:translate-y-0"
-          >
-            打开在线客服
-            <MessageCircle className="h-4 w-4" strokeWidth={2} />
-          </button>
+    <section id="demo" className="bg-gradient-to-br from-slate-50 via-slate-100 to-slate-50 px-4 py-20 sm:px-6">
+      <div className="mx-auto max-w-4xl text-center">
+        <h2 className="mb-4 text-3xl font-bold text-slate-900">体验实时效果</h2>
+        <p className="mb-10 text-lg text-slate-600">页面右下角运行的就是实际嵌入组件。</p>
+
+        <div className="flex min-h-72 items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white/60 px-6">
+          <div>
+            <span className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><MessageCircle className="h-7 w-7" strokeWidth={1.8} /></span>
+            <p className="font-medium text-slate-700">Widget 已加载</p>
+            <p className="mt-2 text-sm text-slate-500">点击按钮开始一段真实对话</p>
+            <button type="button" onClick={requestLandingWidgetOpen} className="mt-6 rounded-lg bg-slate-950 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800">打开在线客服</button>
+          </div>
         </div>
 
-        <div className="overflow-hidden rounded-[16px] border border-[var(--landing-line)] bg-[#0d1524] lg:col-span-7">
-          <div className="flex min-h-12 items-center justify-between border-b border-white/10 px-5">
-            <span className="flex items-center gap-2 text-xs font-semibold text-slate-300"><TerminalSquare className="h-4 w-4" />Embed</span>
-            <button
-              type="button"
-              onClick={copyCode}
-              className="inline-flex h-8 items-center gap-2 rounded-[8px] border border-white/15 px-3 text-xs font-semibold text-white transition hover:bg-white/10"
-              aria-live="polite"
-            >
+        <div className="mt-10 overflow-hidden rounded-lg bg-slate-900 text-left">
+          <div className="flex items-center justify-between border-b border-white/10 px-5 py-3">
+            <span className="text-xs text-slate-400">index.html</span>
+            <button type="button" onClick={copyCode} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate-300 hover:bg-white/10" aria-live="polite">
               {copied ? <Check className="h-3.5 w-3.5" /> : <Clipboard className="h-3.5 w-3.5" />}
-              {copied ? "已复制" : "复制代码"}
+              {copied ? "已复制" : "复制"}
             </button>
           </div>
-          <pre className="overflow-x-auto p-5 text-[13px] leading-7 text-[#b9d3ff] sm:p-7"><code>{embedCode}</code></pre>
+          <pre className="overflow-x-auto p-5 text-sm leading-7 text-slate-200"><code>{embedCode}</code></pre>
         </div>
       </div>
     </section>
