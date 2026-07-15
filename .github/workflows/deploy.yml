@@ -3,40 +3,99 @@ name: Deploy to Production
 on:
   push:
     branches: [main]
-  workflow_dispatch:  # 允许手动触发
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  verify:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - name: 🚀 Deploy to server
-        uses: appleboy/ssh-action@v1.0.0
+      - name: Check out repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Test backend
+        working-directory: backend
+        run: go test ./...
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Deploy application with Docker Compose
+        uses: appleboy/ssh-action@823bd89e131d8d508129f9443cad5855e9ba96f0 # v1.2.4
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
+          port: ${{ secrets.SERVER_PORT }}
+          fingerprint: SHA256:CWFuH6lBvuaOsej9aEy+oC/3teWzY1H6tJKIpkvW6Pc
+          command_timeout: 20m
           script: |
-            echo "========================================="
-            echo "  开始部署 ChatioHub"
-            echo "========================================="
+            set -eu
+            cd /home/ubuntu/chatio-hub
 
-            cd /opt/chatio-hub || exit 1
+            git fetch origin main
+            git pull --ff-only origin main
 
-            echo "📥 拉取最新代码..."
-            git pull origin main
+            if [ "$(git rev-parse HEAD)" != "${{ github.sha }}" ]; then
+              echo "Server checkout does not match the workflow commit"
+              exit 1
+            fi
 
-            echo "🏗️  重新构建服务..."
-            docker-compose up -d --build backend worker
+            docker compose up -d --build backend worker frontend
 
-            echo "⏳ 等待服务启动..."
-            sleep 5
+            nginx_config=/etc/nginx/sites-available/chatio-hub
+            if ! sudo cmp -s deploy/nginx/chatio-hub.conf "$nginx_config"; then
+              sudo cp -a "$nginx_config" "${nginx_config}.previous"
+              sudo install -m 0644 deploy/nginx/chatio-hub.conf "$nginx_config"
+              if ! sudo nginx -t; then
+                sudo cp -a "${nginx_config}.previous" "$nginx_config"
+                sudo nginx -t
+                exit 1
+              fi
+              sudo systemctl reload nginx
+            fi
 
-            echo "✅ 服务状态:"
-            docker-compose ps
+            curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-connrefused \
+              http://127.0.0.1:8080/api/system/ready >/dev/null
+            curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-connrefused \
+              http://127.0.0.1:5173/ >/dev/null
 
-            echo ""
-            echo "========================================="
-            echo "  ✅ 部署完成!"
-            echo "========================================="
+            docker compose ps
+
+      - name: Verify public endpoints
+        run: |
+          curl --fail --silent --show-error --retry 6 --retry-delay 5 --retry-all-errors \
+            https://chatiohub.com/ >/dev/null
+          curl --fail --silent --show-error --retry 6 --retry-delay 5 --retry-all-errors \
+            https://chatiohub.com/api/system/ready >/dev/null
