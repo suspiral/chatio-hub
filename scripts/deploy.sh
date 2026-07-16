@@ -64,12 +64,12 @@ docker compose up -d --no-build --remove-orphans
 
 printf '等待后端就绪...\n'
 curl --fail --silent --show-error \
-  --retry 12 --retry-delay 5 --retry-connrefused \
+  --retry 12 --retry-delay 5 --retry-connrefused --retry-all-errors \
   http://127.0.0.1:8080/api/system/ready >/dev/null
 
 printf '等待前端就绪...\n'
 curl --fail --silent --show-error \
-  --retry 12 --retry-delay 5 --retry-connrefused \
+  --retry 12 --retry-delay 5 --retry-connrefused --retry-all-errors \
   http://127.0.0.1:5173/ >/dev/null
 
 printf '部署完成，当前版本: '
