@@ -73,6 +73,7 @@ body {
 
 .lab-input {
   width: 100%;
+  min-width: 0;
   height: 2.5rem;
   border: 1px solid #dbe2ea;
   border-radius: 8px;
