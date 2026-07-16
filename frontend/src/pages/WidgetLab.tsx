@@ -44,7 +44,7 @@ export default function WidgetLab() {
   const [viewport, setViewport] = useState<Viewport>("desktop");
   const [events, setEvents] = useState<SandboxEvent[]>([]);
   const [copied, setCopied] = useState(false);
-  const widgetScriptUrl = `${window.location.origin}/widget.js?v=0.1.0`;
+  const widgetScriptUrl = `${window.location.origin}/widget.js?v=0.1.1`;
 
   const embedCode = useMemo(() => `<script>
   window.ChatioHub = {

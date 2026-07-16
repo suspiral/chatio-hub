@@ -8,7 +8,7 @@ const embedCode = `<script>
     apiBase: "https://chatiohub.com"
   };
 </script>
-<script async src="https://chatiohub.com/widget.js?v=0.1.0"></script>`;
+<script async src="https://chatiohub.com/widget.js?v=0.1.1"></script>`;
 
 export function LiveDemo() {
   const [copied, setCopied] = useState(false);

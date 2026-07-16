@@ -919,7 +919,7 @@
   }
 
   function connectWebSocket(conversationId) {
-    if (state.destroyed || !conversationId) return;
+    if (state.destroyed || !conversationId || config.mockScenario !== "live") return;
     if (state.ws && state.ws.readyState === WebSocket.OPEN) return;
     if (state.wsReconnectTimer) {
       window.clearTimeout(state.wsReconnectTimer);

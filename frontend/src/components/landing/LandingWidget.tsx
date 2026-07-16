@@ -63,7 +63,7 @@ export function LandingWidget() {
 
     const script = document.createElement("script");
     script.id = "chatio-hub-landing-script";
-    script.src = "/widget.js?v=0.1.0";
+    script.src = "/widget.js?v=0.1.1";
     script.async = true;
     script.onload = () => {
       if (!cancelled && openWhenReady) window.ChatioHub?.open?.();

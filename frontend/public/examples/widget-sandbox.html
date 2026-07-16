@@ -107,7 +107,7 @@
           document.documentElement.dataset.theme = config.theme === "dark" ? "dark" : "light";
           window.ChatioHub = config;
           currentScript = document.createElement("script");
-          currentScript.src = "/widget.js?v=0.1.0";
+          currentScript.src = "/widget.js?v=0.1.1";
           currentScript.onload = function () {
             notify("loaded", config);
             if (params.get("autoOpen") !== "0") window.ChatioHub.open();
