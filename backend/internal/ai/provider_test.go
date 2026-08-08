@@ -1,11 +1,16 @@
 package ai
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"chatio-hub/backend/internal/model"
 )
 
 func TestProviderHTTPErrorRedactsSensitiveFields(t *testing.T) {
@@ -51,5 +56,60 @@ func TestIsTransientProviderError(t *testing.T) {
 	}
 	if isTransientProviderError(errors.New("invalid api key")) {
 		t.Fatal("expected validation/auth errors to be non-transient")
+	}
+}
+
+func TestOpenAICompatibleSerializesToolArgumentsAsString(t *testing.T) {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []struct {
+				ToolCalls []struct {
+					Function struct {
+						Arguments any `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if len(payload.Messages) != 2 || len(payload.Messages[1].ToolCalls) != 1 {
+			t.Fatalf("unexpected messages payload: %#v", payload.Messages)
+		}
+		arguments, ok := payload.Messages[1].ToolCalls[0].Function.Arguments.(string)
+		if !ok {
+			t.Fatalf("tool arguments must be a JSON string, got %T", payload.Messages[1].ToolCalls[0].Function.Arguments)
+		}
+		if arguments != `{"query":"火山方舟"}` {
+			t.Fatalf("unexpected tool arguments: %q", arguments)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"done"}}],"usage":{}}`)
+	}))
+	defer server.Close()
+
+	_, err := callOpenAICompatible(context.Background(), GenerateReplyRequest{
+		ProviderSettings: model.AIProviderSettings{
+			ProviderType: "openai_compatible",
+			BaseURL:      server.URL,
+			Model:        "test-model",
+		},
+		History: []Message{{
+			Role: "assistant",
+			ToolCalls: []ToolCall{{
+				ID:   "call_1",
+				Type: "function",
+				Function: &ToolFunction{
+					Name:      "knowledge_search",
+					Arguments: `{"query":"火山方舟"}`,
+				},
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("call provider: %v", err)
 	}
 }

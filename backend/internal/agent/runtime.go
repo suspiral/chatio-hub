@@ -2,13 +2,16 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"chatio-hub/backend/internal/agent/memory"
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/embedding"
+	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/rag"
 	"chatio-hub/backend/internal/repository"
 )
@@ -54,7 +57,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	toolRegistry := NewToolRegistry()
 	toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
 	toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
-	toolRegistry.Register(NewKnowledgeSearchTool(rag.NewRetriever(r.repos, r.embeddingClient)))
+	toolRegistry.Register(NewKnowledgeSearchTool(rag.NewRetriever(r.repos, r.embeddingClient), req.VisitorMessage))
 
 	// Step 1: Load conversation context
 	step1Start := time.Now()
@@ -67,6 +70,10 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load current message: %w", err)
 	}
+	// ListRecentMessages already includes the message that triggered this run.
+	// Remove it from the historical context and append it explicitly below so
+	// the provider receives the current user turn exactly once.
+	messages = excludeMessageByID(messages, currentMsg.ID)
 
 	faqs, err := r.repos.SearchFAQs(ctx, req.VisitorMessage, 3)
 	if err != nil {
@@ -161,11 +168,16 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	history := r.convertHistory(agentCtx.RecentMessages)
 	history = append(history, ai.Message{Role: "user", Content: currentMsg.Content})
 
-	tools := toolRegistry.ToOpenAITools()
+	availableTools := toolRegistry.ToOpenAITools()
+	allTools := availableTools
+	seenToolCalls := make(map[string]struct{})
+	knowledgeSearches := 0
+	const maxKnowledgeSearches = 2
 
 	var allToolCalls []ToolCall
 	var finalReply string
 	var inputTokens, outputTokens int
+	protocolRepairAttempts := 0
 
 	for iter := 0; ; iter++ {
 		stepStart := time.Now()
@@ -177,13 +189,15 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			// CurrentMessage is empty: the user turn is already the last entry in
 			// History so tool results can be appended behind it verbatim.
 			CurrentMessage: "",
-			Tools:          tools,
+			Tools:          availableTools,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("ai generate (round %d): %w", iter, err)
 		}
-		inputTokens = resp.InputTokens
-		outputTokens = resp.OutputTokens
+		// A tool loop can make multiple model requests. Report the total cost of
+		// the whole run instead of only the final request.
+		inputTokens += resp.InputTokens
+		outputTokens += resp.OutputTokens
 		finalReply = resp.Content
 
 		// Record AI generation step
@@ -193,16 +207,32 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			Title:     fmt.Sprintf("AI 生成回复（第 %d 轮）", iter+1),
 			Content:   fmt.Sprintf("调用 %s 模型生成回复", settings.Model),
 			Data: map[string]interface{}{
-				"model":        settings.Model,
-				"provider":     settings.ProviderType,
-				"has_tools":    len(resp.ToolCalls) > 0,
-				"tool_count":   len(resp.ToolCalls),
+				"model":      settings.Model,
+				"provider":   settings.ProviderType,
+				"has_tools":  len(resp.ToolCalls) > 0,
+				"tool_count": len(resp.ToolCalls),
 			},
 			Duration: time.Since(stepStart).Milliseconds(),
 		})
 
-		// No tool calls means the model produced its final answer; stop.
+		// No structured tool calls normally means the model produced its final
+		// answer. Some compatible providers may instead leak an internal DSML tool
+		// request as plain text after tools are disabled. Give the model one clean
+		// answer-only repair turn and never expose that protocol to the visitor.
 		if len(resp.ToolCalls) == 0 {
+			if containsInternalToolProtocol(resp.Content) {
+				if protocolRepairAttempts == 0 {
+					protocolRepairAttempts++
+					availableTools = nil
+					history = append(history, ai.Message{
+						Role: "system",
+						Content: "上一条输出包含内部工具协议，不能展示给用户。" +
+							"现在不得调用任何工具，请仅根据已有检索结果重新生成完整的自然语言答案。",
+					})
+					continue
+				}
+				finalReply = "抱歉，我暂时无法整理检索结果，请稍后再试。"
+			}
 			break
 		}
 		// Budget exhausted: stop requesting tools and use the last reply.
@@ -225,7 +255,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				Type: "function",
 				Function: &ai.ToolFunction{
 					Name:      tc.Name,
-					Arguments: tc.Arguments,
+					Arguments: string(tc.Arguments),
 				},
 				Name:      tc.Name,
 				Arguments: tc.Arguments,
@@ -238,9 +268,41 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		})
 
 		// Execute each tool call and append its result as a tool-role message.
+		forceAnswerNext := false
 		for i, tc := range resp.ToolCalls {
 			toolStart := time.Now()
-			result, toolErr := toolRegistry.Execute(ctx, tc.Name, tc.Arguments)
+			signature := toolCallSignature(tc.Name, tc.Arguments)
+			_, duplicate := seenToolCalls[signature]
+			knowledgeBudgetExhausted := tc.Name == "knowledge_search" && knowledgeSearches >= maxKnowledgeSearches
+
+			var result *ToolResult
+			var toolErr error
+			toolStatus := "success"
+			switch {
+			case duplicate:
+				toolStatus = "skipped"
+				forceAnswerNext = true
+				result = &ToolResult{
+					Success: false,
+					Content: "相同参数的工具调用已经执行过。请直接使用已有结果回答，不要再次调用工具。",
+				}
+			case knowledgeBudgetExhausted:
+				toolStatus = "skipped"
+				forceAnswerNext = true
+				result = &ToolResult{
+					Success: false,
+					Content: "知识库补充检索次数已用完。请综合已有检索结果直接回答。",
+				}
+			default:
+				seenToolCalls[signature] = struct{}{}
+				if tc.Name == "knowledge_search" {
+					knowledgeSearches++
+				}
+				result, toolErr = toolRegistry.Execute(ctx, tc.Name, tc.Arguments)
+				if tc.Name == "knowledge_search" && knowledgeSearches >= maxKnowledgeSearches {
+					forceAnswerNext = true
+				}
+			}
 			latency := int(time.Since(toolStart).Milliseconds())
 
 			call := ToolCall{
@@ -255,7 +317,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			allToolCalls = append(allToolCalls, call)
 
 			// Record tool execution step
-			toolStatus := "success"
 			toolResult := "执行成功"
 			if toolErr != nil {
 				toolStatus = "error"
@@ -272,7 +333,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				Data: map[string]interface{}{
 					"tool_name": tc.Name,
 					"status":    toolStatus,
-					"success":   toolErr == nil,
+					"success":   toolErr == nil && result != nil && result.Success,
 				},
 				Duration: int64(latency),
 			})
@@ -291,6 +352,20 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				Content:    toolContent,
 				ToolCallID: assistantCalls[i].ID,
 			})
+		}
+
+		if forceAnswerNext {
+			availableTools = nil
+			history = append(history, ai.Message{
+				Role: "system",
+				Content: "工具调用阶段已经结束。请直接基于已有工具结果回答用户；" +
+					"不要再次请求工具，也不要输出 tool_calls、DSML 或任何工具协议标签。",
+			})
+		} else {
+			// Allow one refined knowledge query or another genuinely different tool.
+			// Duplicate calls and the knowledge-search cap above force the next turn
+			// into answer-only mode.
+			availableTools = allTools
 		}
 	}
 
@@ -367,4 +442,34 @@ func (r *Runtime) convertHistory(messages []Message) []ai.Message {
 		}
 	}
 	return history
+}
+
+func excludeMessageByID(messages []model.Message, messageID string) []model.Message {
+	if messageID == "" {
+		return messages
+	}
+
+	filtered := make([]model.Message, 0, len(messages))
+	for _, message := range messages {
+		if message.ID != messageID {
+			filtered = append(filtered, message)
+		}
+	}
+	return filtered
+}
+
+func toolCallSignature(name string, arguments json.RawMessage) string {
+	var decoded any
+	if err := json.Unmarshal(arguments, &decoded); err == nil {
+		if canonical, marshalErr := json.Marshal(decoded); marshalErr == nil {
+			return name + ":" + string(canonical)
+		}
+	}
+	return name + ":" + strings.TrimSpace(string(arguments))
+}
+
+func containsInternalToolProtocol(content string) bool {
+	return strings.Contains(content, "DSML｜｜") ||
+		strings.Contains(content, "<tool_call") ||
+		strings.Contains(content, "<function_call")
 }
