@@ -20,4 +20,8 @@ type Embedder interface {
 	// column is created with this length, so it must be stable for the life of
 	// the index.
 	Dimensions() int
+	// MaxBatchSize is the maximum number of input texts accepted in one API
+	// request. Provider limits differ substantially (DashScope v4 allows 10),
+	// so callers must not rely on one global batch size.
+	MaxBatchSize() int
 }

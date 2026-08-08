@@ -18,3 +18,13 @@ node_modules/
 .claude/
 .agents/
 .DS_Store
+
+# Generated raw datasets are intentionally kept out of Git.
+/data/volcengine_ark/
+/data/volcengine_ark_chunks_preview/
+
+# Local Volcengine Ark collection utilities.
+/tools/volcengine_ark_collector/
+
+# Local browser sessions created by Playwright CLI.
+/.playwright-cli/

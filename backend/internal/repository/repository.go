@@ -234,6 +234,7 @@ func (r *Repository) Migrate(ctx context.Context) error {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_document ON knowledge_chunks(document_id)`,
+		`ALTER TABLE knowledge_chunks ADD COLUMN IF NOT EXISTS heading_path TEXT[] NOT NULL DEFAULT '{}'`,
 		// HNSW gives sub-linear vector search; cosine distance matches the
 		// <=> operator used by SearchKnowledgeByVector.
 		`CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)`,

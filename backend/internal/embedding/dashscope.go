@@ -35,6 +35,7 @@ func NewDashScopeEmbedding(apiKey, model string, dimensions int) *DashScopeEmbed
 
 func (e *DashScopeEmbedding) ModelName() string { return e.model }
 func (e *DashScopeEmbedding) Dimensions() int   { return e.dimensions }
+func (e *DashScopeEmbedding) MaxBatchSize() int { return 10 }
 
 func (e *DashScopeEmbedding) Embed(ctx context.Context, text string) ([]float32, error) {
 	vecs, err := e.EmbedBatch(ctx, []string{text})
@@ -55,7 +56,7 @@ func (e *DashScopeEmbedding) EmbedBatch(ctx context.Context, texts []string) ([]
 	reqBody := map[string]any{
 		"model":           e.model,
 		"input":           texts,
-		"dimensions":      e.dimensions,      // Top-level param for OpenAI-compatible API
+		"dimensions":      e.dimensions, // Top-level param for OpenAI-compatible API
 		"encoding_format": "float",
 	}
 	bodyBytes, _ := json.Marshal(reqBody)

@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode"
 
 	"github.com/pgvector/pgvector-go"
 
@@ -138,11 +140,15 @@ func (r *Repository) CreateKnowledgeChunks(ctx context.Context, chunks []model.K
 		if c.ID == "" {
 			c.ID = NewID()
 		}
+		headingPath := c.HeadingPath
+		if headingPath == nil {
+			headingPath = []string{}
+		}
 		vec := pgvector.NewVector(embeddings[i])
 		_, err := tx.Exec(ctx, `
-			INSERT INTO knowledge_chunks (id, document_id, content, chunk_index, token_count, embedding, embedding_model, embedding_dimensions)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		`, c.ID, c.DocumentID, c.Content, c.ChunkIndex, c.TokenCount, vec, modelName, dimensions)
+			INSERT INTO knowledge_chunks (id, document_id, content, heading_path, chunk_index, token_count, embedding, embedding_model, embedding_dimensions)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`, c.ID, c.DocumentID, c.Content, headingPath, c.ChunkIndex, c.TokenCount, vec, modelName, dimensions)
 		if err != nil {
 			return fmt.Errorf("insert chunk %d: %w", c.ChunkIndex, err)
 		}
@@ -164,7 +170,7 @@ func (r *Repository) SearchKnowledgeByVector(ctx context.Context, queryVec []flo
 	}
 	vec := pgvector.NewVector(queryVec)
 	rows, err := r.db.Query(ctx, `
-		SELECT c.document_id, d.title, c.chunk_index, c.content,
+		SELECT c.document_id, d.title, c.heading_path, c.chunk_index, c.content,
 		       (1.0 - (c.embedding <=> $1)) AS score
 		FROM knowledge_chunks c
 		JOIN documents d ON d.id = c.document_id
@@ -182,7 +188,7 @@ func (r *Repository) SearchKnowledgeByVector(ctx context.Context, queryVec []flo
 	var results []model.SearchResult
 	for rows.Next() {
 		var r model.SearchResult
-		if err := rows.Scan(&r.DocumentID, &r.DocumentTitle, &r.ChunkIndex, &r.Content, &r.Score); err != nil {
+		if err := rows.Scan(&r.DocumentID, &r.DocumentTitle, &r.HeadingPath, &r.ChunkIndex, &r.Content, &r.Score); err != nil {
 			return nil, err
 		}
 		if r.Score < 0 {
@@ -194,23 +200,42 @@ func (r *Repository) SearchKnowledgeByVector(ctx context.Context, queryVec []flo
 	return results, rows.Err()
 }
 
-// SearchKnowledgeByKeyword returns chunks whose content matches the query via
-// ILIKE. Score is a fixed rank-derived value assigned by the caller during RRF
-// fusion; here we return 0 and let the retriever rank by position.
+// SearchKnowledgeByKeyword performs a lightweight lexical search suitable for
+// mixed Chinese and API-name queries. Titles and heading paths are weighted
+// above body text so exact documents such as CreateEndpoint, 错误码 and 模型价格
+// rank ahead of chunks that only mention those words in passing.
 func (r *Repository) SearchKnowledgeByKeyword(ctx context.Context, query string, limit int) ([]model.SearchResult, error) {
 	if limit <= 0 {
 		limit = 5
 	}
-	like := "%" + query + "%"
+	terms := keywordSearchTerms(query)
+	if len(terms) == 0 {
+		return []model.SearchResult{}, nil
+	}
 	rows, err := r.db.Query(ctx, `
-		SELECT c.document_id, d.title, c.chunk_index, c.content
-		FROM knowledge_chunks c
-		JOIN documents d ON d.id = c.document_id
-		WHERE d.status = 'indexed'
-			AND c.content ILIKE $1
-		ORDER BY c.chunk_index
+		WITH terms AS (
+			SELECT DISTINCT term
+			FROM unnest($1::text[]) AS term
+			WHERE char_length(term) >= 2
+		), ranked AS (
+			SELECT c.document_id, d.title, c.heading_path, c.chunk_index, c.content,
+				SUM((
+					CASE WHEN d.title ILIKE '%' || t.term || '%' THEN 12 ELSE 0 END +
+					CASE WHEN array_to_string(c.heading_path, ' ') ILIKE '%' || t.term || '%' THEN 6 ELSE 0 END +
+					CASE WHEN c.content ILIKE '%' || t.term || '%' THEN 1 ELSE 0 END
+				) * LEAST(char_length(t.term), 4))::float8 AS lexical_score
+			FROM knowledge_chunks c
+			JOIN documents d ON d.id = c.document_id
+			CROSS JOIN terms t
+			WHERE d.status = 'indexed'
+			GROUP BY c.document_id, d.title, c.heading_path, c.chunk_index, c.content
+		)
+		SELECT document_id, title, heading_path, chunk_index, content, lexical_score
+		FROM ranked
+		WHERE lexical_score > 0
+		ORDER BY lexical_score DESC, title ASC, chunk_index ASC
 		LIMIT $2
-	`, like, limit)
+	`, terms, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +244,7 @@ func (r *Repository) SearchKnowledgeByKeyword(ctx context.Context, query string,
 	var results []model.SearchResult
 	for rows.Next() {
 		var r model.SearchResult
-		if err := rows.Scan(&r.DocumentID, &r.DocumentTitle, &r.ChunkIndex, &r.Content); err != nil {
+		if err := rows.Scan(&r.DocumentID, &r.DocumentTitle, &r.HeadingPath, &r.ChunkIndex, &r.Content, &r.Score); err != nil {
 			return nil, err
 		}
 		r.Source = "keyword"
@@ -228,11 +253,99 @@ func (r *Repository) SearchKnowledgeByKeyword(ctx context.Context, query string,
 	return results, rows.Err()
 }
 
+const maxKeywordSearchTerms = 64
+
+// keywordSearchTerms preserves exact ASCII/API identifiers and expands Han
+// text into overlapping 2-4 character n-grams. This avoids requiring an
+// external Chinese tokenizer while still matching phrases such as 导入文档、
+// 推理接入点 and 触发限流 inside a natural-language question.
+func keywordSearchTerms(query string) []string {
+	type textRun struct {
+		han   bool
+		runes []rune
+	}
+
+	var runs []textRun
+	var current []rune
+	currentHan := false
+	flush := func() {
+		if len(current) == 0 {
+			return
+		}
+		runs = append(runs, textRun{han: currentHan, runes: append([]rune(nil), current...)})
+		current = current[:0]
+	}
+
+	for _, char := range []rune(strings.ToLower(strings.TrimSpace(query))) {
+		isHan := unicode.Is(unicode.Han, char)
+		isWord := isHan || unicode.IsLetter(char) || unicode.IsDigit(char) || char == '_' || char == '-'
+		if !isWord {
+			flush()
+			continue
+		}
+		if len(current) > 0 && isHan != currentHan {
+			flush()
+		}
+		currentHan = isHan
+		current = append(current, char)
+	}
+	flush()
+
+	terms := make([]string, 0, maxKeywordSearchTerms)
+	seen := make(map[string]struct{}, maxKeywordSearchTerms)
+	add := func(value string) bool {
+		value = strings.TrimSpace(value)
+		if len([]rune(value)) < 2 {
+			return true
+		}
+		if _, ignored := keywordStopTerms[value]; ignored {
+			return true
+		}
+		if _, exists := seen[value]; exists {
+			return true
+		}
+		seen[value] = struct{}{}
+		terms = append(terms, value)
+		return len(terms) < maxKeywordSearchTerms
+	}
+
+	for _, run := range runs {
+		if !run.han {
+			if !add(string(run.runes)) {
+				break
+			}
+			continue
+		}
+		for size := 4; size >= 2; size-- {
+			if len(run.runes) < size {
+				continue
+			}
+			for start := 0; start+size <= len(run.runes); start++ {
+				if !add(string(run.runes[start : start+size])) {
+					return terms
+				}
+			}
+		}
+	}
+	return terms
+}
+
+// Product names and conversational filler occur across a large portion of the
+// Ark corpus. Letting their n-grams receive title weight promotes announcements
+// and legal documents over the actual intent terms (计费、限流、MCP, etc.).
+var keywordStopTerms = map[string]struct{}{
+	"火山": {}, "山方": {}, "方舟": {}, "火山方": {}, "山方舟": {}, "火山方舟": {},
+	"豆包": {}, "包大": {}, "大模": {}, "模型": {}, "豆包大": {}, "包大模": {}, "大模型": {},
+	"豆包大模": {}, "包大模型": {},
+	"怎么": {}, "如何": {}, "什么": {}, "哪些": {}, "是否": {}, "应该": {}, "调用": {},
+	"使用": {}, "支持": {}, "服务": {}, "进行": {}, "返回": {}, "时候": {}, "一个": {}, "这个": {},
+}
+
 // ListChunksByDocument returns the chunks of a document in order, for the admin
 // UI to show how a document was split. Embeddings are not selected.
 func (r *Repository) ListChunksByDocument(ctx context.Context, documentID string) ([]model.KnowledgeChunk, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, document_id, content, chunk_index, token_count, created_at
+		SELECT id, document_id, content, heading_path, chunk_index, token_count, created_at
 		FROM knowledge_chunks
 		WHERE document_id = $1
 		ORDER BY chunk_index
@@ -245,7 +358,7 @@ func (r *Repository) ListChunksByDocument(ctx context.Context, documentID string
 	var items []model.KnowledgeChunk
 	for rows.Next() {
 		var c model.KnowledgeChunk
-		if err := rows.Scan(&c.ID, &c.DocumentID, &c.Content, &c.ChunkIndex, &c.TokenCount, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.DocumentID, &c.Content, &c.HeadingPath, &c.ChunkIndex, &c.TokenCount, &c.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, c)
