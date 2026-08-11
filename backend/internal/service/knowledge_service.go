@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
+	"unicode/utf8"
 
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/model"
@@ -105,8 +107,8 @@ func (s *KnowledgeService) ReindexDocument(ctx context.Context, id string) (*mod
 // error. A document with no chunks (e.g. whitespace-only after trim) is marked
 // indexed with chunk_count 0.
 func (s *KnowledgeService) indexDocument(ctx context.Context, doc *model.Document) error {
-	chunks := rag.ChunkText(doc.Content, rag.DefaultChunkOptions())
-	if len(chunks) == 0 {
+	drafts := rag.ChunkMarkdown(doc.Title, doc.Content, rag.DefaultMarkdownChunkOptions())
+	if len(drafts) == 0 {
 		return s.repos.UpdateDocumentStatus(ctx, doc.ID, "indexed", 0, "")
 	}
 	if s.embedder == nil {
@@ -119,11 +121,20 @@ func (s *KnowledgeService) indexDocument(ctx context.Context, doc *model.Documen
 	if s.embedder.Dimensions() != schemaEmbeddingDim {
 		return fmt.Errorf("embedding dimensions %d does not match knowledge_chunks schema (%d); set EMBEDDING_DIMENSIONS=%d or ALTER the column", s.embedder.Dimensions(), schemaEmbeddingDim, schemaEmbeddingDim)
 	}
-	for i := range chunks {
-		chunks[i].DocumentID = doc.ID
+	chunks := make([]model.KnowledgeChunk, len(drafts))
+	embeddingTexts := make([]string, len(drafts))
+	for i, draft := range drafts {
+		chunks[i] = model.KnowledgeChunk{
+			DocumentID:  doc.ID,
+			Content:     draft.Content,
+			HeadingPath: append([]string(nil), draft.HeadingPath...),
+			ChunkIndex:  i,
+			TokenCount:  utf8.RuneCountInString(draft.Content),
+		}
+		embeddingTexts[i] = buildKnowledgeEmbeddingText(doc.Title, draft)
 	}
 
-	embeddings, err := s.embedBatch(ctx, chunks)
+	embeddings, err := s.embedBatch(ctx, embeddingTexts)
 	if err != nil {
 		return fmt.Errorf("embed chunks: %w", err)
 	}
@@ -133,23 +144,38 @@ func (s *KnowledgeService) indexDocument(ctx context.Context, doc *model.Documen
 	return s.repos.UpdateDocumentStatus(ctx, doc.ID, "indexed", len(chunks), "")
 }
 
-// embedBatch embeds chunks in groups of batchSize to respect provider request
-// limits (OpenAI allows large batches; Jina is similar; 64 is a safe ceiling).
-func (s *KnowledgeService) embedBatch(ctx context.Context, chunks []model.KnowledgeChunk) ([][]float32, error) {
-	const batchSize = 64
+func buildKnowledgeEmbeddingText(title string, chunk rag.MarkdownChunk) string {
+	parts := []string{"文档：" + strings.TrimSpace(title)}
+	if len(chunk.HeadingPath) > 0 {
+		parts = append(parts, "章节："+strings.Join(chunk.HeadingPath, " > "))
+	}
+	return strings.Join(parts, "\n") + "\n\n" + chunk.Content
+}
+
+// embedBatch respects each provider's request limit and validates every
+// response before anything is written to PostgreSQL.
+func (s *KnowledgeService) embedBatch(ctx context.Context, texts []string) ([][]float32, error) {
+	batchSize := s.embedder.MaxBatchSize()
+	if batchSize <= 0 {
+		batchSize = 1
+	}
 	var all [][]float32
-	for i := 0; i < len(chunks); i += batchSize {
+	for i := 0; i < len(texts); i += batchSize {
 		end := i + batchSize
-		if end > len(chunks) {
-			end = len(chunks)
+		if end > len(texts) {
+			end = len(texts)
 		}
-		texts := make([]string, end-i)
-		for j, c := range chunks[i:end] {
-			texts[j] = c.Content
-		}
-		vecs, err := s.embedder.EmbedBatch(ctx, texts)
+		vecs, err := s.embedder.EmbedBatch(ctx, texts[i:end])
 		if err != nil {
 			return nil, err
+		}
+		if len(vecs) != end-i {
+			return nil, fmt.Errorf("embedding provider returned %d vectors for %d inputs", len(vecs), end-i)
+		}
+		for j, vector := range vecs {
+			if len(vector) != s.embedder.Dimensions() {
+				return nil, fmt.Errorf("embedding vector %d has %d dimensions, want %d", i+j, len(vector), s.embedder.Dimensions())
+			}
 		}
 		all = append(all, vecs...)
 	}

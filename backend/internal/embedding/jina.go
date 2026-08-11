@@ -35,6 +35,10 @@ func (e *JinaEmbedding) Dimensions() int {
 	return e.dimensions
 }
 
+func (e *JinaEmbedding) MaxBatchSize() int {
+	return 64
+}
+
 func (e *JinaEmbedding) Embed(ctx context.Context, text string) ([]float32, error) {
 	reqBody := map[string]interface{}{
 		"model":      e.model,

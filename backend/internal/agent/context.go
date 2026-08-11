@@ -15,11 +15,11 @@ type ContextManager struct {
 }
 
 type TokenBudget struct {
-	SystemPrompt    int
-	Summary         int
-	Knowledge       int
-	RecentMessages  int
-	ToolResults     int
+	SystemPrompt   int
+	Summary        int
+	Knowledge      int
+	RecentMessages int
+	ToolResults    int
 }
 
 func NewContextManager() *ContextManager {
@@ -68,7 +68,10 @@ func (cm *ContextManager) buildSystemPrompt() string {
 1. 回答要简洁、准确、礼貌
 2. 优先使用知识库和历史记忆中的信息
 3. 如果知识库没有答案,不要编造
-4. 使用工具前,简要说明理由
+4. 产品功能、API、计费、限流、错误码和故障排查问题，必须先搜索知识库
+5. 不要在搜索知识库之前因为“不确定”而转人工
+6. 得到工具结果后优先直接作答；只有结果明显缺少关键部分时，才换一个更精确的查询补充搜索一次
+7. 不得向用户输出 tool_calls、DSML 或任何内部工具协议标签
 
 **推理方式**:
 - 分析用户问题的核心需求

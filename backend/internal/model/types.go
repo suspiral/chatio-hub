@@ -122,23 +122,25 @@ type Document struct {
 // is not exposed over JSON; callers retrieve chunks via SearchResult which
 // carries provenance (which document, which slice) for citation.
 type KnowledgeChunk struct {
-	ID         string    `json:"id"`
-	DocumentID string    `json:"document_id"`
-	Content    string    `json:"content"`
-	ChunkIndex int       `json:"chunk_index"`
-	TokenCount int       `json:"token_count"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	DocumentID  string    `json:"document_id"`
+	Content     string    `json:"content"`
+	HeadingPath []string  `json:"heading_path,omitempty"`
+	ChunkIndex  int       `json:"chunk_index"`
+	TokenCount  int       `json:"token_count"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // SearchResult is one hit from knowledge retrieval. It carries enough
 // provenance for the agent to cite the source document and slice in its reply.
 type SearchResult struct {
-	DocumentID    string  `json:"document_id"`
-	DocumentTitle string  `json:"document_title"`
-	ChunkIndex    int     `json:"chunk_index"`
-	Content       string  `json:"content"`
-	Score         float64 `json:"score"`  // normalized 0-1, higher is better
-	Source        string  `json:"source"` // vector | keyword | hybrid
+	DocumentID    string   `json:"document_id"`
+	DocumentTitle string   `json:"document_title"`
+	HeadingPath   []string `json:"heading_path,omitempty"`
+	ChunkIndex    int      `json:"chunk_index"`
+	Content       string   `json:"content"`
+	Score         float64  `json:"score"`  // normalized 0-1, higher is better
+	Source        string   `json:"source"` // vector | keyword | hybrid
 }
 
 type APILog struct {

@@ -53,10 +53,11 @@ func (r *Retriever) Retrieve(ctx context.Context, query string, limit int) ([]mo
 		return r.keywordOnly(ctx, query, limit)
 	}
 
-	// Over-fetch so fusion has room to promote cross-list hits above the limit.
-	fetchN := limit * 2
-	if fetchN < 10 {
-		fetchN = 10
+	// Over-fetch so fusion and per-document diversity have room to promote
+	// cross-list hits without one long document filling the whole result set.
+	fetchN := limit * 4
+	if fetchN < 20 {
+		fetchN = 20
 	}
 
 	vecResults, err := r.repos.SearchKnowledgeByVector(ctx, vec, fetchN, r.VectorThreshold)
@@ -69,10 +70,7 @@ func (r *Retriever) Retrieve(ctx context.Context, query string, limit int) ([]mo
 	}
 
 	fused := rrfFuse(vecResults, kwResults, r.RRFK)
-	if len(fused) > limit {
-		fused = fused[:limit]
-	}
-	return fused, nil
+	return diversifyResults(fused, limit, 2), nil
 }
 
 func (r *Retriever) keywordOnly(ctx context.Context, query string, limit int) ([]model.SearchResult, error) {
@@ -130,4 +128,23 @@ func rrfFuse(vector, keyword []model.SearchResult, k int) []model.SearchResult {
 		return out[i].ChunkIndex < out[j].ChunkIndex
 	})
 	return out
+}
+
+func diversifyResults(results []model.SearchResult, limit, maxPerDocument int) []model.SearchResult {
+	if limit <= 0 || maxPerDocument <= 0 {
+		return []model.SearchResult{}
+	}
+	selected := make([]model.SearchResult, 0, min(limit, len(results)))
+	perDocument := make(map[string]int)
+	for _, result := range results {
+		if perDocument[result.DocumentID] >= maxPerDocument {
+			continue
+		}
+		selected = append(selected, result)
+		perDocument[result.DocumentID]++
+		if len(selected) >= limit {
+			break
+		}
+	}
+	return selected
 }

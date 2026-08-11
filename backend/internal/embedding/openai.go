@@ -42,6 +42,7 @@ func NewOpenAIEmbedding(apiKey, baseURL, model string, dimensions int) *OpenAIEm
 
 func (e *OpenAIEmbedding) ModelName() string { return e.model }
 func (e *OpenAIEmbedding) Dimensions() int   { return e.dimensions }
+func (e *OpenAIEmbedding) MaxBatchSize() int { return 64 }
 
 func (e *OpenAIEmbedding) Embed(ctx context.Context, text string) ([]float32, error) {
 	vecs, err := e.EmbedBatch(ctx, []string{text})

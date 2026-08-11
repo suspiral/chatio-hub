@@ -18,7 +18,7 @@ func TestRRFFuse_OverlapWins(t *testing.T) {
 	}
 	keyword := []model.SearchResult{
 		mkResult("A", 0, "vec only A0"), // also rank 0 in keyword → hybrid
-		mkResult("C", 0, "kw only C0"), // rank 1
+		mkResult("C", 0, "kw only C0"),  // rank 1
 	}
 	fused := rrfFuse(vector, keyword, 60)
 	if len(fused) != 3 {
@@ -77,5 +77,23 @@ func TestRRFFuse_RankHigherScoresMore(t *testing.T) {
 	}
 	if fused[0].Score <= fused[2].Score {
 		t.Errorf("rank 0 should outscore rank 2: %v vs %v", fused[0].Score, fused[2].Score)
+	}
+}
+
+func TestDiversifyResultsLimitsChunksPerDocument(t *testing.T) {
+	results := []model.SearchResult{
+		mkResult("A", 0, "a0"),
+		mkResult("A", 1, "a1"),
+		mkResult("A", 2, "a2"),
+		mkResult("B", 0, "b0"),
+		mkResult("C", 0, "c0"),
+	}
+
+	got := diversifyResults(results, 4, 2)
+	if len(got) != 4 {
+		t.Fatalf("expected four results, got %d", len(got))
+	}
+	if got[0].DocumentID != "A" || got[1].DocumentID != "A" || got[2].DocumentID != "B" || got[3].DocumentID != "C" {
+		t.Fatalf("unexpected diversified order: %+v", got)
 	}
 }

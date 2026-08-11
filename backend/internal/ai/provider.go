@@ -29,7 +29,7 @@ type Message struct {
 }
 
 type ToolCall struct {
-	ID   string `json:"id,omitempty"`
+	ID string `json:"id,omitempty"`
 	// Type is "function" for OpenAI-compatible tool calls. Some gateways
 	// (DeepSeek) reject the request when this field is missing on tool_calls
 	// entries or on tool result messages.
@@ -47,8 +47,11 @@ type ToolCall struct {
 }
 
 type ToolFunction struct {
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
+	Name string `json:"name"`
+	// Arguments is JSON encoded as a string by the OpenAI chat-completions
+	// protocol (for example, `{"query":"..."}`). Keep it separate from the
+	// RawMessage used internally to execute the tool.
+	Arguments string `json:"arguments"`
 }
 
 type GenerateReplyRequest struct {
@@ -261,7 +264,7 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 				Type: "function",
 				Function: &ToolFunction{
 					Name:      tc.Function.Name,
-					Arguments: json.RawMessage(tc.Function.Arguments),
+					Arguments: tc.Function.Arguments,
 				},
 				// Fill internal fields for runtime tool execution
 				Name:      tc.Function.Name,
