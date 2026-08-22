@@ -1,3 +1,5 @@
+import type { ReasoningTrace } from "./types/reasoning";
+
 const defaultApiBase = import.meta.env.DEV ? "http://localhost:8080" : window.location.origin;
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL || defaultApiBase).replace(/\/+$/, "");
@@ -74,22 +76,7 @@ export type Message = {
   content: string;
   status: string;
   created_at: string;
-  reasoning_trace?: {
-    steps: Array<{
-      type: string;
-      timestamp: string;
-      title: string;
-      content: string;
-      data?: Record<string, any>;
-      duration_ms: number;
-    }>;
-    total_time_ms: number;
-    token_usage?: {
-      prompt_tokens: number;
-      completion_tokens: number;
-      total_tokens: number;
-    };
-  };
+  reasoning_trace?: ReasoningTrace;
 };
 
 export type APILog = {
@@ -264,8 +251,6 @@ export const api = {
         content,
       }),
     }),
-  listWidgetMessages: (conversationId: string) =>
-    request<{ items: Message[]; has_more: boolean }>(`/api/widget/conversations/${conversationId}/messages`),
   listConversationMessages: (token: string, conversationId: string) =>
     request<{ items: Message[] }>(`/api/admin/conversations/${conversationId}/messages`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -316,5 +301,22 @@ export const api = {
       method: "POST",
       headers: adminHeaders(token),
       body: JSON.stringify({ resolution }),
+    }),
+  searchKnowledge: (token: string, query: string, topK: number = 5) =>
+    request<{
+      query: string;
+      top_k: number;
+      results: Array<{
+        document_id: string;
+        document_title: string;
+        chunk_index: number;
+        heading_path: string;
+        chunk_text: string;
+        score: number;
+        match_type: string;
+      }>;
+      duration_ms: number;
+    }>(`/api/admin/knowledge/search?query=${encodeURIComponent(query)}&top_k=${topK}`, {
+      headers: adminHeaders(token),
     }),
 };

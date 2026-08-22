@@ -1,5 +1,6 @@
-import { Bot, LayoutDashboard, MessageSquare, BookOpen, Palette, Zap, Activity, Globe, Key } from "lucide-react"
+import { Bot, LayoutDashboard, MessageSquare, BookOpen, Palette, Zap, Activity, Key } from "lucide-react"
 import { useState, useEffect } from "react"
+import { useSearchParams } from "react-router-dom"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -13,9 +14,14 @@ import { useTranslation } from "@/i18n"
 
 export default function AdminDashboard() {
   const { locale, setLocale, t } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [token, setToken] = useState(() => localStorage.getItem("chatio_admin_token") || "")
   const [tokenInput, setTokenInput] = useState(token)
   const [showTokenInput, setShowTokenInput] = useState(!token)
+  const requestedTab = searchParams.get("tab") || "overview"
+  const activeTab = ["overview", "conversations", "knowledge", "widget", "ai-providers", "logs"].includes(requestedTab)
+    ? requestedTab
+    : "overview"
 
   useEffect(() => {
     if (token) {
@@ -54,7 +60,11 @@ export default function AdminDashboard() {
   }
 
   return (
-    <Tabs defaultValue="overview" className="min-h-screen bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+    <Tabs
+      value={activeTab}
+      onValueChange={(tab) => setSearchParams(tab === "overview" ? {} : { tab })}
+      className="min-h-screen bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[264px_minmax(0,1fr)]"
+    >
       <aside className="border-b border-slate-200 bg-white/80 px-4 py-4 backdrop-blur lg:min-h-screen lg:border-b-0 lg:border-r">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-950 text-white">
