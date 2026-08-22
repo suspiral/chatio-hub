@@ -18,7 +18,7 @@
 
 ```bash
 # 必需：Jina API Key
-JINA_API_KEY=jina_xxxxxxxxxxxxx
+JINA_API_KEY=<your-api-key>
 
 # 可选：embedding 配置（默认值）
 EMBEDDING_MODEL=jina-embeddings-v3
@@ -48,7 +48,7 @@ docker compose logs -f backend worker
 
 ```bash
 curl -X POST http://localhost:8080/api/admin/faqs \
-  -H "Authorization: Bearer dev-admin-token" \
+  -H "Authorization: Bearer <admin-token>" \
   -H "Content-Type: application/json" \
   -d '{
     "question": "退款政策是什么？",
@@ -66,7 +66,7 @@ curl -X POST http://localhost:8080/api/admin/faqs \
 docker compose exec backend /bin/sh
 
 # 运行批量生成（需要设置 JINA_API_KEY）
-JINA_API_KEY=jina_xxx go run ./cmd/generate-embeddings/main.go
+JINA_API_KEY=<your-api-key> go run ./cmd/generate-embeddings/main.go
 ```
 
 **触发 AI 调用 knowledge_search tool:**

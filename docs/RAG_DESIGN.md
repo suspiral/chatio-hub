@@ -148,7 +148,7 @@ REDIS_URL=redis://...
 ADMIN_TOKEN=...
 
 # 新增（可选）
-JINA_API_KEY=jina_xxx           # 没有则禁用 vector search
+JINA_API_KEY=<your-api-key>     # 没有则禁用 vector search
 EMBEDDING_MODEL=jina-embeddings-v3
 EMBEDDING_DIMENSIONS=768        # 必须和 vector(N) 一致
 ```
