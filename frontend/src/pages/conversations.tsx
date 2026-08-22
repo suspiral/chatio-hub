@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react"
 import { MessageSquare, Search, Send } from "lucide-react"
-import { API_BASE, api, Conversation, Message } from "@/api"
+import { API_BASE, api, Conversation } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { useConversationSocket } from "@/hooks/useConversationSocket"
 import { useTranslation } from "@/i18n"
-import { ReasoningTrace } from "@/components/ReasoningTrace"
+import { ReasoningTrace, type Message } from "@/types/reasoning"
+import { ExecutionTrace } from "@/components/ExecutionTrace"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
@@ -322,7 +323,7 @@ export function Conversations() {
                     {/* 显示推理追踪 (仅 AI 回复) */}
                     {msg.sender_type === "assistant" && (msg.reasoning_trace || reasoningTraces[msg.id]) && (
                       <div className="max-w-[70%] mt-2">
-                        <ReasoningTrace trace={msg.reasoning_trace ?? reasoningTraces[msg.id]} />
+                        <ExecutionTrace trace={msg.reasoning_trace ?? reasoningTraces[msg.id]} />
                       </div>
                     )}
                   </div>

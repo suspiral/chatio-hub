@@ -13,6 +13,7 @@ import (
 
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/model"
+	"chatio-hub/backend/internal/rag"
 	"chatio-hub/backend/internal/repository"
 )
 
@@ -20,6 +21,7 @@ type AdminService struct {
 	repos           *repository.Repository
 	redis           *redis.Client
 	embeddingClient embedding.Embedder
+	retriever       *rag.Retriever
 }
 
 func NewAdminService(repos *repository.Repository, redis *redis.Client, embeddingClient embedding.Embedder) *AdminService {
@@ -27,6 +29,7 @@ func NewAdminService(repos *repository.Repository, redis *redis.Client, embeddin
 		repos:           repos,
 		redis:           redis,
 		embeddingClient: embeddingClient,
+		retriever:       rag.NewRetriever(repos, embeddingClient),
 	}
 }
 
@@ -126,6 +129,9 @@ func (s *AdminService) GetWidgetSettings(ctx context.Context) (*model.WidgetSett
 }
 
 func (s *AdminService) UpdateWidgetSettings(ctx context.Context, settings model.WidgetSettings) (*model.WidgetSettings, error) {
+	if settings.AllowedOrigins == nil {
+		settings.AllowedOrigins = []string{}
+	}
 	if settings.Appearance != nil {
 		normalizeIconType(settings.Appearance)
 		if err := validateIconContent(settings.Appearance); err != nil {
@@ -287,4 +293,39 @@ func validateMessageContent(content string) error {
 		return fmt.Errorf("content must be 2000 characters or less")
 	}
 	return nil
+}
+
+// KnowledgeSearchResult represents a single RAG retrieval result for the playground.
+type KnowledgeSearchResult struct {
+	DocumentID    string  `json:"document_id"`
+	DocumentTitle string  `json:"document_title"`
+	ChunkIndex    int     `json:"chunk_index"`
+	HeadingPath   string  `json:"heading_path"`
+	ChunkText     string  `json:"chunk_text"`
+	Score         float64 `json:"score"`
+	MatchType     string  `json:"match_type"`
+}
+
+// SearchKnowledge performs RAG hybrid retrieval and returns enriched results for the playground.
+func (s *AdminService) SearchKnowledge(ctx context.Context, query string, topK int) ([]KnowledgeSearchResult, error) {
+	// Use the RAG retriever for hybrid search
+	chunks, err := s.retriever.Retrieve(ctx, query, topK)
+	if err != nil {
+		return nil, fmt.Errorf("retrieve: %w", err)
+	}
+
+	results := make([]KnowledgeSearchResult, 0, len(chunks))
+	for _, chunk := range chunks {
+		results = append(results, KnowledgeSearchResult{
+			DocumentID:    chunk.DocumentID,
+			DocumentTitle: chunk.DocumentTitle,
+			ChunkIndex:    chunk.ChunkIndex,
+			HeadingPath:   strings.Join(chunk.HeadingPath, " > "),
+			ChunkText:     chunk.Content,
+			Score:         chunk.Score,
+			MatchType:     chunk.Source,
+		})
+	}
+
+	return results, nil
 }

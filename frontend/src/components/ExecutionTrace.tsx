@@ -2,7 +2,7 @@ import { useState, type ComponentType } from "react";
 import { BrainCircuit, Check, ChevronDown, Circle, Database, FileText, MessageSquare, Sparkles, Star, Target, Wrench, X } from "lucide-react";
 import { ReasoningTrace as ReasoningTraceType } from "../types/reasoning";
 
-interface ReasoningTraceProps {
+interface ExecutionTraceProps {
   trace: ReasoningTraceType;
   defaultExpanded?: boolean;
 }
@@ -23,7 +23,7 @@ const stepColors: Record<string, string> = {
   generate: "border-sky-200 bg-sky-50",
 };
 
-export function ReasoningTrace({ trace, defaultExpanded = false }: ReasoningTraceProps) {
+export function ExecutionTrace({ trace, defaultExpanded = false }: ExecutionTraceProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
   const formatDuration = (ms: number) => ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(2)}s`;
@@ -38,7 +38,7 @@ export function ReasoningTrace({ trace, defaultExpanded = false }: ReasoningTrac
       >
         <span className="flex items-center gap-2 text-sm font-medium text-slate-700">
           <BrainCircuit className="h-4 w-4 text-blue-600" strokeWidth={1.8} />
-          <span>推理过程</span>
+          <span>执行轨迹</span>
           <span className="text-xs font-normal text-slate-500">{trace.steps.length} 步骤 · {formatDuration(trace.total_time_ms)}</span>
         </span>
         <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform group-hover:text-slate-600 ${expanded ? "rotate-180" : ""}`} strokeWidth={2} />
@@ -92,6 +92,17 @@ export function ReasoningTrace({ trace, defaultExpanded = false }: ReasoningTrac
               );
             })}
           </div>
+
+          {trace.token_usage && (
+            <div className="rounded border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+              <div className="flex items-center justify-between">
+                <span>Token 使用:</span>
+                <span className="font-mono">
+                  输入 {trace.token_usage.prompt_tokens} + 输出 {trace.token_usage.completion_tokens} = 总计 {trace.token_usage.total_tokens}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/service"
 )
 
@@ -89,11 +90,56 @@ func (h *WidgetHandler) CreateMessage(c *gin.Context) {
 }
 
 func (h *WidgetHandler) ListMessages(c *gin.Context) {
+	siteKey := c.Query("site_key")
+	visitorID := c.Query("visitor_id")
+	conversationID := c.Param("conversation_id")
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
-	messages, err := h.widget.ListMessages(c.Request.Context(), c.Param("conversation_id"), c.Query("after_id"), limit)
-	if err != nil {
-		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+
+	if siteKey == "" {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "site_key is required")
 		return
 	}
-	respondOK(c, gin.H{"items": messages, "has_more": false})
+	if visitorID == "" {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "visitor_id is required")
+		return
+	}
+
+	messages, err := h.widget.ListMessages(c.Request.Context(), siteKey, visitorID, conversationID, c.Query("after_id"), limit)
+	if err != nil {
+		respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+		return
+	}
+
+	// Sanitize messages for widget consumption
+	publicMessages := sanitizeMessagesForWidget(messages)
+	respondOK(c, gin.H{"items": publicMessages, "has_more": false})
+}
+
+// WidgetMessageDTO is the sanitized message structure for widget consumption
+type WidgetMessageDTO struct {
+	ID              string                       `json:"id"`
+	ConversationID  string                       `json:"conversation_id"`
+	SenderType      string                       `json:"sender_type"`
+	Content         string                       `json:"content"`
+	Status          string                       `json:"status"`
+	CreatedAt       string                       `json:"created_at"`
+	UpdatedAt       string                       `json:"updated_at"`
+	ProcessingTrace *model.PublicProcessingTrace `json:"processing_trace,omitempty"`
+}
+
+func sanitizeMessagesForWidget(messages []model.Message) []WidgetMessageDTO {
+	result := make([]WidgetMessageDTO, len(messages))
+	for i, msg := range messages {
+		result[i] = WidgetMessageDTO{
+			ID:              msg.ID,
+			ConversationID:  msg.ConversationID,
+			SenderType:      msg.SenderType,
+			Content:         msg.Content,
+			Status:          msg.Status,
+			CreatedAt:       msg.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			UpdatedAt:       msg.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			ProcessingTrace: service.SanitizeTrace(msg.ReasoningTrace),
+		}
+	}
+	return result
 }

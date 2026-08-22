@@ -103,10 +103,10 @@ func TestIsValidTicketStatus(t *testing.T) {
 // to pending and enqueues AI. Pure function, no DB.
 func TestComputeVisitorMessageTransition(t *testing.T) {
 	tests := []struct {
-		name            string
-		current         string
-		wantTarget      string
-		wantEnqueueAI   bool
+		name          string
+		current       string
+		wantTarget    string
+		wantEnqueueAI bool
 	}{
 		{
 			name:          "human_active preserves status and skips AI",
@@ -148,3 +148,20 @@ func TestComputeVisitorMessageTransition(t *testing.T) {
 		})
 	}
 }
+
+// NOTE: Integration tests for WidgetService.ListMessages ownership validation:
+//
+// These scenarios require database setup and are candidates for E2E or integration tests:
+//
+// 1. Valid visitor can read their own conversation messages
+// 2. Different visitor cannot read another visitor's conversation
+// 3. Missing visitor_id is rejected with 400/403
+// 4. Invalid site_key is rejected
+// 5. Non-existent conversation returns 404
+// 6. Empty visitor_id is rejected even if conversation exists
+//
+// To implement:
+// - Create test database with seed data (conversations, messages)
+// - Initialize WidgetService with real repository
+// - Call ListMessages with valid/invalid parameters
+// - Assert error types and empty results for forbidden access

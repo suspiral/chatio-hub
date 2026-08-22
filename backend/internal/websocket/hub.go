@@ -8,13 +8,7 @@ type Hub struct {
 	clients    map[string]map[*Client]bool
 	register   chan *Client
 	unregister chan *Client
-	broadcast  chan *BroadcastMessage
 	mu         sync.RWMutex
-}
-
-type BroadcastMessage struct {
-	ConversationID string
-	Data           []byte
 }
 
 func NewHub() *Hub {
@@ -22,7 +16,6 @@ func NewHub() *Hub {
 		clients:    make(map[string]map[*Client]bool),
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
-		broadcast:  make(chan *BroadcastMessage, 256),
 	}
 }
 
@@ -49,21 +42,6 @@ func (h *Hub) Run() {
 				}
 			}
 			h.mu.Unlock()
-
-		case msg := <-h.broadcast:
-			h.mu.RLock()
-			clients := h.clients[msg.ConversationID]
-			h.mu.RUnlock()
-			for client := range clients {
-				select {
-				case client.send <- msg.Data:
-				default:
-					close(client.send)
-					h.mu.Lock()
-					delete(h.clients[msg.ConversationID], client)
-					h.mu.Unlock()
-				}
-			}
 		}
 	}
 }
@@ -74,11 +52,4 @@ func (h *Hub) Register(client *Client) {
 
 func (h *Hub) Unregister(client *Client) {
 	h.unregister <- client
-}
-
-func (h *Hub) Broadcast(conversationID string, data []byte) {
-	h.broadcast <- &BroadcastMessage{
-		ConversationID: conversationID,
-		Data:           data,
-	}
 }

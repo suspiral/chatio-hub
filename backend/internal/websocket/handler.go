@@ -51,7 +51,10 @@ func buildOriginChecker(allowedOrigins []string) func(*http.Request) bool {
 // with 403. Browser WebSocket clients cannot set custom headers on the
 // handshake, so authorization uses query parameters (visitor_id for the widget
 // endpoint, token for the admin endpoint) rather than Authorization headers.
-func HandleWebSocket(hub *Hub, allowedOrigins []string, authorize WSAuthFunc) gin.HandlerFunc {
+//
+// clientType indicates whether this is a widget (public) or admin connection,
+// which determines whether the client receives sanitized or full execution traces.
+func HandleWebSocket(hub *Hub, allowedOrigins []string, authorize WSAuthFunc, clientType ClientType) gin.HandlerFunc {
 	upgrader := websocket.Upgrader{
 		ReadBufferSize:  1024,
 		WriteBufferSize: 1024,
@@ -74,7 +77,7 @@ func HandleWebSocket(hub *Hub, allowedOrigins []string, authorize WSAuthFunc) gi
 			return
 		}
 
-		client := NewClient(hub, conn, conversationID)
+		client := NewClient(hub, conn, conversationID, clientType)
 		hub.Register(client)
 
 		go client.WritePump()

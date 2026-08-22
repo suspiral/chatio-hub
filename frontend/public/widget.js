@@ -710,12 +710,59 @@
 
       bubble.appendChild(meta);
       bubble.appendChild(content);
+
+      // Render processing trace for assistant messages
+      if (message.sender_type === "assistant" && message.processing_trace) {
+        var traceElement = renderProcessingTrace(message.processing_trace);
+        if (traceElement) {
+          bubble.appendChild(traceElement);
+        }
+      }
+
       elements.messages.appendChild(bubble);
     });
 
     if (wasNearBottom) {
       elements.messages.scrollTop = elements.messages.scrollHeight;
     }
+  }
+
+  function renderProcessingTrace(trace) {
+    if (!trace || !trace.steps || !trace.steps.length) {
+      return null;
+    }
+
+    var container = document.createElement("div");
+    container.className = "processing-trace";
+    container.style.cssText = "margin-top:8px;padding:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;";
+
+    var header = document.createElement("div");
+    header.style.cssText = "font-weight:500;color:#475569;margin-bottom:6px;";
+    header.textContent = language === "zh" ? "处理过程" : "Processing";
+    container.appendChild(header);
+
+    var stepsList = document.createElement("div");
+    stepsList.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+
+    trace.steps.forEach(function(step, index) {
+      var stepEl = document.createElement("div");
+      stepEl.style.cssText = "padding:6px;background:white;border-radius:4px;color:#64748b;";
+
+      var title = document.createElement("div");
+      title.style.cssText = "font-weight:500;color:#334155;margin-bottom:2px;";
+      title.textContent = (index + 1) + ". " + step.title;
+
+      var summary = document.createElement("div");
+      summary.style.cssText = "font-size:11px;color:#64748b;";
+      summary.textContent = step.summary;
+
+      stepEl.appendChild(title);
+      stepEl.appendChild(summary);
+      stepsList.appendChild(stepEl);
+    });
+
+    container.appendChild(stepsList);
+    return container;
   }
 
   function isNearBottom() {
@@ -869,7 +916,10 @@
     if (!state.conversationId) return;
     try {
       var result = await fetchJson(
-        "/api/widget/conversations/" + encodeURIComponent(state.conversationId) + "/messages?limit=50"
+        "/api/widget/conversations/" + encodeURIComponent(state.conversationId) + "/messages" +
+        "?site_key=" + encodeURIComponent(config.siteKey) +
+        "&visitor_id=" + encodeURIComponent(state.visitorId) +
+        "&limit=50"
       );
       state.messages = result.items || [];
       state.error = "";
@@ -927,13 +977,14 @@
     }
     disconnectWebSocket();
 
-    // The backend WS endpoint requires visitor_id and checks it against the
-    // conversation's owner; without it the handshake is 403'd and realtime
-    // push silently falls back to polling.
+    // The backend WS endpoint requires visitor_id and site_key and checks
+    // them both against the conversation's owner; without them the handshake
+    // is 403'd and realtime push silently falls back to polling.
     var wsUrl =
       config.apiBase.replace(/^http/, "ws") +
       "/api/widget/ws/" + encodeURIComponent(conversationId) +
-      "?visitor_id=" + encodeURIComponent(state.visitorId);
+      "?visitor_id=" + encodeURIComponent(state.visitorId) +
+      "&site_key=" + encodeURIComponent(config.siteKey);
     state.ws = new WebSocket(wsUrl);
 
     state.ws.onopen = function () {
@@ -959,6 +1010,7 @@
               sender_type: msg.sender_type,
               content: msg.content,
               created_at: msg.created_at,
+              processing_trace: data.processing_trace || msg.processing_trace,
             });
             renderShell();
           }

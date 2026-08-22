@@ -319,10 +319,23 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			// Record tool execution step
 			toolResult := "执行成功"
 			if toolErr != nil {
-				toolStatus = "error"
 				toolResult = toolErr.Error()
 			} else if result != nil {
 				toolResult = result.Content
+			}
+			toolStatus = resolveToolStatus(toolStatus, result, toolErr)
+			stepData := map[string]interface{}{
+				"tool_name": tc.Name,
+				"status":    toolStatus,
+				"success":   toolStatus == "success",
+			}
+			// Only expose the result count from a successful knowledge search. The
+			// public trace never receives the result content itself.
+			if tc.Name == "knowledge_search" && toolStatus == "success" && result.Content != "" {
+				count := extractKnowledgeCountFromOutput(result.Content)
+				if count >= 0 {
+					stepData["result_count"] = count
+				}
 			}
 
 			trace.Steps = append(trace.Steps, ReasoningStep{
@@ -330,12 +343,8 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				Timestamp: toolStart,
 				Title:     fmt.Sprintf("执行工具: %s", tc.Name),
 				Content:   toolResult,
-				Data: map[string]interface{}{
-					"tool_name": tc.Name,
-					"status":    toolStatus,
-					"success":   toolErr == nil && result != nil && result.Success,
-				},
-				Duration: int64(latency),
+				Data:      stepData,
+				Duration:  int64(latency),
 			})
 
 			// OpenAI requires a non-empty content string on tool messages.
@@ -472,4 +481,40 @@ func containsInternalToolProtocol(content string) bool {
 	return strings.Contains(content, "DSML｜｜") ||
 		strings.Contains(content, "<tool_call") ||
 		strings.Contains(content, "<function_call")
+}
+
+func resolveToolStatus(current string, result *ToolResult, err error) string {
+	if current == "skipped" {
+		return "skipped"
+	}
+	if err != nil || result == nil || !result.Success {
+		return "error"
+	}
+	return "success"
+}
+
+// extractKnowledgeCountFromOutput extracts the count from knowledge search tool output.
+// Expected format: "找到 N 条相关知识片段：\n\n..." or "未找到相关知识..."
+// Returns -1 if count cannot be extracted.
+func extractKnowledgeCountFromOutput(output string) int {
+	// Check for "未找到相关知识" first
+	if strings.Contains(output, "未找到相关知识") {
+		return 0
+	}
+
+	// Pattern: "找到 N 条相关知识片段"
+	const prefix = "找到 "
+	const suffix = " 条相关知识片段"
+	if startIdx := strings.Index(output, prefix); startIdx >= 0 {
+		startIdx += len(prefix)
+		if endIdx := strings.Index(output[startIdx:], suffix); endIdx > 0 {
+			countStr := output[startIdx : startIdx+endIdx]
+			var count int
+			if _, err := fmt.Sscanf(countStr, "%d", &count); err == nil {
+				return count
+			}
+		}
+	}
+
+	return -1
 }

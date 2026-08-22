@@ -3,10 +3,10 @@ package model
 import "time"
 
 const (
-	ConversationStatusOpen        = "open"
-	ConversationStatusPending     = "pending"
-	ConversationStatusNeedsHuman  = "needs_human"
-	ConversationStatusHumanActive = "human_active"
+	ConversationStatusOpen           = "open"
+	ConversationStatusPending        = "pending"
+	ConversationStatusNeedsHuman     = "needs_human"
+	ConversationStatusHumanActive    = "human_active"
 	ConversationStatusResolved       = "resolved"
 	ConversationStatusHandoff        = "handoff"
 	ConversationStatusPendingHandoff = "pending_handoff"
@@ -40,18 +40,19 @@ const (
 )
 
 type Conversation struct {
-	ID                   string     `json:"id"`
-	VisitorID            string     `json:"visitor_id"`
-	Channel              string     `json:"channel"`
-	Status               string     `json:"status"`
-	Title                string     `json:"title"`
-	AssignedTo           *string    `json:"assigned_to,omitempty"`
-	HandoffRequestedAt   *time.Time `json:"handoff_requested_at,omitempty"`
-	HandoffReason        *string    `json:"handoff_reason,omitempty"`
-	LastMessage          string     `json:"last_message,omitempty"`
-	LastMessageAt        *time.Time `json:"last_message_at,omitempty"`
-	CreatedAt            time.Time  `json:"created_at"`
-	UpdatedAt            time.Time  `json:"updated_at"`
+	ID                 string     `json:"id"`
+	SiteKey            string     `json:"site_key"`
+	VisitorID          string     `json:"visitor_id"`
+	Channel            string     `json:"channel"`
+	Status             string     `json:"status"`
+	Title              string     `json:"title"`
+	AssignedTo         *string    `json:"assigned_to,omitempty"`
+	HandoffRequestedAt *time.Time `json:"handoff_requested_at,omitempty"`
+	HandoffReason      *string    `json:"handoff_reason,omitempty"`
+	LastMessage        string     `json:"last_message,omitempty"`
+	LastMessageAt      *time.Time `json:"last_message_at,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 type Message struct {
@@ -67,14 +68,14 @@ type Message struct {
 	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
-// ReasoningTrace captures the agent's reasoning process
+// ReasoningTrace captures the agent's full execution trace (admin-only)
 type ReasoningTrace struct {
 	Steps      []ReasoningStep `json:"steps"`
 	TotalTime  int64           `json:"total_time_ms"`
 	TokenUsage *TokenUsage     `json:"token_usage,omitempty"`
 }
 
-// ReasoningStep represents a single reasoning step
+// ReasoningStep represents a single reasoning step (admin-only)
 type ReasoningStep struct {
 	Type      string                 `json:"type"` // "intent" | "memory" | "tool" | "reasoning" | "generate"
 	Timestamp time.Time              `json:"timestamp"`
@@ -82,6 +83,21 @@ type ReasoningStep struct {
 	Content   string                 `json:"content"`
 	Data      map[string]interface{} `json:"data,omitempty"`
 	Duration  int64                  `json:"duration_ms"`
+}
+
+// PublicProcessingTrace is the sanitized version for widget/visitor consumption
+type PublicProcessingTrace struct {
+	Steps     []PublicProcessingStep `json:"steps"`
+	TotalTime int64                  `json:"total_time_ms"`
+}
+
+// PublicProcessingStep represents a single processing step safe for public viewing
+type PublicProcessingStep struct {
+	Type     string `json:"type"` // "understanding" | "search" | "tool" | "generating"
+	Title    string `json:"title"`
+	Status   string `json:"status"`  // "success" | "failed" | "skipped"
+	Summary  string `json:"summary"` // User-friendly summary, no internal data
+	Duration int64  `json:"duration_ms"`
 }
 
 // TokenUsage tracks token consumption
@@ -159,7 +175,7 @@ type APILog struct {
 }
 
 type WidgetAppearance struct {
-	LauncherType    string  `json:"launcher_type"`
+	LauncherType string `json:"launcher_type"`
 	// PanelLayout controls how the chat surface opens: popup (default floating
 	// panel), sidebar (docked right/left full height), fullscreen (mobile-style
 	// full viewport). Decoupled from LauncherType so a sidebar can be triggered

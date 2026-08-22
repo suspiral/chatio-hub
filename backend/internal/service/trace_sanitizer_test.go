@@ -1,0 +1,384 @@
+package service
+
+import (
+	"testing"
+	"time"
+
+	"chatio-hub/backend/internal/model"
+)
+
+func TestSanitizeTrace_NilInput(t *testing.T) {
+	result := SanitizeTrace(nil)
+	if result != nil {
+		t.Errorf("SanitizeTrace(nil) should return nil, got %+v", result)
+	}
+}
+
+func TestSanitizeTrace_EmptySteps(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps:     []model.ReasoningStep{},
+		TotalTime: 1000,
+	}
+
+	result := SanitizeTrace(trace)
+
+	if result == nil {
+		t.Fatal("SanitizeTrace should not return nil for empty steps")
+	}
+	if len(result.Steps) != 0 {
+		t.Errorf("Expected 0 steps, got %d", len(result.Steps))
+	}
+	if result.TotalTime != 1000 {
+		t.Errorf("Expected TotalTime=1000, got %d", result.TotalTime)
+	}
+}
+
+func TestSanitizeTrace_IntentStep(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{
+				Type:      "intent",
+				Timestamp: time.Now(),
+				Title:     "Intent Analysis",
+				Content:   "User wants pricing info",
+				Duration:  500,
+			},
+		},
+		TotalTime: 500,
+	}
+
+	result := SanitizeTrace(trace)
+
+	if len(result.Steps) != 1 {
+		t.Fatalf("Expected 1 step, got %d", len(result.Steps))
+	}
+
+	step := result.Steps[0]
+	if step.Type != "understanding" {
+		t.Errorf("Expected type=understanding, got %s", step.Type)
+	}
+	if step.Title != "理解问题" {
+		t.Errorf("Expected title=理解问题, got %s", step.Title)
+	}
+	if step.Status != "success" {
+		t.Errorf("Expected status=success, got %s", step.Status)
+	}
+	if step.Duration != 500 {
+		t.Errorf("Expected duration=500, got %d", step.Duration)
+	}
+}
+
+func TestSanitizeTrace_MemoryStep(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{
+				Type:      "memory",
+				Timestamp: time.Now(),
+				Title:     "Load Memory",
+				Content:   "Loaded context",
+				Data: map[string]interface{}{
+					"memory_count": 3,
+					"memories": []map[string]interface{}{
+						map[string]interface{}{"content": "memory 1"},
+						map[string]interface{}{"content": "memory 2"},
+						map[string]interface{}{"content": "memory 3"},
+					},
+				},
+				Duration: 300,
+			},
+		},
+		TotalTime: 300,
+	}
+
+	result := SanitizeTrace(trace)
+
+	if len(result.Steps) != 1 {
+		t.Fatalf("Expected 1 step, got %d", len(result.Steps))
+	}
+
+	step := result.Steps[0]
+	if step.Type != "search" {
+		t.Errorf("Expected type=search, got %s", step.Type)
+	}
+	if step.Title != "读取对话上下文" {
+		t.Errorf("Expected title=读取对话上下文, got %s", step.Title)
+	}
+	if step.Summary != "读取对话上下文（3 条）" {
+		t.Errorf("Expected summary with count=3, got %s", step.Summary)
+	}
+}
+
+func TestSanitizeTrace_KnowledgeSearchTool(t *testing.T) {
+	tests := []struct {
+		name        string
+		resultCount interface{}
+		wantSummary string
+	}{
+		{
+			name:        "with results array",
+			resultCount: []interface{}{1, 2, 3, 4, 5},
+			wantSummary: "找到 5 条相关资料",
+		},
+		{
+			name:        "with result_count int",
+			resultCount: 3,
+			wantSummary: "找到 3 条相关资料",
+		},
+		{
+			name:        "no results",
+			resultCount: nil,
+			wantSummary: "未找到相关资料",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := map[string]interface{}{
+				"tool_name": "knowledge_search",
+				"status":    "success",
+			}
+
+			if results, ok := tt.resultCount.([]interface{}); ok {
+				data["results"] = results
+			} else if count, ok := tt.resultCount.(int); ok {
+				data["result_count"] = count
+			}
+
+			trace := &model.ReasoningTrace{
+				Steps: []model.ReasoningStep{
+					{
+						Type:     "tool",
+						Title:    "Search Knowledge",
+						Content:  "Searching...",
+						Data:     data,
+						Duration: 1500,
+					},
+				},
+				TotalTime: 1500,
+			}
+
+			result := SanitizeTrace(trace)
+
+			if len(result.Steps) != 1 {
+				t.Fatalf("Expected 1 step, got %d", len(result.Steps))
+			}
+
+			step := result.Steps[0]
+			if step.Type != "tool" {
+				t.Errorf("Expected type=tool, got %s", step.Type)
+			}
+			if step.Title != "搜索知识库" {
+				t.Errorf("Expected title=搜索知识库, got %s", step.Title)
+			}
+			if step.Summary != tt.wantSummary {
+				t.Errorf("Expected summary=%s, got %s", tt.wantSummary, step.Summary)
+			}
+			if step.Status != "success" {
+				t.Errorf("Expected status=success, got %s", step.Status)
+			}
+		})
+	}
+}
+
+func TestSanitizeTrace_CreateTicketTool(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{
+				Type:    "tool",
+				Title:   "Create Ticket",
+				Content: "Ticket created",
+				Data: map[string]interface{}{
+					"tool_name":     "create_ticket",
+					"status":        "success",
+					"ticket_number": "T-2024-001",
+				},
+				Duration: 800,
+			},
+		},
+		TotalTime: 800,
+	}
+
+	result := SanitizeTrace(trace)
+
+	if len(result.Steps) != 1 {
+		t.Fatalf("Expected 1 step, got %d", len(result.Steps))
+	}
+
+	step := result.Steps[0]
+	if step.Title != "创建服务工单" {
+		t.Errorf("Expected title=创建服务工单, got %s", step.Title)
+	}
+	if step.Summary != "工单编号: T-2024-001" {
+		t.Errorf("Expected summary with ticket number, got %s", step.Summary)
+	}
+}
+
+func TestSanitizeTrace_HandoffTool(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{
+				Type:    "tool",
+				Title:   "Request Handoff",
+				Content: "Handoff requested",
+				Data: map[string]interface{}{
+					"tool_name": "request_human_handoff",
+					"status":    "success",
+				},
+				Duration: 200,
+			},
+		},
+		TotalTime: 200,
+	}
+
+	result := SanitizeTrace(trace)
+
+	step := result.Steps[0]
+	if step.Title != "请求人工客服" {
+		t.Errorf("Expected title=请求人工客服, got %s", step.Title)
+	}
+	if step.Summary != "已转接人工客服" {
+		t.Errorf("Expected summary=已转接人工客服, got %s", step.Summary)
+	}
+}
+
+func TestSanitizeTrace_FailedTool(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{
+				Type:    "tool",
+				Title:   "Tool Call",
+				Content: "Failed",
+				Data: map[string]interface{}{
+					"tool_name": "knowledge_search",
+					"status":    "failed",
+				},
+				Duration: 100,
+			},
+		},
+		TotalTime: 100,
+	}
+
+	result := SanitizeTrace(trace)
+
+	step := result.Steps[0]
+	if step.Status != "failed" {
+		t.Errorf("Expected status=failed, got %s", step.Status)
+	}
+	if step.Summary != "搜索失败" {
+		t.Errorf("Expected failed summary, got %s", step.Summary)
+	}
+}
+
+func TestSanitizeTrace_FalseSuccessFlagIsFailed(t *testing.T) {
+	trace := &model.ReasoningTrace{Steps: []model.ReasoningStep{{
+		Type: "tool",
+		Data: map[string]interface{}{
+			"tool_name": "request_human_handoff",
+			"status":    "success",
+			"success":   false,
+		},
+	}}}
+
+	step := SanitizeTrace(trace).Steps[0]
+	if step.Status != "failed" || step.Summary != "转接失败" {
+		t.Fatalf("unexpected public failure step: %+v", step)
+	}
+}
+
+func TestSanitizeTrace_SkippedTool(t *testing.T) {
+	trace := &model.ReasoningTrace{Steps: []model.ReasoningStep{{
+		Type: "tool",
+		Data: map[string]interface{}{
+			"tool_name": "knowledge_search",
+			"status":    "skipped",
+			"success":   false,
+		},
+	}}}
+
+	step := SanitizeTrace(trace).Steps[0]
+	if step.Status != "skipped" || step.Summary != "已跳过重复搜索" {
+		t.Fatalf("unexpected public skipped step: %+v", step)
+	}
+}
+
+func TestSanitizeTrace_MultipleSteps(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{Type: "intent", Duration: 100},
+			{Type: "memory", Duration: 200, Data: map[string]interface{}{"memories": []interface{}{1, 2}}},
+			{Type: "tool", Duration: 1500, Data: map[string]interface{}{"tool_name": "knowledge_search", "result_count": 5}},
+			{Type: "generate", Duration: 800},
+		},
+		TotalTime: 2600,
+	}
+
+	result := SanitizeTrace(trace)
+
+	if len(result.Steps) != 4 {
+		t.Fatalf("Expected 4 steps, got %d", len(result.Steps))
+	}
+
+	if result.TotalTime != 2600 {
+		t.Errorf("Expected TotalTime=2600, got %d", result.TotalTime)
+	}
+
+	// Verify step types
+	expectedTypes := []string{"understanding", "search", "tool", "generating"}
+	for i, expected := range expectedTypes {
+		if result.Steps[i].Type != expected {
+			t.Errorf("Step %d: expected type=%s, got %s", i, expected, result.Steps[i].Type)
+		}
+	}
+}
+
+func TestSanitizeTrace_UnknownStepTypeSkipped(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{Type: "intent", Duration: 100},
+			{Type: "unknown_type", Duration: 200},
+			{Type: "generate", Duration: 300},
+		},
+		TotalTime: 600,
+	}
+
+	result := SanitizeTrace(trace)
+
+	// Unknown step should be skipped
+	if len(result.Steps) != 2 {
+		t.Fatalf("Expected 2 steps (unknown skipped), got %d", len(result.Steps))
+	}
+}
+
+func TestSanitizeTrace_NoSensitiveDataLeaked(t *testing.T) {
+	trace := &model.ReasoningTrace{
+		Steps: []model.ReasoningStep{
+			{
+				Type:    "tool",
+				Title:   "Search",
+				Content: "INTERNAL: API key xyz123, user context: sensitive data",
+				Data: map[string]interface{}{
+					"tool_name":       "knowledge_search",
+					"api_key":         "secret_key",
+					"internal_params": map[string]interface{}{"user_id": 12345},
+					"result_count":    3,
+				},
+				Duration: 1000,
+			},
+		},
+		TotalTime: 1000,
+	}
+
+	result := SanitizeTrace(trace)
+
+	step := result.Steps[0]
+
+	// Verify no sensitive fields in summary
+	if len(step.Summary) > 100 {
+		t.Errorf("Summary too long, may contain sensitive data: %s", step.Summary)
+	}
+
+	// Summary should only contain safe info
+	if step.Summary != "找到 3 条相关资料" {
+		t.Errorf("Unexpected summary (may leak data): %s", step.Summary)
+	}
+}

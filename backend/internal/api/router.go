@@ -76,19 +76,20 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			widget.POST("/messages", widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
 			// Widget WS: the visitor proves they own the conversation by passing
-			// visitor_id as a query param (browsers can't set headers on the WS
-			// handshake). The handler checks conversation.VisitorID matches.
+			// visitor_id and site_key as query params (browsers can't set headers
+			// on the WS handshake). The handler checks BOTH fields match.
 			widget.GET("/ws/:conversation_id", websocket.HandleWebSocket(wsHub, cfg.CORS.AllowedOrigins, func(c *gin.Context, conversationID string) bool {
 				visitorID := c.Query("visitor_id")
-				if visitorID == "" {
+				siteKey := c.Query("site_key")
+				if visitorID == "" || siteKey == "" {
 					return false
 				}
 				conv, err := repos.GetConversation(c.Request.Context(), conversationID)
 				if err != nil {
 					return false
 				}
-				return conv.VisitorID == visitorID
-			}))
+				return conv.VisitorID == visitorID && conv.SiteKey == siteKey
+			}, websocket.ClientTypeWidget))
 		}
 		// Admin WS is registered outside the admin middleware group because the
 		// browser WS handshake cannot carry an Authorization header; the token is
@@ -99,7 +100,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 				return false
 			}
 			return subtle.ConstantTimeCompare([]byte(token), []byte(cfg.AdminToken)) == 1
-		}))
+		}, websocket.ClientTypeAdmin))
 		// Admin routes require the shared admin token until a real auth layer is added.
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))
@@ -136,6 +137,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			admin.DELETE("/knowledge/documents/:id", knowledgeHandler.DeleteDocument)
 			admin.POST("/knowledge/documents/:id/reindex", knowledgeHandler.ReindexDocument)
 			admin.GET("/knowledge/documents/:id/chunks", knowledgeHandler.ListChunks)
+			admin.GET("/knowledge/search", adminHandler.SearchKnowledge)
 		}
 	}
 

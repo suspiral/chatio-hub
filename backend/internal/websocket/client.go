@@ -14,19 +14,28 @@ const (
 	maxMessageSize = 4096
 )
 
+type ClientType string
+
+const (
+	ClientTypeWidget ClientType = "widget"
+	ClientTypeAdmin  ClientType = "admin"
+)
+
 type Client struct {
 	hub            *Hub
 	conn           *websocket.Conn
 	send           chan []byte
 	conversationID string
+	clientType     ClientType
 }
 
-func NewClient(hub *Hub, conn *websocket.Conn, conversationID string) *Client {
+func NewClient(hub *Hub, conn *websocket.Conn, conversationID string, clientType ClientType) *Client {
 	return &Client{
 		hub:            hub,
 		conn:           conn,
 		send:           make(chan []byte, 256),
 		conversationID: conversationID,
+		clientType:     clientType,
 	}
 }
 

@@ -76,7 +76,7 @@ func (s *WidgetService) CreateConversation(ctx context.Context, input CreateConv
 	if strings.TrimSpace(input.VisitorID) == "" {
 		input.VisitorID = repository.NewID()
 	}
-	return s.repos.CreateConversation(ctx, input.VisitorID, model.ChannelWebWidget, "新会话")
+	return s.repos.CreateConversation(ctx, input.SiteKey, input.VisitorID, model.ChannelWebWidget, "新会话")
 }
 
 func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageInput) (*model.Message, error) {
@@ -96,8 +96,12 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	if err != nil {
 		return nil, errors.New("conversation not found")
 	}
+	// Validate ownership: both visitor_id and site_key must match
 	if conversation.VisitorID != input.VisitorID {
 		return nil, errors.New("conversation does not belong to visitor")
+	}
+	if conversation.SiteKey != input.SiteKey {
+		return nil, errors.New("conversation does not belong to site")
 	}
 	if conversation.Status == model.ConversationStatusClosed {
 		return nil, errors.New("conversation is closed")
@@ -210,7 +214,26 @@ func (s *WidgetService) enqueueAIReply(ctx context.Context, task queue.AIReplyTa
 	return lastErr
 }
 
-func (s *WidgetService) ListMessages(ctx context.Context, conversationID string, afterID string, limit int) ([]model.Message, error) {
+func (s *WidgetService) ListMessages(ctx context.Context, siteKey, visitorID, conversationID string, afterID string, limit int) ([]model.Message, error) {
+	// Validate site_key ownership
+	if err := s.validateSiteKey(ctx, siteKey); err != nil {
+		return nil, err
+	}
+
+	// Validate conversation ownership
+	conversation, err := s.repos.GetConversation(ctx, conversationID)
+	if err != nil {
+		return nil, errors.New("conversation not found")
+	}
+
+	// Verify the conversation belongs to the visitor and site
+	if conversation.VisitorID != visitorID {
+		return nil, errors.New("conversation does not belong to visitor")
+	}
+	if conversation.SiteKey != siteKey {
+		return nil, errors.New("conversation does not belong to site")
+	}
+
 	return s.repos.ListMessages(ctx, conversationID, afterID, limit)
 }
 

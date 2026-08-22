@@ -512,6 +512,38 @@ func (h *AdminHandler) SendMessage(c *gin.Context) {
 	respondOK(c, msg)
 }
 
+// SearchKnowledge provides a playground API for testing RAG retrieval.
+// Returns top-k results with document title, chunk text, heading path, score, and match type.
+func (h *AdminHandler) SearchKnowledge(c *gin.Context) {
+	query := strings.TrimSpace(c.Query("query"))
+	if query == "" {
+		respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "query is required")
+		return
+	}
+
+	topK, _ := strconv.Atoi(c.DefaultQuery("top_k", "5"))
+	if topK < 1 || topK > 20 {
+		topK = 5
+	}
+
+	start := time.Now()
+
+	results, err := h.admin.SearchKnowledge(c.Request.Context(), query, topK)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	durationMs := time.Since(start).Milliseconds()
+
+	respondOK(c, gin.H{
+		"query":       query,
+		"top_k":       topK,
+		"results":     results,
+		"duration_ms": durationMs,
+	})
+}
+
 func pagination(c *gin.Context) (int, int) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))

@@ -69,7 +69,9 @@ func (r *Repository) Migrate(ctx context.Context) error {
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 			deleted_at TIMESTAMPTZ
 		)`,
+		`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS site_key TEXT NOT NULL DEFAULT 'site_demo'`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_visitor_id ON conversations(visitor_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_conversations_site_key ON conversations(site_key)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_status ON conversations(status)`,
 		`CREATE INDEX IF NOT EXISTS idx_conversations_last_message_at ON conversations(last_message_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS messages (
@@ -385,18 +387,17 @@ func (r *Repository) GetDefaultWidgetSettings(ctx context.Context) (*model.Widge
 }
 
 func (r *Repository) UpdateWidgetSettings(ctx context.Context, settings model.WidgetSettings) (*model.WidgetSettings, error) {
-	id := settings.ID
-	if id == "" {
-		current, err := r.GetDefaultWidgetSettings(ctx)
-		if err == nil {
-			id = current.ID
-		}
-	}
-	if id == "" {
-		id = NewID()
-	}
 	if settings.SiteKey == "" {
 		settings.SiteKey = "site_demo"
+	}
+	id := settings.ID
+	if id == "" {
+		current, err := r.GetWidgetSettings(ctx, settings.SiteKey)
+		if err == nil {
+			id = current.ID
+		} else {
+			id = NewID()
+		}
 	}
 
 	syncLegacyFields(&settings)
@@ -432,16 +433,16 @@ func (r *Repository) UpdateWidgetSettings(ctx context.Context, settings model.Wi
 	return updated, nil
 }
 
-func (r *Repository) CreateConversation(ctx context.Context, visitorID string, channel string, title string) (*model.Conversation, error) {
+func (r *Repository) CreateConversation(ctx context.Context, siteKey, visitorID string, channel string, title string) (*model.Conversation, error) {
 	if channel == "" {
 		channel = model.ChannelWebWidget
 	}
 	id := NewID()
 	row := r.db.QueryRow(ctx, `
-		INSERT INTO conversations (id, visitor_id, channel, status, title, last_message_at)
-		VALUES ($1, $2, $3, $4, $5, now())
-		RETURNING id, visitor_id, channel, status, title, last_message_at, created_at, updated_at
-	`, id, visitorID, channel, model.ConversationStatusOpen, title)
+		INSERT INTO conversations (id, site_key, visitor_id, channel, status, title, last_message_at)
+		VALUES ($1, $2, $3, $4, $5, $6, now())
+		RETURNING id, site_key, visitor_id, channel, status, title, last_message_at, created_at, updated_at
+	`, id, siteKey, visitorID, channel, model.ConversationStatusOpen, title)
 
 	conversation, err := scanConversation(row)
 	if err != nil {
@@ -452,7 +453,7 @@ func (r *Repository) CreateConversation(ctx context.Context, visitorID string, c
 
 func (r *Repository) GetConversation(ctx context.Context, conversationID string) (*model.Conversation, error) {
 	row := r.db.QueryRow(ctx, `
-		SELECT c.id, c.visitor_id, c.channel, c.status, c.title, c.last_message_at, c.created_at, c.updated_at
+		SELECT c.id, c.site_key, c.visitor_id, c.channel, c.status, c.title, c.last_message_at, c.created_at, c.updated_at
 		FROM conversations c
 		WHERE c.id = $1 AND c.deleted_at IS NULL
 	`, conversationID)
@@ -504,7 +505,7 @@ func (r *Repository) ListConversations(ctx context.Context, page int, pageSize i
 	// admin list can show a useful preview without loading every message.
 	args = append(args, pageSize, offset)
 	querySQL := fmt.Sprintf(`
-		SELECT c.id, c.visitor_id, c.channel, c.status, c.title, COALESCE(lm.content, ''),
+		SELECT c.id, c.site_key, c.visitor_id, c.channel, c.status, c.title, COALESCE(lm.content, ''),
 			c.last_message_at, c.created_at, c.updated_at
 		FROM conversations c
 		LEFT JOIN LATERAL (
@@ -527,7 +528,7 @@ func (r *Repository) ListConversations(ctx context.Context, page int, pageSize i
 	items := []model.Conversation{}
 	for rows.Next() {
 		var item model.Conversation
-		if err := rows.Scan(&item.ID, &item.VisitorID, &item.Channel, &item.Status, &item.Title, &item.LastMessage, &item.LastMessageAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.SiteKey, &item.VisitorID, &item.Channel, &item.Status, &item.Title, &item.LastMessage, &item.LastMessageAt, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
 		items = append(items, item)
@@ -540,7 +541,7 @@ func (r *Repository) UpdateConversationStatus(ctx context.Context, conversationI
 		UPDATE conversations
 		SET status = $2, updated_at = now()
 		WHERE id = $1 AND deleted_at IS NULL
-		RETURNING id, visitor_id, channel, status, title, last_message_at, created_at, updated_at
+		RETURNING id, site_key, visitor_id, channel, status, title, last_message_at, created_at, updated_at
 	`, conversationID, status)
 	return scanConversation(row)
 }
@@ -1121,7 +1122,7 @@ func (r *Repository) DeleteAIProviderSettings(ctx context.Context, id string) er
 
 func scanConversation(row pgx.Row) (*model.Conversation, error) {
 	var item model.Conversation
-	err := row.Scan(&item.ID, &item.VisitorID, &item.Channel, &item.Status, &item.Title, &item.LastMessageAt, &item.CreatedAt, &item.UpdatedAt)
+	err := row.Scan(&item.ID, &item.SiteKey, &item.VisitorID, &item.Channel, &item.Status, &item.Title, &item.LastMessageAt, &item.CreatedAt, &item.UpdatedAt)
 	return &item, err
 }
 
@@ -1365,16 +1366,16 @@ func (r *Repository) ListTickets(ctx context.Context, page int, pageSize int, st
 // allowlist any caller passing user-controlled keys would open a SQL injection
 // even though values stay parameterized.
 var allowedTicketColumns = map[string]bool{
-	"title":        true,
-	"description":  true,
-	"category":     true,
-	"priority":     true,
-	"status":       true,
-	"assigned_to":  true,
-	"assigned_at":  true,
-	"resolved_at":  true,
-	"resolved_by":  true,
-	"resolution":   true,
+	"title":       true,
+	"description": true,
+	"category":    true,
+	"priority":    true,
+	"status":      true,
+	"assigned_to": true,
+	"assigned_at": true,
+	"resolved_at": true,
+	"resolved_by": true,
+	"resolution":  true,
 }
 
 func (r *Repository) UpdateTicket(ctx context.Context, id string, updates map[string]interface{}) (*model.Ticket, error) {

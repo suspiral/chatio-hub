@@ -333,7 +333,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			// here (not time.AfterFunc) because the worker is already in an error
 			// path; a few seconds of stall is preferable to a retry storm, and
 			// other workers keep draining the stream.
-			backoff := time.Duration(1<<retryCount) * time.Second // 1s, 2s, 4s
+			backoff := time.Duration(1<<retryCount) * time.Second          // 1s, 2s, 4s
 			jitter := time.Duration(rand.Intn(601)-300) * time.Millisecond // ±300ms
 			select {
 			case <-time.After(backoff + jitter):
