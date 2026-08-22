@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
@@ -31,54 +29,6 @@ func NewAdminService(repos *repository.Repository, redis *redis.Client, embeddin
 		embeddingClient: embeddingClient,
 		retriever:       rag.NewRetriever(repos, embeddingClient),
 	}
-}
-
-func (s *AdminService) ListFAQs(ctx context.Context, page int, pageSize int, keyword string, enabled *bool) ([]model.FAQ, int, error) {
-	return s.repos.ListFAQs(ctx, page, pageSize, keyword, enabled)
-}
-
-func (s *AdminService) CreateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
-	created, err := s.repos.CreateFAQ(ctx, faq)
-	if err != nil {
-		return nil, err
-	}
-
-	// Generate embedding asynchronously
-	if s.embeddingClient != nil {
-		go s.generateFAQEmbedding(context.Background(), created.ID, created.Question+" "+created.Answer)
-	}
-
-	return created, nil
-}
-
-func (s *AdminService) UpdateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
-	updated, err := s.repos.UpdateFAQ(ctx, faq)
-	if err != nil {
-		return nil, err
-	}
-
-	// Regenerate embedding asynchronously
-	if s.embeddingClient != nil {
-		go s.generateFAQEmbedding(context.Background(), updated.ID, updated.Question+" "+updated.Answer)
-	}
-
-	return updated, nil
-}
-
-func (s *AdminService) generateFAQEmbedding(ctx context.Context, faqID string, text string) {
-	vec, err := s.embeddingClient.Embed(ctx, text)
-	if err != nil {
-		slog.Error("generate faq embedding failed", "faq_id", faqID, "err", err)
-		return
-	}
-
-	if err := s.repos.UpdateFAQEmbedding(ctx, faqID, vec, s.embeddingClient.ModelName(), len(vec)); err != nil {
-		slog.Error("update faq embedding failed", "faq_id", faqID, "err", err)
-	}
-}
-
-func (s *AdminService) DeleteFAQ(ctx context.Context, faqID string) error {
-	return s.repos.DeleteFAQ(ctx, faqID)
 }
 
 func (s *AdminService) ListConversations(ctx context.Context, page int, pageSize int, status string, keyword string) ([]model.Conversation, int, error) {
@@ -114,10 +64,6 @@ func isValidConversationStatus(status string) bool {
 		return true
 	}
 	return false
-}
-
-func (s *AdminService) ListAPILogs(ctx context.Context, page int, pageSize int, conversationID string, status string) ([]model.APILog, int, error) {
-	return s.repos.ListAPILogs(ctx, page, pageSize, conversationID, status)
 }
 
 func (s *AdminService) GetWidgetSettings(ctx context.Context) (*model.WidgetSettings, error) {
@@ -199,61 +145,6 @@ func (s *AdminService) DeleteAIProviderSettings(ctx context.Context, id string) 
 
 func (s *AdminService) AcceptHandoff(ctx context.Context, conversationID string, agentID string) error {
 	return s.repos.AcceptHandoff(ctx, conversationID, agentID)
-}
-
-func (s *AdminService) ListTickets(ctx context.Context, page int, pageSize int, status string, assignedTo string) ([]model.Ticket, int, error) {
-	return s.repos.ListTickets(ctx, page, pageSize, status, assignedTo)
-}
-
-func (s *AdminService) GetTicket(ctx context.Context, id string) (*model.Ticket, error) {
-	return s.repos.GetTicket(ctx, id)
-}
-
-func (s *AdminService) CreateTicket(ctx context.Context, ticket model.Ticket) (*model.Ticket, error) {
-	return s.repos.CreateTicket(ctx, ticket)
-}
-
-func (s *AdminService) UpdateTicketStatus(ctx context.Context, id string, status string) (*model.Ticket, error) {
-	if !isValidTicketStatus(status) {
-		return nil, fmt.Errorf("invalid ticket status: %s", status)
-	}
-	return s.repos.UpdateTicket(ctx, id, map[string]interface{}{"status": status})
-}
-
-// isValidTicketStatus is the whitelist for ticket status transitions, mirroring
-// the conversation status guard. Without it the admin API would persist any
-// arbitrary string into tickets.status.
-func isValidTicketStatus(status string) bool {
-	switch status {
-	case model.TicketStatusOpen,
-		model.TicketStatusInProgress,
-		model.TicketStatusResolved,
-		model.TicketStatusClosed:
-		return true
-	}
-	return false
-}
-
-func (s *AdminService) AssignTicket(ctx context.Context, id string, assignedTo string) (*model.Ticket, error) {
-	updates := map[string]interface{}{
-		"assigned_to": assignedTo,
-		// time.Time is marshalled by pgx into a proper timestamptz value. The old
-		// code passed the string "now()" as a parameter, which PG rejects with
-		// "invalid input syntax for type timestamp" because parameterized values
-		// are data, not SQL functions — so /tickets/:id/assign always 500'd.
-		"assigned_at": time.Now(),
-	}
-	return s.repos.UpdateTicket(ctx, id, updates)
-}
-
-func (s *AdminService) ResolveTicket(ctx context.Context, id string, resolvedBy string, resolution string) (*model.Ticket, error) {
-	updates := map[string]interface{}{
-		"status":      model.TicketStatusResolved,
-		"resolved_at": time.Now(),
-		"resolved_by": resolvedBy,
-		"resolution":  resolution,
-	}
-	return s.repos.UpdateTicket(ctx, id, updates)
 }
 
 func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID string, content string) (*model.Message, error) {

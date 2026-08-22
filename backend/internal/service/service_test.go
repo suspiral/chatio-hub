@@ -72,33 +72,6 @@ func TestValidateMessageContent_LengthBoundary(t *testing.T) {
 	}
 }
 
-// TestIsValidTicketStatus covers the ticket status whitelist used by
-// AdminService.UpdateTicketStatus. Pure function, no DB.
-func TestIsValidTicketStatus(t *testing.T) {
-	tests := []struct {
-		name   string
-		status string
-		want   bool
-	}{
-		{"open is valid", model.TicketStatusOpen, true},
-		{"in_progress is valid", model.TicketStatusInProgress, true},
-		{"resolved is valid", model.TicketStatusResolved, true},
-		{"closed is valid", model.TicketStatusClosed, true},
-		{"empty is rejected", "", false},
-		{"garbage is rejected", "invalid_status", false},
-		{"case sensitive", "OPEN", false},
-		{"conversation-only status not valid for ticket", model.ConversationStatusPending, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isValidTicketStatus(tt.status); got != tt.want {
-				t.Errorf("isValidTicketStatus(%q) = %v, want %v", tt.status, got, tt.want)
-			}
-		})
-	}
-}
-
 // machine: human_active preserves status and skips AI; any other status flips
 // to pending and enqueues AI. Pure function, no DB.
 func TestComputeVisitorMessageTransition(t *testing.T) {

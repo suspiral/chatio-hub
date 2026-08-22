@@ -229,20 +229,12 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		VisitorMessage: current.Content,
 	})
 
-	var status = "success"
-	var errorCode *string
-	var errorMessage *string
 	var latencyMS int
 	var inputTokens int
 	var outputTokens int
 	provider := settings.ProviderType
 	modelName := settings.Model
 	if runErr != nil {
-		status = "failed"
-		code := "AI_PROVIDER_ERROR"
-		message := runErr.Error()
-		errorCode = &code
-		errorMessage = &message
 		slog.Warn("ai reply generation failed",
 			"task_id", task.TaskID,
 			"conversation_id", task.ConversationID,
@@ -283,32 +275,6 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			"output_tokens", outputTokens,
 			"duration_ms", time.Since(start).Milliseconds(),
 		)
-	}
-
-	messageID := task.MessageID
-	conversationID := task.ConversationID
-	if _, logErr := s.repos.CreateAPILog(ctx, model.APILog{
-		ConversationID: &conversationID,
-		MessageID:      &messageID,
-		Provider:       provider,
-		Model:          modelName,
-		Status:         status,
-		LatencyMS:      latencyMS,
-		InputTokens:    inputTokens,
-		OutputTokens:   outputTokens,
-		ErrorCode:      errorCode,
-		ErrorMessage:   errorMessage,
-	}); logErr != nil {
-		slog.Error("create ai api log failed",
-			"task_id", task.TaskID,
-			"conversation_id", task.ConversationID,
-			"message_id", task.MessageID,
-			"provider", provider,
-			"model", modelName,
-			"status", status,
-			"err", logErr,
-		)
-		return logErr
 	}
 
 	if runErr != nil {
