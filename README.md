@@ -11,7 +11,7 @@ Open-source customer service system built with Go + React, featuring tool-augmen
 ## Features
 
 - **Embeddable Widget**: Vanilla JS widget (1 script tag) with shadow DOM isolation, multiple launcher styles, and responsive layouts
-- **Tool-Augmented Agent**: Multi-turn loop with `knowledge_search`, `create_ticket`, `request_human_handoff` tools, protected against infinite loops with `maxToolCalls`
+- **Tool-Augmented Agent**: Multi-turn loop with `knowledge_search` and `request_human_handoff` tools, protected against infinite loops with `maxToolCalls`
 - **Hybrid RAG Retrieval**: Vector search (pgvector) + weighted n-gram/keyword matching (`ILIKE`), fused with RRF (Reciprocal Rank Fusion), with provenance for citations
 - **Multi-Provider AI**: Runtime-selectable OpenAI-compatible, Anthropic, DeepSeek, Gemini, mock, and custom provider configurations
 - **Real-Time Messaging**: Visitor + admin bidirectional WebSocket, Redis Pub/Sub broadcast, exponential backoff reconnect + polling fallback

@@ -1,8 +1,16 @@
 # ChatioHub API 与数据模型设计
 
 **创建日期**：2026年6月9日  
+**最后更新**：2026年  
 **文档定位**：定义 ChatioHub MVP 的接口、数据表、Redis 结构和前后端交互契约。  
 **设计原则**：先满足 Web Widget + AI 回复主链路；字段上保留来源标识，但不把 MVP 扩成全渠道客服平台。
+
+> **注意**：本文档包含历史设计。以下功能已移除：
+> - FAQ 管理（产品功能，非核心技术示范）
+> - Ticket 系统（保留 HandoffTool 作为 stateful agent tool 示例）
+> - API Logs（运维功能）
+> 
+> 当前实现的核心功能：Conversations, Knowledge, Widget Settings, AI Providers。
 
 ---
 
@@ -13,7 +21,7 @@ API 分三类：
 | 类型 | 前缀 | 使用方 | 说明 |
 | --- | --- | --- | --- |
 | Widget API | `/api/widget` | Web Widget | 创建会话、发送消息、拉历史、读取配置 |
-| Admin API | `/api/admin` | 管理后台 | FAQ、会话、消息、AI 日志、Widget 配置、AI Provider 配置 |
+| Admin API | `/api/admin` | 管理后台 | 会话、消息、Knowledge、Widget 配置、AI Provider 配置 |
 | System API | `/api/system` | 健康检查/运维 | health、ready、metrics 预留 |
 
 实时通信用 WebSocket：

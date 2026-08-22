@@ -64,7 +64,6 @@ This is an **at-least-once** delivery model with an application-level idempotenc
 The runtime builds a prompt from recent messages and available long-term memories, calls the configured AI provider, and may execute these tools:
 
 - `knowledge_search`
-- `create_ticket`
 - `request_human_handoff`
 
 Duplicate tool calls are skipped, knowledge searches have a bounded budget, and the total tool loop is capped to prevent infinite execution.
