@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
-import { Save, Zap } from "lucide-react"
-import { api, AIProviderSettings } from "@/api"
+import { Save, Trash2, Zap } from "lucide-react"
+import { api } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,258 +8,193 @@ import { useTranslation } from "@/i18n"
 
 const ADMIN_TOKEN = () => localStorage.getItem("chatio_admin_token") || ""
 
-const PROVIDER_TYPES = [
-  { value: "mock", label: "Mock Provider", description: "测试用，无需 API Key", defaultBaseURL: "" },
-  { value: "openai_compatible", label: "OpenAI Compatible", description: "OpenAI, DeepSeek 等 (DeepSeek 需改 URL 为 https://api.deepseek.com)", defaultBaseURL: "https://api.openai.com/v1" },
-  { value: "anthropic", label: "Claude (Anthropic)", description: "Claude API", defaultBaseURL: "https://api.anthropic.com" },
-  { value: "gemini", label: "Google Gemini", description: "Gemini API", defaultBaseURL: "https://generativelanguage.googleapis.com/v1" },
-]
-
 export function AIProviders() {
   const { t } = useTranslation()
-  const [provider, setProvider] = useState<AIProviderSettings | null>(null)
-  const [form, setForm] = useState<Partial<AIProviderSettings>>({})
+  const [providers, setProviders] = useState<Array<{ id: string; provider: string; model: string; is_active: boolean }>>([])
+  const [provider, setProvider] = useState("openai")
+  const [model, setModel] = useState("gpt-4")
+  const [apiKey, setApiKey] = useState("")
+  const [isActive, setIsActive] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>("")
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<string>("")
 
   useEffect(() => {
-    loadProvider()
+    void loadProviders()
   }, [])
 
-  async function loadProvider() {
+  async function loadProviders() {
     try {
-      const result = await api.getAIProviderSettings(ADMIN_TOKEN())
-      if (!result || !Array.isArray(result)) {
-        setForm({ enabled: true, timeout_seconds: 30 })
-        return
-      }
-      const defaultProvider = result.find((p: any) => p.is_default) || result[0]
-      if (defaultProvider) {
-        setProvider(defaultProvider)
-        setForm(defaultProvider)
-      } else {
-        setForm({ enabled: true, timeout_seconds: 30 })
-      }
+      const result = await api.listAIProviderSettings(ADMIN_TOKEN())
+      setProviders(result.items || [])
     } catch (error) {
       console.error(t("errors.loadFailed"), error)
-      setForm({ enabled: true, timeout_seconds: 30 })
     }
   }
 
   async function saveProvider() {
-    setError("")
-    if (!form.name?.trim()) {
-      setError(t("admin.providerName") + " 必填")
+    if (!provider.trim() || !model.trim()) {
+      setError("Provider and model are required")
       return
     }
-    if (!form.provider_type) {
-      setError(t("admin.providerType") + " 必填")
-      return
-    }
-    if (!form.model?.trim()) {
-      setError(t("admin.model") + " 必填")
-      return
-    }
-    // 非 mock 且没有旧 key 时，必须提供新 key
-    if (form.provider_type !== "mock" && !(provider as any)?.has_api_key && !(form as any).api_key) {
-      setError("API Key 必填")
-      return
-    }
-    // 不能禁用唯一的 provider
-    if (form.enabled === false && provider) {
-      setError("不能禁用唯一的 AI 供应商，至少保持一个启用状态")
-      return
-    }
-
     setLoading(true)
+    setError("")
     try {
-      await api.updateAIProviderSettings(ADMIN_TOKEN(), { ...form, is_default: true })
-      setError("")
-      setTestResult("")
-      await loadProvider()
+      await api.updateAIProviderSettings(ADMIN_TOKEN(), {
+        provider: provider.trim(),
+        model: model.trim(),
+        api_key: apiKey.trim(),
+        is_active: isActive,
+      })
+      setApiKey("")
+      await loadProviders()
     } catch (error: any) {
-      setError(error?.message || t("errors.saveFailed"))
-      console.error(t("errors.saveFailed"), error)
+      setError(error.message || t("errors.saveFailed"))
     } finally {
       setLoading(false)
     }
   }
 
   async function testProvider() {
+    if (!provider.trim() || !model.trim() || !apiKey.trim()) {
+      setError("Provider, model, and API key are required for testing")
+      return
+    }
+    setTesting(true)
     setError("")
     setTestResult("")
-    if (!form.provider_type || !form.model) {
-      setError("请先填写供应商类型和模型")
-      return
-    }
-    // 如果需要 API Key 但没有（无旧 key 且未输入新 key）
-    if (form.provider_type !== "mock" && !(provider as any)?.has_api_key && !(form as any).api_key) {
-      setError("请先填写 API Key")
-      return
-    }
-
-    setTesting(true)
     try {
       const result = await api.testAIProvider(ADMIN_TOKEN(), {
-        id: provider?.id || "",
-        provider_type: form.provider_type,
-        base_url: form.base_url || "",
-        model: form.model || "",
-        api_key: (form as any).api_key || "",
+        provider: provider.trim(),
+        model: model.trim(),
+        api_key: apiKey.trim(),
       })
-      setTestResult(`✓ 测试成功 (${result.latency_ms}ms)\n回复: ${result.response}`)
+      if (result.success) {
+        setTestResult(`✓ ${result.message}${result.test_message ? ` | ${result.test_message}` : ""}`)
+      } else {
+        setError(result.message || "Test failed")
+      }
     } catch (error: any) {
-      setError("测试失败：" + (error?.message || "未知错误"))
+      setError(error.message || "Test failed")
     } finally {
       setTesting(false)
     }
   }
 
-  const selectedType = PROVIDER_TYPES.find((t) => t.value === form.provider_type)
+  async function deleteProvider(id: string) {
+    if (!confirm("Delete this provider?")) return
+    try {
+      await api.deleteAIProviderSettings(ADMIN_TOKEN(), id)
+      await loadProviders()
+    } catch (error: any) {
+      setError(error.message || t("errors.deleteFailed"))
+    }
+  }
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold text-slate-950">{t("admin.aiProviderTitle")}</h2>
-        <p className="mt-1 text-sm text-slate-600">配置客服机器人使用的 AI 模型</p>
+        <h2 className="text-xl font-semibold text-slate-950">{t("admin.aiProvidersTitle")}</h2>
+        <p className="mt-1 text-sm text-slate-600">{t("admin.aiProvidersSubtitle")}</p>
       </div>
 
+      {/* Add/Edit Provider */}
       <div className="rounded-lg border border-slate-200 bg-white p-5">
-        {error && (
-          <div className="mb-4 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-600">
-            {error}
-          </div>
-        )}
-
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">{t("admin.providerName")}</label>
-            <Input
-              placeholder="例如：主客服 AI"
-              value={form.name || ""}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">{t("admin.providerType")}</label>
+        <h3 className="mb-4 text-sm font-medium text-slate-950">{t("admin.addProvider")}</h3>
+        <div className="grid gap-4">
+          <div className="grid gap-2">
+            <label className="text-sm font-medium text-slate-700">{t("admin.provider")}</label>
             <select
-              value={form.provider_type || ""}
-              onChange={(e) => {
-                const newType = e.target.value
-                const typeInfo = PROVIDER_TYPES.find((t) => t.value === newType)
-                setForm({ ...form, provider_type: newType, base_url: typeInfo?.defaultBaseURL || "" })
-              }}
-              className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-950"
+              className="h-9 rounded-md border border-slate-200 px-3 text-sm focus:border-slate-950 focus:outline-none focus:ring-1 focus:ring-slate-950"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
             >
-              <option value="">-- 选择供应商 --</option>
-              {PROVIDER_TYPES.map((type) => (
-                <option key={type.value} value={type.value}>
-                  {type.label}
-                </option>
-              ))}
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="openai-compatible">OpenAI Compatible</option>
             </select>
-            {selectedType && (
-              <p className="mt-1 text-xs text-slate-500">{selectedType.description}</p>
-            )}
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">{t("admin.model")}</label>
+          <div className="grid gap-2">
+            <label className="text-sm font-medium text-slate-700">{t("admin.model")}</label>
             <Input
-              placeholder="例如：gpt-4.1, claude-sonnet-4-6, gemini-2.5-flash"
-              value={form.model || ""}
-              onChange={(e) => setForm({ ...form, model: e.target.value })}
+              placeholder="gpt-4, claude-3-5-sonnet-20241022, etc."
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Base URL</label>
-            <Input
-              placeholder={selectedType?.defaultBaseURL || "留空使用默认地址"}
-              value={form.base_url || ""}
-              onChange={(e) => setForm({ ...form, base_url: e.target.value })}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              API Key
-              {(provider as any)?.has_api_key && (
-                <span className="ml-2 text-xs text-green-600">● 已配置</span>
-              )}
-            </label>
+          <div className="grid gap-2">
+            <label className="text-sm font-medium text-slate-700">{t("admin.apiKey")}</label>
             <Input
               type="password"
-              placeholder={(provider as any)?.has_api_key ? "留空保持不变" : "输入 API Key"}
-              onChange={(e) => setForm({ ...form, api_key: e.target.value } as any)}
+              placeholder="sk-..."
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">{t("admin.timeoutSeconds")}</label>
-              <Input
-                type="number"
-                value={form.timeout_seconds || 30}
-                onChange={(e) => setForm({ ...form, timeout_seconds: Number(e.target.value) })}
-              />
-            </div>
-            <div className="flex items-end">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={form.enabled ?? true}
-                  onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-300"
-                />
-                <span className="text-sm text-slate-700">{t("admin.providerEnabled")}</span>
-              </label>
-            </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="is-active"
+              checked={isActive}
+              onChange={(e) => setIsActive(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300"
+            />
+            <label htmlFor="is-active" className="text-sm text-slate-700">
+              {t("admin.setAsActive")}
+            </label>
           </div>
-        </div>
 
-        {testResult && (
-          <div className="mt-4 rounded-md bg-green-50 border border-green-200 p-3 text-sm text-green-800 whitespace-pre-wrap">
-            {testResult}
+          {error && <div className="text-sm text-red-600">{error}</div>}
+          {testResult && <div className="text-sm text-green-600">{testResult}</div>}
+
+          <div className="flex gap-2">
+            <Button onClick={saveProvider} disabled={loading}>
+              <Save className="mr-2 h-4 w-4" />
+              {loading ? t("common.saving") : t("common.save")}
+            </Button>
+            <Button variant="outline" onClick={testProvider} disabled={testing || !apiKey.trim()}>
+              <Zap className="mr-2 h-4 w-4" />
+              {testing ? "Testing..." : "Test Connection"}
+            </Button>
           </div>
-        )}
-
-        <div className="mt-6 flex gap-4">
-          <Button onClick={saveProvider} disabled={loading}>
-            <Save className="h-4 w-4" />
-            {t("common.save")}
-          </Button>
-          <Button variant="outline" onClick={testProvider} disabled={testing || loading}>
-            <Zap className="h-4 w-4" />
-            {testing ? "测试中..." : "测试连接"}
-          </Button>
-          {provider && (
-            <div className="flex items-center gap-2 text-sm text-slate-600">
-              <Badge variant={provider.enabled ? "default" : "secondary"}>
-                {provider.enabled ? "已启用" : "已禁用"}
-              </Badge>
-              <span className="text-xs">
-                最后更新: {new Date(provider.updated_at).toLocaleString("zh-CN")}
-              </span>
-            </div>
-          )}
         </div>
       </div>
 
-      {!provider && (
-        <div className="flex items-start gap-4 rounded-lg border border-slate-200 bg-slate-50 p-6">
-          <div className="rounded-lg bg-white p-3 shadow-sm">
-            <Zap className="h-6 w-6 text-slate-400" />
+      {/* Provider List */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium text-slate-950">{t("admin.configuredProviders")}</h3>
+
+        {providers.length === 0 ? (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-6 text-center">
+            <Zap className="mx-auto h-8 w-8 text-slate-400" />
+            <p className="mt-2 text-sm text-slate-600">{t("admin.noProviders")}</p>
           </div>
-          <div>
-            <p className="text-sm font-medium text-slate-900">尚未配置 AI 供应商</p>
-            <p className="mt-1 text-sm text-slate-600">请先在上方表单中配置至少一个 AI 供应商</p>
+        ) : (
+          <div className="space-y-2">
+            {providers.map((p) => (
+              <div key={p.id} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-4">
+                <div className="flex items-center gap-3">
+                  <Zap className="h-5 w-5 text-slate-400" />
+                  <div>
+                    <p className="text-sm font-medium text-slate-950">
+                      {p.provider} / {p.model}
+                    </p>
+                    <p className="text-xs text-slate-500">{p.id.slice(0, 8)}</p>
+                  </div>
+                  {p.is_active && <Badge variant="default">Active</Badge>}
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => void deleteProvider(p.id)}>
+                  <Trash2 className="h-4 w-4 text-red-600" />
+                </Button>
+              </div>
+            ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

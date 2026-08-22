@@ -103,7 +103,7 @@ export function Conversations() {
     setSending(true)
     setError("")
     try {
-      await api.sendAdminMessage(ADMIN_TOKEN(), selectedId, replyContent.trim())
+      await api.sendMessage(ADMIN_TOKEN(), selectedId, replyContent.trim())
       setReplyContent("")
       await loadMessages(selectedId)
       await loadConversations()
@@ -130,7 +130,7 @@ export function Conversations() {
 
   async function updateStatus(conversationId: string, status: string) {
     try {
-      await api.updateConversation(ADMIN_TOKEN(), conversationId, { status })
+      await api.updateConversationStatus(ADMIN_TOKEN(), conversationId, status)
       await loadConversations()
       if (selectedId === conversationId) {
         await loadMessages(conversationId)

@@ -56,7 +56,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	// conversationID, so a fresh registry per Run is the correct scope.
 	toolRegistry := NewToolRegistry()
 	toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
-	toolRegistry.Register(NewTicketTool(r.repos, req.ConversationID))
 	toolRegistry.Register(NewKnowledgeSearchTool(rag.NewRetriever(r.repos, r.embeddingClient), req.VisitorMessage))
 
 	// Step 1: Load conversation context

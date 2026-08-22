@@ -105,24 +105,12 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))
 		{
-			admin.GET("/faqs", adminHandler.ListFAQs)
-			admin.POST("/faqs", adminHandler.CreateFAQ)
-			admin.PUT("/faqs/:faq_id", adminHandler.UpdateFAQ)
-			admin.DELETE("/faqs/:faq_id", adminHandler.DeleteFAQ)
-
 			admin.GET("/conversations", adminHandler.ListConversations)
 			admin.GET("/conversations/:conversation_id/messages", adminHandler.ListConversationMessages)
 			admin.POST("/conversations/:conversation_id/messages", adminHandler.SendMessage)
 			admin.PATCH("/conversations/:conversation_id", adminHandler.UpdateConversation)
 			admin.POST("/conversations/:conversation_id/accept-handoff", adminHandler.AcceptHandoff)
 
-			admin.GET("/tickets", adminHandler.ListTickets)
-			admin.GET("/tickets/:ticket_id", adminHandler.GetTicket)
-			admin.POST("/tickets", adminHandler.CreateTicket)
-			admin.PATCH("/tickets/:ticket_id", adminHandler.UpdateTicket)
-			admin.POST("/tickets/:ticket_id/resolve", adminHandler.ResolveTicket)
-
-			admin.GET("/api-logs", adminHandler.ListAPILogs)
 			admin.GET("/widget-settings", adminHandler.GetWidgetSettings)
 			admin.PUT("/widget-settings", adminHandler.UpdateWidgetSettings)
 			admin.GET("/ai-provider-settings", adminHandler.GetAIProviderSettings)
