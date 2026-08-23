@@ -4,7 +4,7 @@ import { API_BASE, api, Conversation } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { useConversationSocket } from "@/hooks/useConversationSocket"
+import { useConversationSSE } from "@/hooks/useConversationSSE"
 import { useTranslation } from "@/i18n"
 import { ReasoningTrace, type Message } from "@/types/reasoning"
 import { ExecutionTrace } from "@/components/ExecutionTrace"
@@ -34,11 +34,10 @@ export function Conversations() {
     return () => clearInterval(interval)
   }, [keyword, statusFilter])
 
-  // Live messages via WebSocket. The admin authenticates the WS handshake with
-  // the admin token (passed as a query param since browsers can't set headers on
-  // the WS upgrade). Both the visitor and the admin subscribe to the same
-  // conversation, so a message from either side is pushed to this page instantly.
-  const socketStatus = useConversationSocket({
+  // Live messages via SSE. The admin authenticates with X-Admin-Token header.
+  // Both the visitor and the admin subscribe to the same conversation,
+  // so a message from either side is pushed to this page instantly.
+  const sseStatus = useConversationSSE({
     conversationId: selectedId ?? undefined,
     apiBase: API_BASE,
     auth: { kind: "admin", token: ADMIN_TOKEN() },
@@ -61,14 +60,14 @@ export function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
 
-  // Fallback: while the socket is not open, poll messages every 3s so nothing
-  // is missed during reconnect or if WS is unreachable.
+  // Fallback: while SSE is not open, poll messages every 3s so nothing
+  // is missed during reconnect or if SSE is unreachable.
   useEffect(() => {
-    if (socketStatus === "open" || !selectedId) return
+    if (sseStatus === "open" || !selectedId) return
     const interval = setInterval(() => loadMessages(selectedId), 3000)
     return () => clearInterval(interval)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [socketStatus, selectedId])
+  }, [sseStatus, selectedId])
 
   async function loadConversations() {
     setLoading(true)

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/subtle"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,9 +10,9 @@ import (
 	"chatio-hub/backend/internal/config"
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/middleware"
+	"chatio-hub/backend/internal/realtime"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/service"
-	"chatio-hub/backend/internal/websocket"
 )
 
 type RouterConfig struct {
@@ -24,7 +23,7 @@ type RouterConfig struct {
 	Postgres      *pgxpool.Pool
 	Redis         *redis.Client
 	Embedder      embedding.Embedder
-	WSHub         *websocket.Hub
+	SSEBroker     *realtime.Broker
 }
 
 func NewRouter(cfg RouterConfig) *gin.Engine {
@@ -53,11 +52,10 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	adminHandler := NewAdminHandler(services.Admin)
 	knowledgeHandler := NewKnowledgeHandler(services.Knowledge)
 
-	wsHub := cfg.WSHub
-	if wsHub == nil {
-		wsHub = websocket.NewHub()
-		go wsHub.Run()
-		go wsHub.SubscribeToMessagePush(context.Background(), cfg.Redis)
+	// Initialize SSE broker if not provided
+	sseBroker := cfg.SSEBroker
+	if sseBroker == nil {
+		sseBroker = realtime.NewBroker(cfg.Redis)
 	}
 
 	apiGroup := router.Group("/api")
@@ -75,32 +73,39 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			widget.POST("/conversations", widgetHandler.CreateConversation)
 			widget.POST("/messages", widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
-			// Widget WS: the visitor proves they own the conversation by passing
-			// visitor_id and site_key as query params (browsers can't set headers
-			// on the WS handshake). The handler checks BOTH fields match.
-			widget.GET("/ws/:conversation_id", websocket.HandleWebSocket(wsHub, cfg.CORS.AllowedOrigins, func(c *gin.Context, conversationID string) bool {
-				visitorID := c.Query("visitor_id")
-				siteKey := c.Query("site_key")
-				if visitorID == "" || siteKey == "" {
-					return false
-				}
-				conv, err := repos.GetConversation(c.Request.Context(), conversationID)
-				if err != nil {
-					return false
-				}
-				return conv.VisitorID == visitorID && conv.SiteKey == siteKey
-			}, websocket.ClientTypeWidget))
+
+			// Widget SSE endpoint - requires X-Chatio-Site-Key and X-Chatio-Visitor-ID headers
+			widget.GET("/conversations/:conversation_id/events",
+				realtime.WidgetSSEAuth(func(ctx context.Context, id string) (conv struct {
+					VisitorID string
+					SiteKey   string
+				}, err error) {
+					c, err := repos.GetConversation(ctx, id)
+					if err != nil {
+						return conv, err
+					}
+					conv.VisitorID = c.VisitorID
+					conv.SiteKey = c.SiteKey
+					return conv, nil
+				}),
+				func(c *gin.Context) {
+					conversationID := c.Param("conversation_id")
+					lastEventID := c.GetHeader("Last-Event-ID")
+					realtime.HandleSSE(sseBroker, conversationID, "widget", lastEventID)(c)
+				},
+			)
 		}
-		// Admin WS is registered outside the admin middleware group because the
-		// browser WS handshake cannot carry an Authorization header; the token is
-		// passed as a query param and checked here with constant-time comparison.
-		apiGroup.GET("/admin/ws/:conversation_id", websocket.HandleWebSocket(wsHub, cfg.CORS.AllowedOrigins, func(c *gin.Context, _ string) bool {
-			token := c.Query("token")
-			if token == "" || cfg.AdminToken == "" {
-				return false
-			}
-			return subtle.ConstantTimeCompare([]byte(token), []byte(cfg.AdminToken)) == 1
-		}, websocket.ClientTypeAdmin))
+
+		// Admin SSE endpoint - requires X-Admin-Token header
+		apiGroup.GET("/admin/conversations/:conversation_id/events",
+			realtime.AdminSSEAuth(cfg.AdminToken),
+			func(c *gin.Context) {
+				conversationID := c.Param("conversation_id")
+				lastEventID := c.GetHeader("Last-Event-ID")
+				realtime.HandleSSE(sseBroker, conversationID, "admin", lastEventID)(c)
+			},
+		)
+
 		// Admin routes require the shared admin token until a real auth layer is added.
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))
