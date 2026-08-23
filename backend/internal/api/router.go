@@ -52,6 +52,18 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 	adminHandler := NewAdminHandler(services.Admin)
 	knowledgeHandler := NewKnowledgeHandler(services.Knowledge)
 
+	// Initialize rate limiter
+	rateLimiter := middleware.NewRateLimiter(cfg.Redis)
+
+	// Initialize origin validator for widget endpoints
+	originValidator := middleware.NewSiteOriginValidator(func(ctx context.Context, siteKey string) ([]string, error) {
+		settings, err := repos.GetWidgetSettings(ctx, siteKey)
+		if err != nil {
+			return nil, err
+		}
+		return settings.AllowedOrigins, nil
+	})
+
 	// Initialize SSE broker if not provided
 	sseBroker := cfg.SSEBroker
 	if sseBroker == nil {
@@ -68,14 +80,23 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		}
 		// Widget routes are the customer-facing surface used by the embedded chat client.
 		widget := apiGroup.Group("/widget")
+		widget.Use(middleware.BodySizeLimit())
 		{
 			widget.GET("/config", widgetHandler.GetConfig)
-			widget.POST("/conversations", widgetHandler.CreateConversation)
-			widget.POST("/messages", widgetHandler.CreateMessage)
+			widget.POST("/conversations",
+				originValidator.ValidateOrigin(),
+				rateLimiter.ConversationRateLimit(),
+				widgetHandler.CreateConversation)
+			widget.POST("/messages",
+				originValidator.ValidateOrigin(),
+				middleware.MessageContentLimit("widget"),
+				rateLimiter.MessageRateLimit("widget"),
+				widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
 
 			// Widget SSE endpoint - requires X-Chatio-Site-Key and X-Chatio-Visitor-ID headers
 			widget.GET("/conversations/:conversation_id/events",
+				rateLimiter.SSEConcurrencyLimit("widget"),
 				realtime.WidgetSSEAuth(func(ctx context.Context, id string) (conv struct {
 					VisitorID string
 					SiteKey   string
@@ -98,6 +119,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 		// Admin SSE endpoint - requires X-Admin-Token header
 		apiGroup.GET("/admin/conversations/:conversation_id/events",
+			rateLimiter.SSEConcurrencyLimit("admin"),
 			realtime.AdminSSEAuth(cfg.AdminToken),
 			func(c *gin.Context) {
 				conversationID := c.Param("conversation_id")
@@ -109,10 +131,14 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		// Admin routes require the shared admin token until a real auth layer is added.
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))
+		admin.Use(middleware.BodySizeLimit())
 		{
 			admin.GET("/conversations", adminHandler.ListConversations)
 			admin.GET("/conversations/:conversation_id/messages", adminHandler.ListConversationMessages)
-			admin.POST("/conversations/:conversation_id/messages", adminHandler.SendMessage)
+			admin.POST("/conversations/:conversation_id/messages",
+				middleware.MessageContentLimit("admin"),
+				rateLimiter.MessageRateLimit("admin"),
+				adminHandler.SendMessage)
 			admin.PATCH("/conversations/:conversation_id", adminHandler.UpdateConversation)
 			admin.POST("/conversations/:conversation_id/accept-handoff", adminHandler.AcceptHandoff)
 
