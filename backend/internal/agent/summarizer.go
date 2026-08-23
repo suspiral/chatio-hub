@@ -91,7 +91,6 @@ func (s *Summarizer) GenerateSummary(ctx context.Context, conversationID string)
 	resp, err := s.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
 		ProviderSettings: *settings,
 		SystemPrompt:     "你是对话摘要助手，擅长提取关键信息。",
-		FAQContext:       []model.FAQ{},
 		History:          []ai.Message{},
 		CurrentMessage:   prompt,
 	})

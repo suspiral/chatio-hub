@@ -57,7 +57,6 @@ type ToolFunction struct {
 type GenerateReplyRequest struct {
 	ProviderSettings model.AIProviderSettings
 	SystemPrompt     string
-	FAQContext       []model.FAQ
 	History          []Message
 	CurrentMessage   string
 	Tools            []map[string]interface{}
@@ -165,10 +164,8 @@ func ListProviderTypes() []string {
 func callMock(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {
 	start := time.Now()
 	answer := "我已经收到你的问题。"
-	if len(req.FAQContext) > 0 {
-		answer = req.FAQContext[0].Answer
-	} else if strings.TrimSpace(req.CurrentMessage) != "" {
-		answer = "关于「" + strings.TrimSpace(req.CurrentMessage) + "」，我暂时没有匹配到知识库答案，可以稍后补充 FAQ 或转人工处理。"
+	if strings.TrimSpace(req.CurrentMessage) != "" {
+		answer = "关于「" + strings.TrimSpace(req.CurrentMessage) + "」的问题已收到。"
 	}
 
 	return &GenerateReplyResponse{
@@ -191,7 +188,7 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		return nil, fmt.Errorf("model is required")
 	}
 
-	// OpenAI-compatible gateways expect the system instruction and FAQ context
+	// OpenAI-compatible gateways expect the system instruction
 	// to be sent as a normal chat message list.
 	messages := []Message{{Role: "system", Content: buildSystemPrompt(req)}}
 	messages = append(messages, req.History...)
@@ -491,19 +488,7 @@ func callGemini(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyRe
 }
 
 func buildSystemPrompt(req GenerateReplyRequest) string {
-	var builder strings.Builder
-	builder.WriteString(req.SystemPrompt)
-	if len(req.FAQContext) > 0 {
-		builder.WriteString("\n\n参考 FAQ：\n")
-		for _, faq := range req.FAQContext {
-			builder.WriteString("Q: ")
-			builder.WriteString(faq.Question)
-			builder.WriteString("\nA: ")
-			builder.WriteString(faq.Answer)
-			builder.WriteString("\n")
-		}
-	}
-	return builder.String()
+	return req.SystemPrompt
 }
 
 func estimateTokens(text string) int {

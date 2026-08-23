@@ -25,26 +25,12 @@ type Message struct {
 }
 
 type Context struct {
-	SystemPrompt     string
-	Summary          string
-	Knowledge        []KnowledgeItem
-	LongTermMemories []MemoryItem
-	RecentMessages   []Message
-	CurrentMessage   string
-	ToolResults      []ToolResult
-	EstimatedTokens  int
-}
-
-type KnowledgeItem struct {
-	Question string
-	Answer   string
-	Score    float64
-}
-
-type MemoryItem struct {
-	Type       string
-	Content    string
-	Importance float64
+	SystemPrompt    string
+	Summary         string
+	RecentMessages  []Message
+	CurrentMessage  string
+	ToolResults     []ToolResult
+	EstimatedTokens int
 }
 
 type RunRequest struct {

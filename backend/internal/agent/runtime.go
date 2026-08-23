@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
-	"chatio-hub/backend/internal/agent/memory"
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/model"
@@ -22,24 +20,16 @@ type Runtime struct {
 	contextManager  *ContextManager
 	summarizer      *Summarizer
 	embeddingClient embedding.Embedder
-	memoryStore     *memory.Store
-	memoryRetriever *memory.Retriever
-	memoryExtractor *memory.Extractor
 	maxToolCalls    int
 }
 
 func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingClient embedding.Embedder) *Runtime {
-	memStore := memory.NewStore(repos.DB())
-
 	return &Runtime{
 		repos:           repos,
 		aiProvider:      aiProvider,
 		contextManager:  NewContextManager(),
 		summarizer:      NewSummarizer(repos, aiProvider),
 		embeddingClient: embeddingClient,
-		memoryStore:     memStore,
-		memoryRetriever: memory.NewRetriever(memStore, embeddingClient),
-		memoryExtractor: memory.NewExtractor(aiProvider, embeddingClient, repos),
 		// maxToolCalls bounds the number of tool-execution rounds so a model that
 		// keeps requesting tools cannot drive the loop forever. The model is still
 		// allowed one final answer-producing call after the budget is exhausted.
@@ -74,11 +64,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	// the provider receives the current user turn exactly once.
 	messages = excludeMessageByID(messages, currentMsg.ID)
 
-	faqs, err := r.repos.SearchFAQs(ctx, req.VisitorMessage, 3)
-	if err != nil {
-		return nil, fmt.Errorf("search knowledge: %w", err)
-	}
-
 	var summaryText string
 	summary, err := r.repos.GetConversationSummary(ctx, req.ConversationID)
 	if err == nil && summary != nil {
@@ -89,52 +74,19 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		Type:      "intent",
 		Timestamp: step1Start,
 		Title:     "加载对话上下文",
-		Content:   fmt.Sprintf("加载了 %d 条历史消息和 %d 条知识库条目", len(messages), len(faqs)),
+		Content:   fmt.Sprintf("加载了 %d 条历史消息", len(messages)),
 		Data: map[string]interface{}{
-			"message_count":   len(messages),
-			"knowledge_count": len(faqs),
+			"message_count": len(messages),
 		},
 		Duration: time.Since(step1Start).Milliseconds(),
 	})
 
-	// Step 2: Retrieve long-term memories
+	// Step 2: Build agent context
 	step2Start := time.Now()
-	longTermMemories, err := r.memoryRetriever.Retrieve(ctx, req.ConversationID, req.VisitorMessage, 5)
-	if err != nil {
-		// Memory retrieval is best-effort; log and continue
-		slog.Warn("failed to retrieve memories", "conversation_id", req.ConversationID, "err", err)
-		longTermMemories = []memory.Memory{}
-	}
-
-	memoryData := make([]map[string]interface{}, 0, len(longTermMemories))
-	for _, mem := range longTermMemories {
-		memoryData = append(memoryData, map[string]interface{}{
-			"content":    mem.Content,
-			"importance": mem.Importance,
-			"type":       mem.Type,
-		})
-	}
-
-	trace.Steps = append(trace.Steps, ReasoningStep{
-		Type:      "memory",
-		Timestamp: step2Start,
-		Title:     "检索长期记忆",
-		Content:   fmt.Sprintf("找到 %d 条相关记忆", len(longTermMemories)),
-		Data: map[string]interface{}{
-			"memory_count": len(longTermMemories),
-			"memories":     memoryData,
-		},
-		Duration: time.Since(step2Start).Milliseconds(),
-	})
-
-	// Step 3: Build agent context
-	step3Start := time.Now()
 	agentCtx, err := r.contextManager.Build(ctx, BuildContextRequest{
-		CurrentMessage:   req.VisitorMessage,
-		Messages:         messages,
-		Knowledge:        faqs,
-		Summary:          summaryText,
-		LongTermMemories: longTermMemories,
+		CurrentMessage: req.VisitorMessage,
+		Messages:       messages,
+		Summary:        summaryText,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build context: %w", err)
@@ -142,15 +94,13 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 
 	trace.Steps = append(trace.Steps, ReasoningStep{
 		Type:      "reasoning",
-		Timestamp: step3Start,
+		Timestamp: step2Start,
 		Title:     "构建推理上下文",
-		Content:   fmt.Sprintf("整合 %d 条历史消息、%d 条知识、%d 条记忆", len(messages), len(faqs), len(longTermMemories)),
+		Content:   fmt.Sprintf("整合 %d 条历史消息", len(messages)),
 		Data: map[string]interface{}{
-			"message_count":   len(messages),
-			"knowledge_count": len(faqs),
-			"memory_count":    len(longTermMemories),
+			"message_count": len(messages),
 		},
-		Duration: time.Since(step3Start).Milliseconds(),
+		Duration: time.Since(step2Start).Milliseconds(),
 	})
 
 	settings, err := r.repos.GetAIProviderSettings(ctx)
@@ -183,7 +133,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		resp, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
 			ProviderSettings: *settings,
 			SystemPrompt:     agentCtx.SystemPrompt,
-			FAQContext:       faqs,
 			History:          history,
 			// CurrentMessage is empty: the user turn is already the last entry in
 			// History so tool results can be appended behind it verbatim.
@@ -378,50 +327,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	}
 
 	latencyMS := int(time.Since(start).Milliseconds())
-
-	go func() {
-		// Summary generation is best-effort and must never break the reply path,
-		// but the errors used to be silently dropped (`should, _ :=` and
-		// `_ = GenerateSummary`). After the ShouldSummarize fix they carry real
-		// signal (e.g. a DB outage), so log them instead of swallowing.
-		should, serr := r.summarizer.ShouldSummarize(context.Background(), req.ConversationID)
-		if serr != nil {
-			slog.Warn("check should summarize failed",
-				"conversation_id", req.ConversationID, "err", serr)
-			return
-		}
-		if !should {
-			return
-		}
-		if gerr := r.summarizer.GenerateSummary(context.Background(), req.ConversationID); gerr != nil {
-			slog.Warn("generate summary failed",
-				"conversation_id", req.ConversationID, "err", gerr)
-		}
-	}()
-
-	// Extract and save memories asynchronously (best-effort)
-	go func() {
-		bgCtx := context.Background()
-		// Get recent messages for memory extraction (last 10 messages)
-		recentMsgs, err := r.repos.ListRecentMessages(bgCtx, req.ConversationID, 10)
-		if err != nil {
-			slog.Warn("failed to load messages for memory extraction",
-				"conversation_id", req.ConversationID, "err", err)
-			return
-		}
-
-		// Skip if too few messages
-		if len(recentMsgs) < 3 {
-			return
-		}
-
-		// Extract memories using LLM
-		err = r.memoryExtractor.ExtractAndSave(bgCtx, r.memoryStore, req.ConversationID, recentMsgs)
-		if err != nil {
-			slog.Warn("failed to extract memories",
-				"conversation_id", req.ConversationID, "err", err)
-		}
-	}()
 
 	// Finalize trace with token usage
 	trace.Finalize(&TokenUsage{
