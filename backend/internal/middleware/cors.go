@@ -25,7 +25,8 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Vary", "Origin")
 			c.Header("Access-Control-Allow-Credentials", "true")
-			c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, X-Chatio-Site-Key, X-Admin-Token")
+			c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, X-Chatio-Site-Key, X-Chatio-Visitor-ID, X-Admin-Token, Last-Event-ID")
+			c.Header("Access-Control-Expose-Headers", "X-Request-ID, X-Chatio-Site-Key, X-Chatio-Visitor-ID, X-Admin-Token, Last-Event-ID")
 			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
 

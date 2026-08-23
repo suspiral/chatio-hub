@@ -668,9 +668,9 @@ func (r *Repository) CreateAssistantReply(ctx context.Context, msg model.Message
 	// Update conversation's last_message_at and set status to ai_active
 	_, err = tx.Exec(ctx, `
 		UPDATE conversations
-		SET status = $1, last_message = $2, last_message_at = $3, updated_at = $3
-		WHERE id = $4
-	`, model.ConversationStatusAIActive, created.Content, created.CreatedAt, created.ConversationID)
+		SET status = $1, last_message_at = $2, updated_at = $2
+		WHERE id = $3
+	`, model.ConversationStatusAIActive, created.CreatedAt, created.ConversationID)
 	if err != nil {
 		return nil, fmt.Errorf("update conversation: %w", err)
 	}

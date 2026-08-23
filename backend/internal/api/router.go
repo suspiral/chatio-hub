@@ -96,6 +96,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 
 			// Widget SSE endpoint - requires X-Chatio-Site-Key and X-Chatio-Visitor-ID headers
 			widget.GET("/conversations/:conversation_id/events",
+				originValidator.ValidateOrigin(),
 				rateLimiter.SSEConcurrencyLimit("widget"),
 				realtime.WidgetSSEAuth(func(ctx context.Context, id string) (conv struct {
 					VisitorID string
@@ -112,7 +113,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 				func(c *gin.Context) {
 					conversationID := c.Param("conversation_id")
 					lastEventID := c.GetHeader("Last-Event-ID")
-					realtime.HandleSSE(sseBroker, conversationID, "widget", lastEventID)(c)
+					realtime.HandleSSE(sseBroker, repos, conversationID, "widget", lastEventID)(c)
 				},
 			)
 		}
@@ -124,7 +125,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			func(c *gin.Context) {
 				conversationID := c.Param("conversation_id")
 				lastEventID := c.GetHeader("Last-Event-ID")
-				realtime.HandleSSE(sseBroker, conversationID, "admin", lastEventID)(c)
+				realtime.HandleSSE(sseBroker, repos, conversationID, "admin", lastEventID)(c)
 			},
 		)
 

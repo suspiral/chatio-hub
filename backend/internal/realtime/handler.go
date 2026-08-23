@@ -2,16 +2,24 @@ package realtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"chatio-hub/backend/internal/model"
 )
+
+// MessageRepository defines methods needed to fetch historical messages
+type MessageRepository interface {
+	ListMessages(ctx context.Context, conversationID string, afterID string, limit int) ([]model.Message, error)
+}
 
 // HandleSSE handles Server-Sent Events connections
 // It keeps the connection open and streams events as they arrive
-func HandleSSE(broker *Broker, conversationID, clientType string, lastEventID string) gin.HandlerFunc {
+func HandleSSE(broker *Broker, repo MessageRepository, conversationID, clientType string, lastEventID string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Set SSE headers
 		c.Header("Content-Type", "text/event-stream")
@@ -34,6 +42,31 @@ func HandleSSE(broker *Broker, conversationID, clientType string, lastEventID st
 		fmt.Fprintf(c.Writer, "event: connected\n")
 		fmt.Fprintf(c.Writer, "data: {\"status\":\"connected\"}\n\n")
 		flusher.Flush()
+
+		// If client reconnected with Last-Event-ID, fetch and send missed messages
+		if lastEventID != "" && repo != nil {
+			missedMessages, err := repo.ListMessages(c.Request.Context(), conversationID, lastEventID, 50)
+			if err == nil && len(missedMessages) > 0 {
+				for _, msg := range missedMessages {
+					// Send each missed message as an SSE event
+					eventData := map[string]interface{}{
+						"conversation_id": conversationID,
+						"message_id":      msg.ID,
+						"message": map[string]interface{}{
+							"id":          msg.ID,
+							"content":     msg.Content,
+							"sender_type": msg.SenderType,
+							"created_at":  msg.CreatedAt,
+						},
+					}
+					dataJSON, _ := json.Marshal(eventData)
+					fmt.Fprintf(c.Writer, "id: %s\n", msg.ID)
+					fmt.Fprintf(c.Writer, "event: message\n")
+					fmt.Fprintf(c.Writer, "data: %s\n\n", dataJSON)
+					flusher.Flush()
+				}
+			}
+		}
 
 		// Stream events until client disconnects or context is cancelled
 		ctx := c.Request.Context()

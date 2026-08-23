@@ -102,10 +102,11 @@
       : getStored(storageKey("conversation_id")),
     pollTimer: null,
     configPollTimer: null,
-    ws: null,
-    wsReconnectTimer: null,
-    wsReconnectAttempts: 0,
-    wsReconnectBackoff: 1000,
+    sse: null,
+    sseReconnectTimer: null,
+    sseReconnectAttempts: 0,
+    sseReconnectBackoff: 1000,
+    sseLastEventId: null,
     lastFailedSend: null,
     launcherScrollBound: false,
     launcherScrollFrame: 0,
@@ -254,7 +255,7 @@
     document.removeEventListener("DOMContentLoaded", mount);
     stopPolling();
     stopConfigPolling();
-    disconnectWebSocket();
+    disconnectSSE();
     cleanupScrollRotation();
 
     if (state.launcherIntroTimer) {
@@ -788,9 +789,9 @@
     await boot();
     startPolling();
     startConfigPolling();
-    // Open the WS as soon as we have a conversation so the visitor receives AI
+    // Open the SSE as soon as we have a conversation so the visitor receives AI
     // replies instantly without waiting for their next outbound message.
-    if (state.conversationId) connectWebSocket(state.conversationId);
+    if (state.conversationId) connectSSE(state.conversationId);
     elements.input.focus();
     emitState("opened");
   }
@@ -800,7 +801,7 @@
     state.open = false;
     stopPolling();
     stopConfigPolling();
-    disconnectWebSocket();
+    disconnectSSE();
     renderShell();
     emitState("closed");
   }
@@ -895,7 +896,7 @@
       messageAccepted = true;
       state.lastFailedSend = null;
       await refreshMessages();
-      connectWebSocket(conversationId);
+      connectSSE(conversationId);
     } catch (error) {
       if (!messageAccepted) {
         state.messages = state.messages.filter(function (message) {
@@ -930,12 +931,13 @@
     }
   }
 
-  function startPolling() {
+  function startPolling(intervalMs) {
     if (state.destroyed) return;
     stopPolling();
+    var interval = intervalMs || config.pollIntervalMs;
     state.pollTimer = window.setInterval(function () {
       if (state.open && state.conversationId) refreshMessages();
-    }, config.pollIntervalMs);
+    }, interval);
   }
 
   function stopPolling() {
@@ -968,39 +970,139 @@
     }
   }
 
-  function connectWebSocket(conversationId) {
+  function connectSSE(conversationId) {
     if (state.destroyed || !conversationId || config.mockScenario !== "live") return;
-    if (state.ws && state.ws.readyState === WebSocket.OPEN) return;
-    if (state.wsReconnectTimer) {
-      window.clearTimeout(state.wsReconnectTimer);
-      state.wsReconnectTimer = null;
+    if (state.sse) return; // Already connected
+    if (state.sseReconnectTimer) {
+      window.clearTimeout(state.sseReconnectTimer);
+      state.sseReconnectTimer = null;
     }
-    disconnectWebSocket();
 
-    // The backend WS endpoint requires visitor_id and site_key and checks
-    // them both against the conversation's owner; without them the handshake
-    // is 403'd and realtime push silently falls back to polling.
-    var wsUrl =
-      config.apiBase.replace(/^http/, "ws") +
-      "/api/widget/ws/" + encodeURIComponent(conversationId) +
-      "?visitor_id=" + encodeURIComponent(state.visitorId) +
-      "&site_key=" + encodeURIComponent(config.siteKey);
-    state.ws = new WebSocket(wsUrl);
+    // Build SSE URL
+    var sseUrl = config.apiBase + "/api/widget/conversations/" + encodeURIComponent(conversationId) + "/events";
 
-    state.ws.onopen = function () {
-      // Reset backoff and attempts on a clean connection; cap prevents
-      // infinite reconnect loops when the handshake is being rejected (e.g.
-      // visitor/conversation mismatch).
-      state.wsReconnectAttempts = 0;
-      state.wsReconnectBackoff = 1000;
-      emitState("socket-open");
+    // Build headers for SSE connection
+    var headers = {
+      "X-Chatio-Visitor-ID": state.visitorId,
+      "X-Chatio-Site-Key": config.siteKey,
     };
+    if (state.sseLastEventId) {
+      headers["Last-Event-ID"] = state.sseLastEventId;
+    }
 
-    state.ws.onmessage = function (event) {
+    // Use fetch with ReadableStream for SSE
+    var abortController = new AbortController();
+    state.sse = { abortController: abortController };
+
+    fetch(sseUrl, {
+      method: "GET",
+      headers: headers,
+      signal: abortController.signal,
+    })
+      .then(function (response) {
+        if (!response.ok) {
+          throw new Error("SSE connection failed: " + response.status);
+        }
+        if (!response.body) {
+          throw new Error("No response body");
+        }
+
+        // Reset backoff on successful connection
+        state.sseReconnectAttempts = 0;
+        state.sseReconnectBackoff = 1000;
+        emitState("sse-open");
+
+        // Reduce polling frequency when SSE is connected
+        stopPolling();
+        startPolling(15000); // Slow down to 15s backup polling
+
+        var reader = response.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = "";
+
+        function readStream() {
+          if (state.destroyed || !state.sse) return;
+
+          reader
+            .read()
+            .then(function (result) {
+              if (result.done || state.destroyed || !state.sse) {
+                // Stream ended
+                if (state.sse) {
+                  state.sse = null;
+                  emitState("sse-closed");
+                  scheduleSSEReconnect(conversationId);
+                }
+                return;
+              }
+
+              buffer += decoder.decode(result.value, { stream: true });
+              var lines = buffer.split("\n");
+              buffer = lines.pop() || "";
+
+              var currentEvent = { id: "", event: "", data: "" };
+
+              for (var i = 0; i < lines.length; i++) {
+                var line = lines[i];
+
+                if (line.startsWith(":")) {
+                  // Comment line (keep-alive ping)
+                  continue;
+                }
+
+                if (line === "") {
+                  // Empty line = end of event
+                  if (currentEvent.data) {
+                    handleSSEEvent(currentEvent);
+                  }
+                  currentEvent = { id: "", event: "", data: "" };
+                  continue;
+                }
+
+                var colonIndex = line.indexOf(":");
+                if (colonIndex === -1) continue;
+
+                var field = line.substring(0, colonIndex);
+                var value = line.substring(colonIndex + 1).trim();
+
+                if (field === "id") {
+                  currentEvent.id = value;
+                } else if (field === "event") {
+                  currentEvent.event = value;
+                } else if (field === "data") {
+                  currentEvent.data += (currentEvent.data ? "\n" : "") + value;
+                }
+              }
+
+              // Continue reading
+              readStream();
+            })
+            .catch(function (error) {
+              if (state.destroyed || !state.sse) return;
+              console.error("SSE read error:", error);
+              state.sse = null;
+              emitState("sse-closed");
+              scheduleSSEReconnect(conversationId);
+            });
+        }
+
+        readStream();
+      })
+      .catch(function (error) {
+        if (state.destroyed) return;
+        console.error("SSE connection error:", error);
+        state.sse = null;
+        emitState("sse-closed");
+        scheduleSSEReconnect(conversationId);
+      });
+  }
+
+  function handleSSEEvent(event) {
+    if (event.event === "message" || event.event === "new_message") {
       try {
         var data = JSON.parse(event.data);
-        if (data.type === "new_message" && data.message) {
-          var msg = data.message;
+        var msg = data.message;
+        if (msg) {
           var exists = state.messages.some(function (m) {
             return m.id === msg.id;
           });
@@ -1014,50 +1116,54 @@
             });
             renderShell();
           }
+          // Update last event ID for reconnection
+          if (event.id) {
+            state.sseLastEventId = event.id;
+          }
         }
       } catch (error) {
-        console.error("WebSocket message parse error:", error);
+        console.error("SSE message parse error:", error);
       }
-    };
-
-    state.ws.onerror = function () {
-      // onclose will follow and schedule a reconnect if appropriate.
-    };
-
-    state.ws.onclose = function () {
-      state.ws = null;
-      emitState("socket-closed");
-      // Only auto-reconnect while the panel is open and we have a conversation.
-      // Cap attempts so a 403/forbidden handshake doesn't loop forever; after
-      // the cap, polling (already running) keeps messages flowing.
-      if (!state.destroyed && state.open && state.conversationId && state.wsReconnectAttempts < 5) {
-        state.wsReconnectAttempts++;
-        scheduleWsReconnect(conversationId);
-      }
-    };
+    }
   }
 
-  function scheduleWsReconnect(conversationId) {
-    if (state.destroyed || state.wsReconnectTimer) return;
-    var backoff = state.wsReconnectBackoff || 1000;
-    state.wsReconnectTimer = window.setTimeout(function () {
-      state.wsReconnectTimer = null;
-      state.wsReconnectBackoff = Math.min(backoff * 2, 10000);
+  function scheduleSSEReconnect(conversationId) {
+    if (state.destroyed || state.sseReconnectTimer) return;
+    // Only auto-reconnect while the panel is open and we have a conversation
+    // Cap attempts so repeated failures don't loop forever
+    if (!state.open || !state.conversationId || state.sseReconnectAttempts >= 5) {
+      // Fall back to polling
+      stopPolling();
+      startPolling();
+      return;
+    }
+
+    state.sseReconnectAttempts++;
+    var backoff = state.sseReconnectBackoff || 1000;
+    state.sseReconnectTimer = window.setTimeout(function () {
+      state.sseReconnectTimer = null;
+      state.sseReconnectBackoff = Math.min(backoff * 2, 10000);
       if (!state.destroyed && state.open && state.conversationId) {
-        connectWebSocket(conversationId);
+        connectSSE(conversationId);
       }
     }, backoff);
   }
 
-  function disconnectWebSocket() {
-    if (state.wsReconnectTimer) {
-      window.clearTimeout(state.wsReconnectTimer);
-      state.wsReconnectTimer = null;
+  function disconnectSSE() {
+    if (state.sseReconnectTimer) {
+      window.clearTimeout(state.sseReconnectTimer);
+      state.sseReconnectTimer = null;
     }
-    if (state.ws) {
-      state.ws.onclose = null; // prevent scheduled reconnect on intentional close
-      state.ws.close();
-      state.ws = null;
+    if (state.sse) {
+      if (state.sse.abortController) {
+        state.sse.abortController.abort();
+      }
+      state.sse = null;
+    }
+    // Restore normal polling frequency
+    stopPolling();
+    if (state.open && state.conversationId) {
+      startPolling();
     }
   }
 
