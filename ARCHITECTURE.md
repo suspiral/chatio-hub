@@ -7,16 +7,16 @@ This document describes the architecture implemented in the repository. Planned 
 ChatioHub has five runtime components:
 
 ```text
-Visitor widget ──HTTP/WS──┐
+Visitor widget ──HTTP/SSE─┐
                           ├── Go API ── PostgreSQL + pgvector
-Admin console ──HTTP/WS───┘      │
+Admin console ──HTTP/SSE──┘      │
                                  ├── Redis Stream ── Go worker ── AI provider
-                                 └── Redis Pub/Sub ── WebSocket clients
+                                 └── Redis Pub/Sub ── SSE subscribers
 ```
 
 - **Frontend**: React admin console, landing page, Widget Lab, and RAG Playground.
 - **Widget**: framework-free `widget.js` isolated in a Shadow DOM.
-- **API**: Gin HTTP handlers, validation, authentication, and WebSocket registration.
+- **API**: Gin HTTP handlers, validation, authentication, and conversation-scoped SSE subscriptions.
 - **Worker**: consumes AI-reply tasks, runs the agent loop, and persists assistant messages.
 - **Data services**: PostgreSQL stores application data and vectors; Redis provides the task stream and message-push channel.
 
@@ -39,11 +39,11 @@ Docker Compose starts `postgres`, `redis`, `backend`, `worker`, and `frontend`. 
 
 The PostgreSQL write and Redis enqueue are not one distributed transaction. If enqueueing fails after the visitor message is committed, the service keeps the message and moves the conversation to `needs_human` so it is not silently abandoned.
 
-The widget polls the authenticated message-list endpoint as a fallback for missed Pub/Sub events or unavailable WebSocket connections.
+The widget polls the authenticated message-list endpoint as a fallback for unavailable SSE connections. On reconnect, `Last-Event-ID` is used to replay missed PostgreSQL messages.
 
 ## Admin Message Flow
 
-Admin HTTP endpoints require `Authorization: Bearer <ADMIN_TOKEN>`. Admin WebSockets use a token query parameter because browser WebSocket constructors cannot attach an Authorization header.
+Admin HTTP and SSE endpoints require the `X-Admin-Token` header. SSE uses fetch + ReadableStream so credentials do not need to appear in URLs.
 
 An admin reply is written to PostgreSQL and published to the same Redis Pub/Sub channel. Widget and admin clients subscribed to that conversation receive the event intended for their client type.
 
@@ -104,7 +104,7 @@ Every widget conversation stores:
 - `site_key`
 - `visitor_id`
 
-Widget message creation, message listing, and WebSocket registration require both values to match the stored conversation. A valid `site_key` identifies widget configuration; it is not treated as a secret by itself.
+Widget message creation, message listing, and SSE registration require both values to match the stored conversation. A valid `site_key` identifies widget configuration; it is not treated as a secret by itself.
 
 The migration adds `conversations.site_key` with `site_demo` as the default for legacy rows. Deployments that previously represented multiple sites need an explicit backfill plan before applying this version; older rows did not contain enough information to infer their original site.
 
@@ -116,18 +116,18 @@ The two client surfaces receive different DTOs:
 
 | Client | Trace field | Content |
 |---|---|---|
-| Admin REST/WS | `reasoning_trace` | Detailed execution data for debugging |
-| Widget REST/WS | `processing_trace` | High-level titles, safe summaries, status, and duration |
+| Admin REST/SSE | `reasoning_trace` | Detailed execution data for debugging |
+| Widget REST/SSE | `processing_trace` | High-level titles, safe summaries, status, and duration |
 
 `service.SanitizeTrace` maps internal steps to a small public vocabulary and does not copy raw step content, token usage, prompts, tool inputs, or result bodies. Knowledge search exposes only a result count.
 
-## WebSocket Hub
+## SSE Broker
 
-Each API process owns an in-memory map of WebSocket clients grouped by conversation. Redis Pub/Sub delivers completed message events to every API process.
+Each API process owns an in-memory map of SSE subscribers grouped by conversation. Redis Pub/Sub delivers completed message events to every API process, which ignores conversations with no local subscribers.
 
-When broadcasting, the hub copies the relevant client pointers while holding a read lock, then releases the lock before writing to client channels. Widget and admin payloads are serialized separately. Slow clients whose send buffer is full are removed.
+When broadcasting, the broker copies the relevant subscriber pointers while holding a read lock, then releases the lock before writing to client channels. Widget and admin payloads are serialized separately. Slow subscribers whose send buffer is full are removed.
 
-Clients use ping/pong deadlines to detect dead connections. Redis Pub/Sub is ephemeral, so WebSocket delivery is complemented by authenticated HTTP polling.
+The server sends keep-alive comments, clients reconnect with exponential backoff, and `Last-Event-ID` replays missed messages from PostgreSQL. Authenticated polling remains as a fallback.
 
 ## Security Controls
 
@@ -141,7 +141,7 @@ Implemented controls include:
 - Separate public and admin execution-trace payloads.
 - Parameterized SQL plus allowlists for dynamic update columns.
 - Message length and status validation in service handlers.
-- WebSocket Origin checking based on configured allowed origins.
+- Widget Origin checking based on configured allowed origins.
 
 The repository Nginx configuration provides TLS termination and reverse proxying. It does not currently define request-rate limiting. The admin console uses one shared token rather than user accounts or role-based access control.
 
@@ -204,7 +204,7 @@ The integration scripts cover widget ownership and the public/admin trace bounda
 - No learned RAG reranker.
 - No server-side token streaming to clients.
 - No request-rate limiting in the checked-in Nginx configuration.
-- No distributed WebSocket connection registry; Redis only distributes events.
+- No distributed SSE subscriber registry; Redis only distributes events between API processes.
 - Legacy multi-site conversations require manual `site_key` backfill.
 
 These are deliberate boundaries of the current portfolio implementation, not completed features.

@@ -67,13 +67,13 @@ export default function LandingPage() {
             />
             <FeatureCard
               icon={<Database className="h-8 w-8 text-blue-600" strokeWidth={1.5} />}
-              title="Long-Term Memory"
-              description="Agent extracts facts and preferences from conversations, stores them as embeddings, and recalls relevant context."
+              title="Asynchronous AI Worker"
+              description="Redis Streams decouple requests from model execution, with pending-task recovery and idempotent assistant replies."
             />
             <FeatureCard
               icon={<MessageSquare className="h-8 w-8 text-blue-600" strokeWidth={1.5} />}
               title="Real-Time Messaging"
-              description="WebSocket-based message push with fallback polling. Admin and visitor clients receive instant updates."
+              description="Conversation-scoped SSE push with authenticated replay and polling fallback for missed events."
             />
             <FeatureCard
               icon={<Zap className="h-8 w-8 text-blue-600" strokeWidth={1.5} />}
@@ -83,7 +83,7 @@ export default function LandingPage() {
             <FeatureCard
               icon={<Network className="h-8 w-8 text-blue-600" strokeWidth={1.5} />}
               title="Tool Calling & Handoff"
-              description="Agent can search knowledge, create tickets, and request human handoff with structured tool protocol."
+              description="Agent can search the knowledge base and request human handoff through a bounded tool-calling loop."
             />
           </div>
         </div>
@@ -99,7 +99,7 @@ export default function LandingPage() {
               items={[
                 "Go (Gin framework)",
                 "PostgreSQL + pgvector (storage & vectors)",
-                "Redis (job queue, WebSocket pub/sub, caching)",
+                "Redis (Streams task queue + Pub/Sub events)",
                 "DashScope/OpenAI/Jina (embeddings)",
                 "Nginx (TLS termination & reverse proxy)"
               ]}

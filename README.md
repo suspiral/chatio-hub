@@ -2,7 +2,7 @@
 
 **AI-powered customer support platform with hybrid RAG retrieval and real-time messaging.**
 
-Open-source customer service system built with Go + React, featuring tool-augmented agents, knowledge-based RAG, multi-provider AI integration, and WebSocket-driven conversations.
+Open-source customer service system built with Go + React, featuring tool-augmented agents, knowledge-based RAG, multi-provider AI integration, and SSE-driven conversations.
 
 > This is a portfolio-focused full-stack project demonstrating asynchronous workers, hybrid retrieval, transactional writes, real-time delivery, and explicit public/admin data boundaries.
 
@@ -14,9 +14,9 @@ Open-source customer service system built with Go + React, featuring tool-augmen
 - **Tool-Augmented Agent**: Multi-turn loop with `knowledge_search` and `request_human_handoff` tools, protected against infinite loops with `maxToolCalls`
 - **Hybrid RAG Retrieval**: Vector search (pgvector) + weighted n-gram/keyword matching (`ILIKE`), fused with RRF (Reciprocal Rank Fusion), with provenance for citations
 - **Multi-Provider AI**: Runtime-selectable OpenAI-compatible, Anthropic, DeepSeek, Gemini, mock, and custom provider configurations
-- **Real-Time Messaging**: Visitor + admin bidirectional WebSocket, Redis Pub/Sub broadcast, exponential backoff reconnect + polling fallback
+- **Real-Time Messaging**: Authenticated visitor/admin SSE, Redis Pub/Sub broadcast, Last-Event-ID replay, exponential backoff, and polling fallback
 - **Human Handoff**: State-machine-driven (open → pending → needs_human → human_active → closed), AI failures trigger automatic escalation
-- **Long-Term Memory**: Agent extracts facts/preferences from conversations, stores them as embeddings, recalls relevant context
+- **Asynchronous AI Worker**: Redis Stream consumer group with pending-task recovery and idempotent assistant replies
 - **Execution Tracing**: Full reasoning traces for admin review, sanitized processing steps for public widget
 - **Security**: AES-256-GCM encryption for stored API keys, input validation, production CORS checks, message ownership validation, and trace sanitization
 
@@ -25,8 +25,8 @@ Open-source customer service system built with Go + React, featuring tool-augmen
 ## Architecture
 
 ```
-┌─────────────┐  WS(visitor_id)  ┌─────────────┐  WS(admin token)  ┌─────────────┐
-│   Visitor   │ ◄───────────────► │   Server    │ ◄────────────────► │    Admin    │
+┌─────────────┐ SSE(visitor_id)  ┌─────────────┐ SSE(admin token)  ┌─────────────┐
+│   Visitor   │ ◄──────────────── │   Server    │ ────────────────► │    Admin    │
 │  widget.js  │      HTTP          │    (Go)     │       HTTP         │   Console   │
 └─────────────┘                    └──────┬──────┘                    └─────────────┘
                                           │
@@ -52,7 +52,7 @@ Open-source customer service system built with Go + React, featuring tool-augmen
 
 **Why Two Redis Patterns?**
 - **Stream** (server → worker): At-least-once job delivery with consumer-group ACK, pending-task reclaim, and idempotent assistant-message checks
-- **Pub/Sub** (worker → server): Event broadcast, all server instances receive, each pushes to its own WebSocket clients → horizontal server scaling
+- **Pub/Sub** (worker → server): Event broadcast, all server instances receive, each filters by conversation and pushes to its local SSE subscribers
 
 ---
 
@@ -77,13 +77,13 @@ Open-source customer service system built with Go + React, featuring tool-augmen
 | Decision | Rationale |
 |----------|-----------|
 | **Real agent loop, not fixed 2-turn** | Tool results may trigger new tool calls; `maxToolCalls=3` prevents infinite loops |
-| **WebSocket as notification, data via HTTP** | WS events contain minimal fields; clients refetch full messages via HTTP on notification |
+| **SSE for server push** | The browser sends messages over HTTP and receives conversation-scoped events over authenticated SSE; Last-Event-ID replays missed database rows |
 | **Redis Stream + Pub/Sub separation** | Stream retains unacknowledged tasks for reclaim; Pub/Sub fans completed messages out to every API instance |
 | **Hybrid RAG + RRF fusion** | Vector search (pgvector) finds semantic matches, keyword search (n-gram + ILIKE) finds exact terms; RRF ranks chunks matching both higher |
 | **Chunk splitting with overlap** | Prevents context loss at split boundaries; both sides embed complete semantic units |
 | **Message insert + conversation update in TX** | Crashes don't leave "message exists but conversation state stale" inconsistencies |
 | **Production config validation** | `APP_ENV=production` enforces non-default `ADMIN_TOKEN` / `ENCRYPTION_KEY` / CORS; fails fast at startup |
-| **WebSocket auth via query param** | Browser WS handshake can't send custom headers; `site_key` + `visitor_id` validate widget ownership, admin token uses constant-time comparison |
+| **Fetch-based SSE authentication** | Fetch + ReadableStream allows `site_key`, `visitor_id`, and admin token headers without putting credentials in URLs |
 | **Sanitized traces for widget** | Full reasoning traces exposed to admin only; widget receives high-level processing steps without internal logic |
 
 ---
@@ -189,10 +189,11 @@ GET /api/widget/conversations/{conversation_id}/messages
   &visitor_id=visitor_uuid
   &limit=50
 
-# WebSocket (real-time updates)
-WS /api/widget/ws/{conversation_id}
-  ?visitor_id=visitor_uuid
-  &site_key=site_demo
+# SSE (real-time updates)
+GET /api/widget/conversations/{conversation_id}/events
+X-Chatio-Site-Key: site_demo
+X-Chatio-Visitor-ID: visitor_uuid
+Last-Event-ID: {last_message_id} # optional reconnect cursor
 ```
 
 ### Admin API (Protected)
@@ -201,11 +202,11 @@ WS /api/widget/ws/{conversation_id}
 # List conversations
 GET /api/admin/conversations
   ?page=1&page_size=20&status=open
-Authorization: Bearer {admin_token}
+X-Admin-Token: {admin_token}
 
 # Send admin message
 POST /api/admin/conversations/{conversation_id}/messages
-Authorization: Bearer {admin_token}
+X-Admin-Token: {admin_token}
 {
   "content": "How can I help you?"
 }
@@ -213,11 +214,12 @@ Authorization: Bearer {admin_token}
 # Search knowledge (RAG Playground)
 GET /api/admin/knowledge/search
   ?query=deployment&top_k=5
-Authorization: Bearer {admin_token}
+X-Admin-Token: {admin_token}
 
-# WebSocket (admin real-time)
-WS /api/admin/ws/{conversation_id}
-  ?token={admin_token}
+# SSE (admin real-time)
+GET /api/admin/conversations/{conversation_id}/events
+X-Admin-Token: {admin_token}
+Last-Event-ID: {last_message_id} # optional reconnect cursor
 ```
 
 ---
@@ -295,7 +297,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
 - [x] CORS origin validation (production enforces non-wildcard)
 - [x] Input validation and parameterized database queries
 - [x] Message ownership validation (`site_key` + `visitor_id`)
-- [x] WebSocket auth (`site_key` + `visitor_id` for widget, token for admin)
+- [x] SSE auth (`site_key` + `visitor_id` for widget, token for admin)
 - [x] Production config validation (fails fast on defaults)
 - [x] Trace sanitization (sensitive data hidden from widget)
 
