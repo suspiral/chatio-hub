@@ -90,6 +90,8 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_external_id ON messages(conversation_id, external_id) WHERE external_id IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to_message_id)`,
+		// Add unique constraint for assistant replies to ensure idempotency
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_assistant_reply ON messages(reply_to_message_id) WHERE sender_type = 'assistant' AND reply_to_message_id IS NOT NULL`,
 		`CREATE TABLE IF NOT EXISTS faqs (
 			id TEXT PRIMARY KEY,
 			question TEXT NOT NULL,
@@ -603,6 +605,78 @@ func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*mod
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit message tx: %w", err)
+	}
+	return created, nil
+}
+
+// CreateAssistantReply creates an assistant reply message with idempotency guarantee.
+// It uses reply_to_message_id as a unique constraint to prevent duplicate AI replies.
+// If a reply already exists for the given reply_to_message_id, it returns the existing message.
+func (r *Repository) CreateAssistantReply(ctx context.Context, msg model.Message) (*model.Message, error) {
+	if msg.ID == "" {
+		msg.ID = NewID()
+	}
+	if msg.Status == "" {
+		msg.Status = model.MessageStatusSent
+	}
+	if msg.SenderType != model.MessageSenderAssistant {
+		return nil, fmt.Errorf("CreateAssistantReply: sender_type must be assistant, got %s", msg.SenderType)
+	}
+	if msg.ReplyToMessageID == nil || *msg.ReplyToMessageID == "" {
+		return nil, fmt.Errorf("CreateAssistantReply: reply_to_message_id is required")
+	}
+
+	// Serialize reasoning_trace to JSON for metadata
+	var metadataJSON []byte
+	var err error
+	if msg.ReasoningTrace != nil {
+		metadataJSON, err = json.Marshal(map[string]interface{}{
+			"reasoning_trace": msg.ReasoningTrace,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("marshal reasoning trace: %w", err)
+		}
+	} else {
+		metadataJSON = []byte("{}")
+	}
+
+	// Use a transaction to ensure atomicity
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin assistant reply tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// Try to insert the assistant reply with unique constraint on reply_to_message_id
+	// If it already exists, return the existing message (idempotency)
+	row := tx.QueryRow(ctx, `
+		INSERT INTO messages (
+			id, conversation_id, sender_type, content, status, external_id, reply_to_message_id, metadata
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (reply_to_message_id) WHERE sender_type = 'assistant' AND reply_to_message_id IS NOT NULL
+		DO UPDATE SET updated_at = messages.updated_at
+		RETURNING id, conversation_id, sender_type, content, status, external_id,
+			reply_to_message_id, metadata, created_at, updated_at
+	`, msg.ID, msg.ConversationID, msg.SenderType, msg.Content, msg.Status, msg.ExternalID, msg.ReplyToMessageID, metadataJSON)
+
+	created, err := scanMessage(row)
+	if err != nil {
+		return nil, fmt.Errorf("insert assistant reply: %w", err)
+	}
+
+	// Update conversation's last_message_at
+	_, err = tx.Exec(ctx, `
+		UPDATE conversations
+		SET last_message = $1, last_message_at = $2, updated_at = $2
+		WHERE id = $3
+	`, created.Content, created.CreatedAt, created.ConversationID)
+	if err != nil {
+		return nil, fmt.Errorf("update conversation: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit assistant reply tx: %w", err)
 	}
 	return created, nil
 }

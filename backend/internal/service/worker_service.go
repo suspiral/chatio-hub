@@ -52,10 +52,11 @@ func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, cons
 		"consumer", consumer,
 	)
 
-	// pendingMinIdle: only reclaim tasks that have been stuck in the pending
-	// entries list longer than this. Set well above the slowest expected model
-	// call so we don't steal work an in-flight consumer is still processing.
-	const pendingMinIdle = 60 * time.Second
+	// pendingMinIdle: visibility timeout for stuck tasks. Tasks remain in pending
+	// state for this duration before being auto-claimed by another consumer.
+	// Should be longer than the slowest expected AI model call (including network,
+	// RAG retrieval, and multi-step reasoning) to avoid premature task stealing.
+	const pendingMinIdle = 120 * time.Second
 
 	for {
 		select {
@@ -251,7 +252,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		inputTokens = result.InputTokens
 		outputTokens = result.OutputTokens
 		replyTo := current.ID
-		assistantMsg, createErr := s.repos.CreateMessage(ctx, model.Message{
+		assistantMsg, createErr := s.repos.CreateAssistantReply(ctx, model.Message{
 			ConversationID:   task.ConversationID,
 			SenderType:       model.MessageSenderAssistant,
 			Content:          result.Reply,
@@ -341,7 +342,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 
 func (s *WorkerService) createFallbackReply(ctx context.Context, messageID string, conversationID string) error {
 	replyTo := messageID
-	assistantMsg, err := s.repos.CreateMessage(ctx, model.Message{
+	assistantMsg, err := s.repos.CreateAssistantReply(ctx, model.Message{
 		ConversationID:   conversationID,
 		SenderType:       model.MessageSenderAssistant,
 		Content:          "抱歉，我暂时无法生成回复。你可以稍后再试，或联系人工支持继续处理。",

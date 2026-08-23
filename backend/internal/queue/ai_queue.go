@@ -41,8 +41,12 @@ func (q *AIQueue) EnsureGroup(ctx context.Context) error {
 func (q *AIQueue) Enqueue(ctx context.Context, task AIReplyTask) error {
 	// The stream stores only task references; conversation/message data stays in
 	// PostgreSQL so retries always read the latest persisted state.
+	// MaxLen with ~ (approximate) allows Redis to trim when convenient, preventing
+	// unbounded memory growth while keeping recent tasks for debugging/monitoring.
 	_, err := q.redis.XAdd(ctx, &redis.XAddArgs{
 		Stream: AIReplyStream,
+		MaxLen: 10000,  // Keep up to 10k recent tasks
+		Approx: true,   // Allow Redis to trim when convenient
 		Values: map[string]any{
 			"task_id":         task.TaskID,
 			"conversation_id": task.ConversationID,
