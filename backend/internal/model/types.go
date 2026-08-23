@@ -5,6 +5,7 @@ import "time"
 const (
 	ConversationStatusOpen           = "open"
 	ConversationStatusPending        = "pending"
+	ConversationStatusAIActive       = "ai_active"
 	ConversationStatusNeedsHuman     = "needs_human"
 	ConversationStatusHumanActive    = "human_active"
 	ConversationStatusResolved       = "resolved"

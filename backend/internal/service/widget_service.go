@@ -248,11 +248,17 @@ func (s *WidgetService) validateSiteKey(ctx context.Context, siteKey string) err
 }
 
 // computeVisitorMessageTransition decides the conversation's target status and
-// whether an AI reply should be enqueued after a visitor sends a message. When
-// a human agent is active the conversation stays in human control and the AI is
-// skipped; otherwise a new visitor message flips the conversation to pending so
-// the worker can pick it up. Extracted so the state machine can be unit-tested
-// without a DB.
+// whether an AI reply should be enqueued after a visitor sends a message.
+//
+// State machine rules:
+// - human_active: stays human_active, no AI (human agent has control)
+// - ai_active or pending: transitions to pending, enqueue AI (visitor needs reply)
+// - closed or any other: transitions to pending, enqueue AI (reopen conversation)
+//
+// This ensures:
+// 1. AI replies move conversation to ai_active (done in CreateAssistantReply)
+// 2. Visitor messages trigger AI unless human agent is active
+// 3. Human agent messages keep control (done in CreateAdminMessage)
 func computeVisitorMessageTransition(currentStatus string) (targetStatus string, shouldEnqueueAI bool) {
 	if currentStatus == model.ConversationStatusHumanActive {
 		return currentStatus, false
