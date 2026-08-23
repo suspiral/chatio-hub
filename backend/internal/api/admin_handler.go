@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -283,11 +284,9 @@ func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 	}
 
 	respondOK(c, gin.H{
-		"success":       true,
-		"response":      result.Content,
-		"latency_ms":    latencyMs,
-		"provider_type": req.ProviderType,
-		"model":         req.Model,
+		"success":      true,
+		"message":      fmt.Sprintf("Test successful (%dms)", latencyMs),
+		"test_message": result.Content,
 	})
 }
 
