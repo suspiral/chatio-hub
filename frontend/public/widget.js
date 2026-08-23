@@ -840,6 +840,9 @@
     if (state.conversationId) return state.conversationId;
     var conversation = await fetchJson("/api/widget/conversations", {
       method: "POST",
+      headers: {
+        "X-Chatio-Site-Key": config.siteKey,
+      },
       body: JSON.stringify({
         site_key: config.siteKey,
         visitor_id: state.visitorId,
@@ -885,6 +888,9 @@
       var conversationId = await ensureConversation();
       await fetchJson("/api/widget/messages", {
         method: "POST",
+        headers: {
+          "X-Chatio-Site-Key": config.siteKey,
+        },
         body: JSON.stringify({
           site_key: config.siteKey,
           conversation_id: conversationId,

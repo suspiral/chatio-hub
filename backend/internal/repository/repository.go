@@ -665,12 +665,19 @@ func (r *Repository) CreateAssistantReply(ctx context.Context, msg model.Message
 		return nil, fmt.Errorf("insert assistant reply: %w", err)
 	}
 
-	// Update conversation's last_message_at and keep status as open
+	// Update conversation's last_message_at
+	// Only set status to 'open' if currently 'pending'
+	// Preserve 'human_active' and 'needs_human' to prevent AI from overwriting human intervention
 	_, err = tx.Exec(ctx, `
 		UPDATE conversations
-		SET status = $1, last_message_at = $2, updated_at = $2
-		WHERE id = $3
-	`, model.ConversationStatusOpen, created.CreatedAt, created.ConversationID)
+		SET status = CASE
+			WHEN status = 'pending' THEN 'open'
+			ELSE status
+		END,
+		last_message_at = $1,
+		updated_at = $1
+		WHERE id = $2
+	`, created.CreatedAt, created.ConversationID)
 	if err != nil {
 		return nil, fmt.Errorf("update conversation: %w", err)
 	}
