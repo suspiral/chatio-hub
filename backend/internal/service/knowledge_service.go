@@ -75,30 +75,88 @@ func (s *KnowledgeService) CreateDocument(ctx context.Context, input CreateDocum
 	return doc, nil
 }
 
-// ReindexDocument clears existing chunks and re-runs chunking + embedding, used
-// when the chunker or embedding model changes.
+// ReindexDocument safely re-runs chunking + embedding with transactional chunk replacement.
+// The old chunks remain searchable until the new ones are committed, preventing search
+// downtime if embedding fails mid-flight.
 func (s *KnowledgeService) ReindexDocument(ctx context.Context, id string) (*model.Document, error) {
 	doc, err := s.repos.GetDocument(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("load document: %w", err)
 	}
-	if err := s.repos.DeleteChunksByDocument(ctx, id); err != nil {
-		return nil, fmt.Errorf("clear old chunks: %w", err)
-	}
+
+	// Step 1: Generate all chunks and embeddings in memory BEFORE touching the database
+	drafts := rag.ChunkMarkdown(doc.Title, doc.Content, rag.DefaultMarkdownChunkOptions())
+
+	// Mark as indexing early so UI shows progress
 	if err := s.repos.UpdateDocumentStatus(ctx, id, "indexing", doc.ChunkCount, ""); err != nil {
 		return nil, err
 	}
 	doc.Status = "indexing"
-	if err := s.indexDocument(ctx, doc); err != nil {
-		slog.Error("reindex document failed", "document_id", id, "err", err)
-		if uerr := s.repos.UpdateDocumentStatus(ctx, id, "failed", 0, err.Error()); uerr != nil {
+
+	if len(drafts) == 0 {
+		// Document has no content to index - safe to clear chunks immediately
+		if err := s.repos.DeleteChunksByDocument(ctx, id); err != nil {
+			return nil, fmt.Errorf("clear old chunks: %w", err)
+		}
+		if err := s.repos.UpdateDocumentStatus(ctx, id, "indexed", 0, ""); err != nil {
+			return nil, err
+		}
+		doc.Status = "indexed"
+		doc.ChunkCount = 0
+		return doc, nil
+	}
+
+	// Step 2: Generate embeddings BEFORE deleting old chunks
+	if s.embedder == nil {
+		return nil, fmt.Errorf("embedding not configured (set EMBEDDING_API_KEY)")
+	}
+	const schemaEmbeddingDim = 768
+	if s.embedder.Dimensions() != schemaEmbeddingDim {
+		return nil, fmt.Errorf("embedding dimensions %d does not match knowledge_chunks schema (%d); set EMBEDDING_DIMENSIONS=%d or ALTER the column", s.embedder.Dimensions(), schemaEmbeddingDim, schemaEmbeddingDim)
+	}
+
+	chunks := make([]model.KnowledgeChunk, len(drafts))
+	embeddingTexts := make([]string, len(drafts))
+	for i, draft := range drafts {
+		chunks[i] = model.KnowledgeChunk{
+			DocumentID:  doc.ID,
+			Content:     draft.Content,
+			HeadingPath: append([]string(nil), draft.HeadingPath...),
+			ChunkIndex:  i,
+			TokenCount:  utf8.RuneCountInString(draft.Content),
+		}
+		embeddingTexts[i] = buildKnowledgeEmbeddingText(doc.Title, draft)
+	}
+
+	embeddings, err := s.embedBatch(ctx, embeddingTexts)
+	if err != nil {
+		// Embedding failed - keep old chunks, mark document as failed
+		slog.Error("reindex document failed during embedding", "document_id", id, "err", err)
+		if uerr := s.repos.UpdateDocumentStatus(ctx, id, "failed", doc.ChunkCount, err.Error()); uerr != nil {
 			slog.Error("update failed status", "document_id", id, "err", uerr)
 		}
 		doc.Status = "failed"
 		doc.Error = err.Error()
 		return doc, nil
 	}
+
+	// Step 3: Use transaction to atomically delete old chunks + insert new ones
+	if err := s.repos.ReplaceDocumentChunks(ctx, id, chunks, embeddings, s.embedder.ModelName(), s.embedder.Dimensions()); err != nil {
+		slog.Error("reindex document failed during chunk replacement", "document_id", id, "err", err)
+		if uerr := s.repos.UpdateDocumentStatus(ctx, id, "failed", doc.ChunkCount, err.Error()); uerr != nil {
+			slog.Error("update failed status", "document_id", id, "err", uerr)
+		}
+		doc.Status = "failed"
+		doc.Error = err.Error()
+		return doc, nil
+	}
+
+	// Step 4: Mark document as successfully indexed
+	if err := s.repos.UpdateDocumentStatus(ctx, id, "indexed", len(chunks), ""); err != nil {
+		return nil, err
+	}
 	doc.Status = "indexed"
+	doc.ChunkCount = len(chunks)
 	return doc, nil
 }
 

@@ -365,3 +365,42 @@ func (r *Repository) ListChunksByDocument(ctx context.Context, documentID string
 	}
 	return items, rows.Err()
 }
+
+// ReplaceDocumentChunks atomically deletes old chunks and inserts new ones in a transaction.
+// This ensures the document remains searchable during reindexing: if embedding fails, old
+// chunks stay; if the INSERT fails, neither old nor new chunks exist (rolled back).
+func (r *Repository) ReplaceDocumentChunks(ctx context.Context, documentID string, chunks []model.KnowledgeChunk, embeddings [][]float32, modelName string, dimensions int) error {
+	if len(chunks) != len(embeddings) {
+		return fmt.Errorf("chunks count %d != embeddings count %d", len(chunks), len(embeddings))
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// Step 1: Delete old chunks
+	if _, err := tx.Exec(ctx, "DELETE FROM knowledge_chunks WHERE document_id = $1", documentID); err != nil {
+		return fmt.Errorf("delete old chunks: %w", err)
+	}
+
+	// Step 2: Insert new chunks
+	for i := range chunks {
+		if chunks[i].ID == "" {
+			chunks[i].ID = NewID()
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO knowledge_chunks (id, document_id, content, heading_path, chunk_index, token_count, embedding, embedding_model, embedding_dimensions)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`, chunks[i].ID, chunks[i].DocumentID, chunks[i].Content, chunks[i].HeadingPath, chunks[i].ChunkIndex, chunks[i].TokenCount, pgvector.NewVector(embeddings[i]), modelName, dimensions)
+		if err != nil {
+			return fmt.Errorf("insert chunk %d: %w", i, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
