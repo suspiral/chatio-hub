@@ -112,7 +112,19 @@ func (h *WidgetHandler) ListMessages(c *gin.Context) {
 
 	// Sanitize messages for widget consumption
 	publicMessages := sanitizeMessagesForWidget(messages)
-	respondOK(c, gin.H{"items": publicMessages, "has_more": false})
+
+	// Determine if there are more messages
+	hasMore := len(messages) == limit
+	var nextCursor string
+	if hasMore && len(messages) > 0 {
+		nextCursor = messages[len(messages)-1].ID
+	}
+
+	respondOK(c, gin.H{
+		"items":       publicMessages,
+		"has_more":    hasMore,
+		"next_cursor": nextCursor,
+	})
 }
 
 // WidgetMessageDTO is the sanitized message structure for widget consumption

@@ -711,9 +711,13 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, af
 
 	args := []any{conversationID}
 	where := "conversation_id = $1 AND deleted_at IS NULL"
+
+	// Use (created_at, id) composite cursor for stable pagination
 	if afterID != "" {
 		args = append(args, afterID)
-		where += fmt.Sprintf(" AND created_at > (SELECT created_at FROM messages WHERE id = $%d)", len(args))
+		where += fmt.Sprintf(` AND (created_at, id) > (
+			SELECT created_at, id FROM messages WHERE id = $%d
+		)`, len(args))
 	}
 	args = append(args, limit)
 
@@ -722,7 +726,7 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, af
 			reply_to_message_id, metadata, created_at, updated_at
 		FROM messages
 		WHERE %s
-		ORDER BY created_at ASC
+		ORDER BY created_at ASC, id ASC
 		LIMIT $%d
 	`, where, len(args)), args...)
 	if err != nil {
