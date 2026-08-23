@@ -117,4 +117,3 @@ func (cm *ContextManager) FormatForAI(ctx *Context) string {
 
 	return strings.Join(parts, "\n\n")
 }
-
