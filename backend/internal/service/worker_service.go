@@ -191,6 +191,20 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		"retry_count", retryCount,
 	)
 
+	// Check conversation status: skip if admin has taken over (human_active)
+	conv, err := s.repos.GetConversation(ctx, task.ConversationID)
+	if err != nil {
+		return fmt.Errorf("load conversation %s: %w", task.ConversationID, err)
+	}
+	if conv.Status == model.ConversationStatusHumanActive {
+		slog.Info("ai task skipped because conversation is in human_active state",
+			"task_id", task.TaskID,
+			"conversation_id", task.ConversationID,
+			"message_id", task.MessageID,
+		)
+		return nil
+	}
+
 	exists, err := s.repos.AssistantReplyExists(ctx, task.MessageID)
 	if err != nil {
 		return err

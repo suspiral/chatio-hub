@@ -3,15 +3,11 @@ package model
 import "time"
 
 const (
-	ConversationStatusOpen           = "open"
-	ConversationStatusPending        = "pending"
-	ConversationStatusAIActive       = "ai_active"
-	ConversationStatusNeedsHuman     = "needs_human"
-	ConversationStatusHumanActive    = "human_active"
-	ConversationStatusResolved       = "resolved"
-	ConversationStatusHandoff        = "handoff"
-	ConversationStatusPendingHandoff = "pending_handoff"
-	ConversationStatusClosed         = "closed"
+	ConversationStatusOpen        = "open"
+	ConversationStatusPending     = "pending"
+	ConversationStatusNeedsHuman  = "needs_human"
+	ConversationStatusHumanActive = "human_active"
+	ConversationStatusClosed      = "closed"
 
 	ChannelWebWidget = "web_widget"
 
@@ -34,6 +30,7 @@ const (
 	TicketPriorityHigh   = "high"
 	TicketPriorityUrgent = "urgent"
 
+	// DEPRECATED: Ticket constants below are unused after refactoring
 	TicketStatusOpen       = "open"
 	TicketStatusInProgress = "in_progress"
 	TicketStatusResolved   = "resolved"

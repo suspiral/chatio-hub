@@ -665,12 +665,12 @@ func (r *Repository) CreateAssistantReply(ctx context.Context, msg model.Message
 		return nil, fmt.Errorf("insert assistant reply: %w", err)
 	}
 
-	// Update conversation's last_message_at and set status to ai_active
+	// Update conversation's last_message_at and keep status as open
 	_, err = tx.Exec(ctx, `
 		UPDATE conversations
 		SET status = $1, last_message_at = $2, updated_at = $2
 		WHERE id = $3
-	`, model.ConversationStatusAIActive, created.CreatedAt, created.ConversationID)
+	`, model.ConversationStatusOpen, created.CreatedAt, created.ConversationID)
 	if err != nil {
 		return nil, fmt.Errorf("update conversation: %w", err)
 	}
@@ -792,16 +792,47 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, af
 		where += fmt.Sprintf(` AND (created_at, id) > (
 			SELECT created_at, id FROM messages WHERE id = $%d
 		)`, len(args))
-	}
-	args = append(args, limit)
+		args = append(args, limit)
 
+		// Paginated query: continue from cursor in ascending order
+		rows, err := r.db.Query(ctx, fmt.Sprintf(`
+			SELECT id, conversation_id, sender_type, content, status, external_id,
+				reply_to_message_id, metadata, created_at, updated_at
+			FROM messages
+			WHERE %s
+			ORDER BY created_at ASC, id ASC
+			LIMIT $%d
+		`, where, len(args)), args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+
+		items := []model.Message{}
+		for rows.Next() {
+			item, err := scanMessage(rows)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, *item)
+		}
+		return items, rows.Err()
+	}
+
+	// No cursor: fetch the latest N messages in descending order, then reverse
+	// so the client gets newest messages first, in natural conversation order.
+	args = append(args, limit)
 	rows, err := r.db.Query(ctx, fmt.Sprintf(`
 		SELECT id, conversation_id, sender_type, content, status, external_id,
 			reply_to_message_id, metadata, created_at, updated_at
-		FROM messages
-		WHERE %s
+		FROM (
+			SELECT *
+			FROM messages
+			WHERE %s
+			ORDER BY created_at DESC, id DESC
+			LIMIT $%d
+		) subq
 		ORDER BY created_at ASC, id ASC
-		LIMIT $%d
 	`, where, len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -1535,7 +1566,7 @@ func (r *Repository) UpdateConversationHandoff(ctx context.Context, conversation
 		UPDATE conversations
 		SET status = $1, handoff_requested_at = now(), handoff_reason = $2, updated_at = now()
 		WHERE id = $3
-	`, model.ConversationStatusPendingHandoff, reason, conversationID)
+	`, model.ConversationStatusNeedsHuman, reason, conversationID)
 	return err
 }
 
@@ -1561,7 +1592,7 @@ func (r *Repository) AcceptHandoff(ctx context.Context, conversationID string, a
 		UPDATE conversations
 		SET status = $1, assigned_to = $2, updated_at = now()
 		WHERE id = $3
-	`, model.ConversationStatusHandoff, agentID, conversationID)
+	`, model.ConversationStatusHumanActive, agentID, conversationID)
 	if err != nil {
 		return err
 	}
