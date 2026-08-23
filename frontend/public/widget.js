@@ -1025,6 +1025,7 @@
         var reader = response.body.getReader();
         var decoder = new TextDecoder();
         var buffer = "";
+        var currentEvent = { id: "", event: "", data: "" };
 
         function readStream() {
           if (state.destroyed || !state.sse) return;
@@ -1045,9 +1046,6 @@
               buffer += decoder.decode(result.value, { stream: true });
               var lines = buffer.split("\n");
               buffer = lines.pop() || "";
-
-              var currentEvent = { id: "", event: "", data: "" };
-
               for (var i = 0; i < lines.length; i++) {
                 var line = lines[i];
 

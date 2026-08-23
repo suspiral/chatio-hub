@@ -108,6 +108,7 @@ export function useConversationSSE({
           const reader = response.body.getReader()
           const decoder = new TextDecoder()
           let buffer = ""
+          let currentEvent: Partial<{ id: string; event: string; data: string }> = {}
 
           while (true) {
             const { done, value } = await reader.read()
@@ -117,7 +118,6 @@ export function useConversationSSE({
             const lines = buffer.split("\n")
             buffer = lines.pop() || ""
 
-            let currentEvent: Partial<{ id: string; event: string; data: string }> = {}
 
             for (const line of lines) {
               if (line.startsWith(":")) {
