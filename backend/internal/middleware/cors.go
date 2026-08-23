@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -21,7 +22,12 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
-		if origin != "" && (allowAll || isOriginAllowed(allowed, origin)) {
+		// Widget endpoints are designed to be embedded on customer sites. Their
+		// actual requests are authorized by site_key/visitor_id and the
+		// site-specific Origin validator, while preflight requests are handled
+		// here before route middleware runs.
+		isWidgetRequest := strings.HasPrefix(c.Request.URL.Path, "/api/widget/")
+		if origin != "" && (allowAll || isWidgetRequest || isOriginAllowed(allowed, origin)) {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Vary", "Origin")
 			c.Header("Access-Control-Allow-Credentials", "true")

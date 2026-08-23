@@ -113,12 +113,6 @@ func (r *Repository) DeleteDocument(ctx context.Context, id string) error {
 	return err
 }
 
-// DeleteChunksByDocument clears chunks for a document so it can be re-indexed.
-func (r *Repository) DeleteChunksByDocument(ctx context.Context, documentID string) error {
-	_, err := r.db.Exec(ctx, `DELETE FROM knowledge_chunks WHERE document_id = $1`, documentID)
-	return err
-}
-
 // CreateKnowledgeChunks inserts chunks and their per-chunk embeddings in one
 // transaction so a partial failure doesn't leave half a document indexed. Each
 // chunk gets its own embedding (parallel array).
@@ -397,6 +391,16 @@ func (r *Repository) ReplaceDocumentChunks(ctx context.Context, documentID strin
 		if err != nil {
 			return fmt.Errorf("insert chunk %d: %w", i, err)
 		}
+	}
+
+	// Step 3: Publish the new index state in the same transaction. Retrieval
+	// therefore sees either the previous complete version or this complete one.
+	if _, err := tx.Exec(ctx, `
+		UPDATE documents
+		SET status = 'indexed', chunk_count = $2, error = '', updated_at = now()
+		WHERE id = $1
+	`, documentID, len(chunks)); err != nil {
+		return fmt.Errorf("update document index status: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

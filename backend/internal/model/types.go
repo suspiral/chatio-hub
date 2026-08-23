@@ -18,23 +18,6 @@ const (
 
 	MessageStatusSent   = "sent"
 	MessageStatusFailed = "failed"
-
-	TicketCategoryOrder     = "order"
-	TicketCategoryRefund    = "refund"
-	TicketCategoryComplaint = "complaint"
-	TicketCategoryTechnical = "technical"
-	TicketCategoryOther     = "other"
-
-	TicketPriorityLow    = "low"
-	TicketPriorityNormal = "normal"
-	TicketPriorityHigh   = "high"
-	TicketPriorityUrgent = "urgent"
-
-	// DEPRECATED: Ticket constants below are unused after refactoring
-	TicketStatusOpen       = "open"
-	TicketStatusInProgress = "in_progress"
-	TicketStatusResolved   = "resolved"
-	TicketStatusClosed     = "closed"
 )
 
 type Conversation struct {
@@ -105,17 +88,6 @@ type TokenUsage struct {
 	TotalTokens      int `json:"total_tokens"`
 }
 
-type FAQ struct {
-	ID        string    `json:"id"`
-	Question  string    `json:"question"`
-	Answer    string    `json:"answer"`
-	Keywords  []string  `json:"keywords"`
-	Enabled   bool      `json:"enabled"`
-	Priority  int       `json:"priority"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
 // Document is a unit of knowledge (a pasted doc, an uploaded file, an API-fetched
 // page) that gets split into KnowledgeChunk rows for retrieval. The original
 // content is kept so the document can be re-chunked if the chunker changes.
@@ -157,21 +129,6 @@ type SearchResult struct {
 	Source        string   `json:"source"` // vector | keyword | hybrid
 }
 
-type APILog struct {
-	ID             string    `json:"id"`
-	ConversationID *string   `json:"conversation_id,omitempty"`
-	MessageID      *string   `json:"message_id,omitempty"`
-	Provider       string    `json:"provider"`
-	Model          string    `json:"model"`
-	Status         string    `json:"status"`
-	LatencyMS      int       `json:"latency_ms"`
-	InputTokens    int       `json:"input_tokens"`
-	OutputTokens   int       `json:"output_tokens"`
-	ErrorCode      *string   `json:"error_code,omitempty"`
-	ErrorMessage   *string   `json:"error_message,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-}
-
 type WidgetAppearance struct {
 	LauncherType string `json:"launcher_type"`
 	// PanelLayout controls how the chat surface opens: popup (default floating
@@ -206,16 +163,6 @@ type WidgetSettings struct {
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
-type ConversationSummary struct {
-	ID                    string    `json:"id"`
-	ConversationID        string    `json:"conversation_id"`
-	Summary               string    `json:"summary"`
-	CoveredUntilMessageID string    `json:"covered_until_message_id"`
-	MessageCount          int       `json:"message_count"`
-	CreatedAt             time.Time `json:"created_at"`
-	UpdatedAt             time.Time `json:"updated_at"`
-}
-
 type HandoffEvent struct {
 	ID             string    `json:"id"`
 	ConversationID string    `json:"conversation_id"`
@@ -225,25 +172,6 @@ type HandoffEvent struct {
 	Status         string    `json:"status"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
-}
-
-type Ticket struct {
-	ID             string     `json:"id"`
-	TicketNumber   string     `json:"ticket_number"`
-	ConversationID *string    `json:"conversation_id,omitempty"`
-	Title          string     `json:"title"`
-	Description    string     `json:"description"`
-	Category       string     `json:"category"`
-	Priority       string     `json:"priority"`
-	Status         string     `json:"status"`
-	CreatedBy      string     `json:"created_by"`
-	AssignedTo     *string    `json:"assigned_to,omitempty"`
-	AssignedAt     *time.Time `json:"assigned_at,omitempty"`
-	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
-	ResolvedBy     *string    `json:"resolved_by,omitempty"`
-	Resolution     string     `json:"resolution,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 type AIProviderSettings struct {

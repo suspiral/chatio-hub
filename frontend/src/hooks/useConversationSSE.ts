@@ -155,7 +155,7 @@ export function useConversationSSE({
               } else if (field === "event") {
                 currentEvent.event = value
               } else if (field === "data") {
-                currentEvent.data = (currentEvent.data || "") + value
+                currentEvent.data = (currentEvent.data ? `${currentEvent.data}\n` : "") + value
               }
             }
           }

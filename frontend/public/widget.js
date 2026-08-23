@@ -890,6 +890,7 @@
         method: "POST",
         headers: {
           "X-Chatio-Site-Key": config.siteKey,
+          "X-Chatio-Visitor-ID": state.visitorId,
         },
         body: JSON.stringify({
           site_key: config.siteKey,
@@ -1321,5 +1322,4 @@
     return String(value).replace(/[<>"']/g, "");
   }
 })();
-
 

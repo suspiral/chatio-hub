@@ -4,7 +4,7 @@ import "chatio-hub/backend/internal/agent"
 
 // MessagePushChannel is the Redis pubsub channel over which new-message
 // notifications fan out from the services that produce messages (widget visitor
-// path, admin path, worker AI reply path) to the WebSocket subscribers in the
+// path, admin path, worker AI reply path) to the SSE subscribers in the
 // server process. Defined here — the lowest redis-aware package — so producers
 // (service) and consumers (websocket) share a single source of truth instead
 // of re-declaring the string in two places and silently drifting apart.

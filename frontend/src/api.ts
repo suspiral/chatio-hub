@@ -127,10 +127,15 @@ export const api = {
       headers: adminHeaders(token),
     });
   },
-  listConversationMessages: (token: string, conversationId: string) =>
-    request<{ items: Message[] }>(`/api/admin/conversations/${conversationId}/messages`, {
+  listConversationMessages: (token: string, conversationId: string, params?: { before_id?: string; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.before_id) query.append("before_id", params.before_id);
+    if (params?.limit) query.append("limit", params.limit.toString());
+    const suffix = query.toString() ? `?${query}` : "";
+    return request<{ items: Message[]; has_more: boolean; next_cursor: string }>(`/api/admin/conversations/${conversationId}/messages${suffix}`, {
       headers: adminHeaders(token),
-    }),
+    });
+  },
   updateConversationStatus: (token: string, conversationId: string, status: string) =>
     request<Conversation>(`/api/admin/conversations/${conversationId}`, {
       method: "PATCH",

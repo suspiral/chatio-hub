@@ -18,7 +18,6 @@ type Runtime struct {
 	repos           *repository.Repository
 	aiProvider      ai.Provider
 	contextManager  *ContextManager
-	summarizer      *Summarizer
 	embeddingClient embedding.Embedder
 	maxToolCalls    int
 }
@@ -28,7 +27,6 @@ func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingC
 		repos:           repos,
 		aiProvider:      aiProvider,
 		contextManager:  NewContextManager(),
-		summarizer:      NewSummarizer(repos, aiProvider),
 		embeddingClient: embeddingClient,
 		// maxToolCalls bounds the number of tool-execution rounds so a model that
 		// keeps requesting tools cannot drive the loop forever. The model is still
@@ -64,12 +62,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	// the provider receives the current user turn exactly once.
 	messages = excludeMessageByID(messages, currentMsg.ID)
 
-	var summaryText string
-	summary, err := r.repos.GetConversationSummary(ctx, req.ConversationID)
-	if err == nil && summary != nil {
-		summaryText = summary.Summary
-	}
-
 	trace.Steps = append(trace.Steps, ReasoningStep{
 		Type:      "intent",
 		Timestamp: step1Start,
@@ -86,7 +78,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	agentCtx, err := r.contextManager.Build(ctx, BuildContextRequest{
 		CurrentMessage: req.VisitorMessage,
 		Messages:       messages,
-		Summary:        summaryText,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build context: %w", err)

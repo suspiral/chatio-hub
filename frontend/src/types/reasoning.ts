@@ -54,7 +54,7 @@ export interface WidgetMessage {
   processing_trace?: PublicProcessingTrace;
 }
 
-// WebSocket message push event (admin)
+// SSE message event (admin)
 export interface MessagePushEvent {
   conversation_id: string;
   message_id: string;
@@ -64,7 +64,7 @@ export interface MessagePushEvent {
   reasoning_trace?: ReasoningTrace;
 }
 
-// WebSocket message push event (widget)
+// SSE message event (widget)
 export interface WidgetMessagePushEvent {
   conversation_id: string;
   message_id: string;

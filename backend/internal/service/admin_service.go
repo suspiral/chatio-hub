@@ -35,8 +35,8 @@ func (s *AdminService) ListConversations(ctx context.Context, page int, pageSize
 	return s.repos.ListConversations(ctx, page, pageSize, status, keyword)
 }
 
-func (s *AdminService) ListMessages(ctx context.Context, conversationID string) ([]model.Message, error) {
-	return s.repos.ListMessages(ctx, conversationID, "", 100)
+func (s *AdminService) ListMessages(ctx context.Context, conversationID, beforeID string, limit int) ([]model.Message, bool, error) {
+	return s.repos.ListMessagesPage(ctx, conversationID, "", beforeID, limit)
 }
 
 func (s *AdminService) UpdateConversationStatus(ctx context.Context, conversationID string, status string) (*model.Conversation, error) {
@@ -167,7 +167,7 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 		return nil, err
 	}
 
-	// Publish message push event for WebSocket
+	// Publish message event for conversation-scoped SSE subscribers.
 	PublishMessagePush(ctx, s.redis, msg, nil)
 
 	return msg, nil

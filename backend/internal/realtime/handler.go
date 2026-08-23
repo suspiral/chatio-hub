@@ -10,11 +10,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"chatio-hub/backend/internal/model"
+	"chatio-hub/backend/internal/service"
 )
 
 // MessageRepository defines methods needed to fetch historical messages
 type MessageRepository interface {
-	ListMessages(ctx context.Context, conversationID string, afterID string, limit int) ([]model.Message, error)
+	ListMessagesPage(ctx context.Context, conversationID, afterID, beforeID string, limit int) ([]model.Message, bool, error)
 }
 
 // HandleSSE handles Server-Sent Events connections
@@ -45,25 +46,20 @@ func HandleSSE(broker *Broker, repo MessageRepository, conversationID, clientTyp
 
 		// If client reconnected with Last-Event-ID, fetch and send missed messages
 		if lastEventID != "" && repo != nil {
-			missedMessages, err := repo.ListMessages(c.Request.Context(), conversationID, lastEventID, 50)
-			if err == nil && len(missedMessages) > 0 {
+			cursor := lastEventID
+			for replayed := 0; replayed < 1000; {
+				missedMessages, hasMore, err := repo.ListMessagesPage(c.Request.Context(), conversationID, cursor, "", 100)
+				if err != nil || len(missedMessages) == 0 {
+					break
+				}
 				for _, msg := range missedMessages {
-					// Send each missed message as an SSE event
-					eventData := map[string]interface{}{
-						"conversation_id": conversationID,
-						"message_id":      msg.ID,
-						"message": map[string]interface{}{
-							"id":          msg.ID,
-							"content":     msg.Content,
-							"sender_type": msg.SenderType,
-							"created_at":  msg.CreatedAt,
-						},
-					}
-					dataJSON, _ := json.Marshal(eventData)
-					fmt.Fprintf(c.Writer, "id: %s\n", msg.ID)
-					fmt.Fprintf(c.Writer, "event: message\n")
-					fmt.Fprintf(c.Writer, "data: %s\n\n", dataJSON)
+					writeReplayedMessage(c.Writer, conversationID, clientType, msg)
 					flusher.Flush()
+					replayed++
+				}
+				cursor = missedMessages[len(missedMessages)-1].ID
+				if !hasMore {
+					break
 				}
 			}
 		}
@@ -98,6 +94,32 @@ func HandleSSE(broker *Broker, repo MessageRepository, conversationID, clientTyp
 			}
 		}
 	}
+}
+
+func writeReplayedMessage(w http.ResponseWriter, conversationID, clientType string, msg model.Message) {
+	eventData := map[string]interface{}{
+		"conversation_id": conversationID,
+		"message_id":      msg.ID,
+		"message": map[string]interface{}{
+			"id":          msg.ID,
+			"content":     msg.Content,
+			"sender_type": msg.SenderType,
+			"created_at":  msg.CreatedAt,
+		},
+	}
+	if clientType == "widget" {
+		eventData["processing_trace"] = service.SanitizeTrace(msg.ReasoningTrace)
+	} else {
+		eventData["reasoning_trace"] = msg.ReasoningTrace
+	}
+
+	dataJSON, err := json.Marshal(eventData)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(w, "id: %s\n", msg.ID)
+	fmt.Fprintln(w, "event: message")
+	fmt.Fprintf(w, "data: %s\n\n", dataJSON)
 }
 
 // WidgetSSEAuth validates widget SSE connection using headers

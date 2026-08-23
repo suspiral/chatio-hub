@@ -20,12 +20,15 @@ export function Conversations() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [loadingMessages, setLoadingMessages] = useState(false)
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false)
+  const [hasMoreMessages, setHasMoreMessages] = useState(false)
+  const [olderMessagesCursor, setOlderMessagesCursor] = useState("")
   const [replyContent, setReplyContent] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
   const [accepting, setAccepting] = useState(false)
 
-  // Cache reasoning traces from WebSocket pushes (keyed by message_id)
+  // Cache reasoning traces from SSE pushes (keyed by message_id)
   const [reasoningTraces, setReasoningTraces] = useState<Record<string, any>>({})
 
   useEffect(() => {
@@ -84,16 +87,36 @@ export function Conversations() {
     }
   }
 
-  async function loadMessages(conversationId: string) {
-    setLoadingMessages(true)
+  async function loadMessages(conversationId: string, beforeId = "") {
+    if (beforeId) {
+      setLoadingOlderMessages(true)
+    } else {
+      setLoadingMessages(true)
+    }
     try {
-      const result = await api.listConversationMessages(ADMIN_TOKEN(), conversationId)
-      setMessages(result.items)
-      setTimeout(() => scrollToBottom(), 100)
+      const result = await api.listConversationMessages(ADMIN_TOKEN(), conversationId, {
+        before_id: beforeId || undefined,
+        limit: 50,
+      })
+      if (beforeId) {
+        setMessages((current) => {
+          const known = new Set(current.map((message) => message.id))
+          return [...result.items.filter((message) => !known.has(message.id)), ...current]
+        })
+      } else {
+        setMessages(result.items)
+        setTimeout(() => scrollToBottom(), 100)
+      }
+      setHasMoreMessages(result.has_more)
+      setOlderMessagesCursor(result.next_cursor || "")
     } catch (error) {
       console.error(t("errors.loadFailed"), error)
     } finally {
-      setLoadingMessages(false)
+      if (beforeId) {
+        setLoadingOlderMessages(false)
+      } else {
+        setLoadingMessages(false)
+      }
     }
   }
 
@@ -147,8 +170,8 @@ export function Conversations() {
   }
 
   function getStatusVariant(status: string) {
-    if (status === "pending_handoff") return "destructive"
-    if (status === "handoff") return "default"
+    if (status === "needs_human") return "destructive"
+    if (status === "human_active") return "default"
     return "secondary"
   }
 
@@ -173,15 +196,15 @@ export function Conversations() {
           </Button>
           <Button
             size="sm"
-            variant={statusFilter === "pending_handoff" ? "default" : "outline"}
-            onClick={() => setStatusFilter("pending_handoff")}
+            variant={statusFilter === "needs_human" ? "default" : "outline"}
+            onClick={() => setStatusFilter("needs_human")}
           >
             🔔 待接管
           </Button>
           <Button
             size="sm"
-            variant={statusFilter === "handoff" ? "default" : "outline"}
-            onClick={() => setStatusFilter("handoff")}
+            variant={statusFilter === "human_active" ? "default" : "outline"}
+            onClick={() => setStatusFilter("human_active")}
           >
             已接管
           </Button>
@@ -268,7 +291,7 @@ export function Conversations() {
                 <p className="text-xs text-slate-500">ID: {selectedConv?.id}</p>
               </div>
               <div className="flex gap-2">
-                {selectedConv?.status === "pending_handoff" && (
+                {selectedConv?.status === "needs_human" && (
                   <Button
                     size="sm"
                     onClick={acceptHandoff}
@@ -301,7 +324,20 @@ export function Conversations() {
               ) : messages.length === 0 ? (
                 <p className="text-center text-sm text-slate-500">{t("admin.noMessages")}</p>
               ) : (
-                messages.map((msg) => (
+                <>
+                  {hasMoreMessages && olderMessagesCursor && (
+                    <div className="flex justify-center pb-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={loadingOlderMessages}
+                        onClick={() => loadMessages(selectedId, olderMessagesCursor)}
+                      >
+                        {loadingOlderMessages ? t("common.loading") : "加载更早消息"}
+                      </Button>
+                    </div>
+                  )}
+                  {messages.map((msg) => (
                   <div
                     key={msg.id}
                     className={`flex flex-col ${msg.sender_type === "visitor" ? "items-end" : "items-start"}`}
@@ -326,7 +362,8 @@ export function Conversations() {
                       </div>
                     )}
                   </div>
-                ))
+                  ))}
+                </>
               )}
             </div>
 
@@ -360,4 +397,3 @@ export function Conversations() {
     </div>
   )
 }
-

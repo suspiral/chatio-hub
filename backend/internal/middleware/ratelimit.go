@@ -1,9 +1,13 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -30,15 +34,7 @@ func (rl *RateLimiter) MessageRateLimit(source string) gin.HandlerFunc {
 		case "widget":
 			visitorID := c.GetHeader("X-Chatio-Visitor-ID")
 			if visitorID == "" {
-				// Try to get from request body
-				var body map[string]interface{}
-				if err := c.ShouldBindJSON(&body); err == nil {
-					if vid, ok := body["visitor_id"].(string); ok {
-						visitorID = vid
-					}
-					// Reset body for handler
-					c.Set("json_body", body)
-				}
+				visitorID, _ = readJSONBodyString(c, "visitor_id")
 			}
 			if visitorID == "" {
 				c.JSON(http.StatusBadRequest, gin.H{
@@ -92,6 +88,38 @@ func (rl *RateLimiter) MessageRateLimit(source string) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// readJSONBodyString extracts a string field while preserving the body for the
+// next middleware and the handler. Widget clients normally send identity in
+// headers, but preserving the JSON fallback keeps the HTTP API backwards
+// compatible for integrations that only send the documented body fields.
+func readJSONBodyString(c *gin.Context, field string) (string, bool) {
+	if c.Request.Body == nil {
+		return "", false
+	}
+
+	body, err := io.ReadAll(c.Request.Body)
+	c.Request.Body = io.NopCloser(bytes.NewReader(body))
+	if err != nil || len(body) == 0 {
+		return "", false
+	}
+
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return "", false
+	}
+
+	raw, ok := payload[field]
+	if !ok {
+		return "", false
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return "", false
+	}
+	value = strings.TrimSpace(value)
+	return value, value != ""
 }
 
 // ConversationRateLimit enforces conversation creation limits:
@@ -158,8 +186,7 @@ func (rl *RateLimiter) SSEConcurrencyLimit(source string) gin.HandlerFunc {
 				c.Abort()
 				return
 			}
-			// Use a unique identifier per connection attempt
-			key = fmt.Sprintf("sse:concurrent:admin:%s:%s", conversationID, c.GetHeader("X-Request-ID"))
+			key = fmt.Sprintf("sse:concurrent:admin:%s", conversationID)
 		default:
 			c.Next()
 			return
@@ -192,18 +219,16 @@ func (rl *RateLimiter) SSEConcurrencyLimit(source string) gin.HandlerFunc {
 			return
 		}
 
-		// Store key to decrement on connection close
-		c.Set("sse_concurrent_key", key)
-
-		// Register cleanup callback when connection closes
-		done := c.Writer.(http.CloseNotifier).CloseNotify()
-		go func() {
-			<-done
-			// Use background context since request context is cancelled
-			rl.redis.Decr(context.Background(), key)
-		}()
-
 		c.Next()
+
+		// c.Next returns when the streaming handler exits. Clean up synchronously
+		// so every accepted connection has exactly one matching decrement.
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		remaining, err := rl.redis.Decr(cleanupCtx, key).Result()
+		if err == nil && remaining <= 0 {
+			rl.redis.Del(cleanupCtx, key)
+		}
 	}
 }
 

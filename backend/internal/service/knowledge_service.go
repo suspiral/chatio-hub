@@ -87,19 +87,9 @@ func (s *KnowledgeService) ReindexDocument(ctx context.Context, id string) (*mod
 	// Step 1: Generate all chunks and embeddings in memory BEFORE touching the database
 	drafts := rag.ChunkMarkdown(doc.Title, doc.Content, rag.DefaultMarkdownChunkOptions())
 
-	// Mark as indexing early so UI shows progress
-	if err := s.repos.UpdateDocumentStatus(ctx, id, "indexing", doc.ChunkCount, ""); err != nil {
-		return nil, err
-	}
-	doc.Status = "indexing"
-
 	if len(drafts) == 0 {
-		// Document has no content to index - safe to clear chunks immediately
-		if err := s.repos.DeleteChunksByDocument(ctx, id); err != nil {
-			return nil, fmt.Errorf("clear old chunks: %w", err)
-		}
-		if err := s.repos.UpdateDocumentStatus(ctx, id, "indexed", 0, ""); err != nil {
-			return nil, err
+		if err := s.repos.ReplaceDocumentChunks(ctx, id, nil, nil, "", 0); err != nil {
+			return nil, fmt.Errorf("replace document with empty index: %w", err)
 		}
 		doc.Status = "indexed"
 		doc.ChunkCount = 0
@@ -151,10 +141,7 @@ func (s *KnowledgeService) ReindexDocument(ctx context.Context, id string) (*mod
 		return doc, nil
 	}
 
-	// Step 4: Mark document as successfully indexed
-	if err := s.repos.UpdateDocumentStatus(ctx, id, "indexed", len(chunks), ""); err != nil {
-		return nil, err
-	}
+	// ReplaceDocumentChunks commits chunks and indexed status together.
 	doc.Status = "indexed"
 	doc.ChunkCount = len(chunks)
 	return doc, nil

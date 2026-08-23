@@ -214,27 +214,27 @@ func (s *WidgetService) enqueueAIReply(ctx context.Context, task queue.AIReplyTa
 	return lastErr
 }
 
-func (s *WidgetService) ListMessages(ctx context.Context, siteKey, visitorID, conversationID string, afterID string, limit int) ([]model.Message, error) {
+func (s *WidgetService) ListMessages(ctx context.Context, siteKey, visitorID, conversationID, afterID, beforeID string, limit int) ([]model.Message, bool, error) {
 	// Validate site_key ownership
 	if err := s.validateSiteKey(ctx, siteKey); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Validate conversation ownership
 	conversation, err := s.repos.GetConversation(ctx, conversationID)
 	if err != nil {
-		return nil, errors.New("conversation not found")
+		return nil, false, errors.New("conversation not found")
 	}
 
 	// Verify the conversation belongs to the visitor and site
 	if conversation.VisitorID != visitorID {
-		return nil, errors.New("conversation does not belong to visitor")
+		return nil, false, errors.New("conversation does not belong to visitor")
 	}
 	if conversation.SiteKey != siteKey {
-		return nil, errors.New("conversation does not belong to site")
+		return nil, false, errors.New("conversation does not belong to site")
 	}
 
-	return s.repos.ListMessages(ctx, conversationID, afterID, limit)
+	return s.repos.ListMessagesPage(ctx, conversationID, afterID, beforeID, limit)
 }
 
 func (s *WidgetService) validateSiteKey(ctx context.Context, siteKey string) error {

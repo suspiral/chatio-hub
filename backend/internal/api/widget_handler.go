@@ -104,7 +104,9 @@ func (h *WidgetHandler) ListMessages(c *gin.Context) {
 		return
 	}
 
-	messages, err := h.widget.ListMessages(c.Request.Context(), siteKey, visitorID, conversationID, c.Query("after_id"), limit)
+	afterID := c.Query("after_id")
+	beforeID := c.Query("before_id")
+	messages, hasMore, err := h.widget.ListMessages(c.Request.Context(), siteKey, visitorID, conversationID, afterID, beforeID, limit)
 	if err != nil {
 		respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 		return
@@ -113,11 +115,13 @@ func (h *WidgetHandler) ListMessages(c *gin.Context) {
 	// Sanitize messages for widget consumption
 	publicMessages := sanitizeMessagesForWidget(messages)
 
-	// Determine if there are more messages
-	hasMore := len(messages) == limit
 	var nextCursor string
 	if hasMore && len(messages) > 0 {
-		nextCursor = messages[len(messages)-1].ID
+		if afterID != "" {
+			nextCursor = messages[len(messages)-1].ID
+		} else {
+			nextCursor = messages[0].ID
+		}
 	}
 
 	respondOK(c, gin.H{

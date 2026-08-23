@@ -2,32 +2,17 @@ package agent
 
 import (
 	"context"
-	"strings"
 
 	"chatio-hub/backend/internal/model"
 )
 
 type ContextManager struct {
 	maxRecentMessages int
-	tokenBudget       TokenBudget
-}
-
-type TokenBudget struct {
-	SystemPrompt   int
-	Summary        int
-	RecentMessages int
-	ToolResults    int
 }
 
 func NewContextManager() *ContextManager {
 	return &ContextManager{
 		maxRecentMessages: 10,
-		tokenBudget: TokenBudget{
-			SystemPrompt:   500,
-			Summary:        800,
-			RecentMessages: 2500,
-			ToolResults:    1000,
-		},
 	}
 }
 
@@ -35,10 +20,6 @@ func (cm *ContextManager) Build(ctx context.Context, req BuildContextRequest) (*
 	agentCtx := &Context{
 		SystemPrompt:   cm.buildSystemPrompt(),
 		CurrentMessage: req.CurrentMessage,
-	}
-
-	if req.Summary != "" {
-		agentCtx.Summary = cm.truncate(req.Summary, cm.tokenBudget.Summary)
 	}
 
 	agentCtx.RecentMessages = cm.selectRecentMessages(req.Messages, cm.maxRecentMessages)
@@ -50,7 +31,6 @@ func (cm *ContextManager) Build(ctx context.Context, req BuildContextRequest) (*
 type BuildContextRequest struct {
 	CurrentMessage string
 	Messages       []model.Message
-	Summary        string
 }
 
 func (cm *ContextManager) buildSystemPrompt() string {
@@ -86,34 +66,11 @@ func (cm *ContextManager) selectRecentMessages(messages []model.Message, maxCoun
 	return result
 }
 
-func (cm *ContextManager) truncate(text string, budget int) string {
-	estimated := len(text) / 4
-	if estimated <= budget {
-		return text
-	}
-	targetChars := budget * 4
-	if len(text) <= targetChars {
-		return text
-	}
-	return text[:targetChars] + "..."
-}
-
 func (cm *ContextManager) estimate(ctx *Context) int {
 	total := len(ctx.SystemPrompt) / 4
-	total += len(ctx.Summary) / 4
 	total += len(ctx.CurrentMessage) / 4
 	for _, m := range ctx.RecentMessages {
 		total += len(m.Content) / 4
 	}
 	return total
-}
-
-func (cm *ContextManager) FormatForAI(ctx *Context) string {
-	var parts []string
-
-	if ctx.Summary != "" {
-		parts = append(parts, "对话摘要："+ctx.Summary)
-	}
-
-	return strings.Join(parts, "\n\n")
 }

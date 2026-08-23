@@ -26,7 +26,6 @@ type Message struct {
 
 type Context struct {
 	SystemPrompt    string
-	Summary         string
 	RecentMessages  []Message
 	CurrentMessage  string
 	ToolResults     []ToolResult

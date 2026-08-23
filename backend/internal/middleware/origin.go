@@ -24,11 +24,14 @@ func NewSiteOriginValidator(getSiteSettings func(ctx context.Context, siteKey st
 // ValidateOrigin checks if the request Origin is allowed for the given site
 func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Extract site_key from header first (preferred), then query
-		// Do NOT read from body to avoid consuming the request body
+		// Extract site_key from header first (preferred), then query/body. The
+		// JSON helper restores the body before downstream validation and binding.
 		siteKey := c.GetHeader("X-Chatio-Site-Key")
 		if siteKey == "" {
 			siteKey = c.Query("site_key")
+		}
+		if siteKey == "" {
+			siteKey, _ = readJSONBodyString(c, "site_key")
 		}
 
 		if siteKey == "" {

@@ -6,18 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pgvector/pgvector-go"
 
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/storage"
 )
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound                    = errors.New("not found")
+	ErrConversationNotAIControlled = errors.New("conversation is controlled by a human or closed")
+)
 
 type Repository struct {
 	db            *pgxpool.Pool
@@ -88,42 +89,11 @@ func (r *Repository) Migrate(ctx context.Context) error {
 			deleted_at TIMESTAMPTZ
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_conversation_cursor ON messages(conversation_id, created_at, id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_external_id ON messages(conversation_id, external_id) WHERE external_id IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to_message_id)`,
 		// Add unique constraint for assistant replies to ensure idempotency
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_messages_assistant_reply ON messages(reply_to_message_id) WHERE sender_type = 'assistant' AND reply_to_message_id IS NOT NULL`,
-		`CREATE TABLE IF NOT EXISTS faqs (
-			id TEXT PRIMARY KEY,
-			question TEXT NOT NULL,
-			answer TEXT NOT NULL,
-			keywords TEXT[] NOT NULL DEFAULT '{}',
-			enabled BOOLEAN NOT NULL DEFAULT true,
-			priority INT NOT NULL DEFAULT 0,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-			deleted_at TIMESTAMPTZ
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_faqs_enabled ON faqs(enabled)`,
-		`CREATE INDEX IF NOT EXISTS idx_faqs_keywords ON faqs USING GIN(keywords)`,
-		`CREATE TABLE IF NOT EXISTS api_logs (
-			id TEXT PRIMARY KEY,
-			conversation_id TEXT REFERENCES conversations(id),
-			message_id TEXT REFERENCES messages(id),
-			provider TEXT NOT NULL,
-			model TEXT NOT NULL,
-			status TEXT NOT NULL,
-			latency_ms INT NOT NULL DEFAULT 0,
-			input_tokens INT NOT NULL DEFAULT 0,
-			output_tokens INT NOT NULL DEFAULT 0,
-			request_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
-			response_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
-			error_code TEXT,
-			error_message TEXT,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_api_logs_conversation ON api_logs(conversation_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_api_logs_status ON api_logs(status)`,
-		`CREATE INDEX IF NOT EXISTS idx_api_logs_created ON api_logs(created_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS widget_settings (
 			id TEXT PRIMARY KEY,
 			site_key TEXT NOT NULL UNIQUE,
@@ -157,16 +127,6 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_ai_provider_settings_enabled ON ai_provider_settings(enabled)`,
 		`ALTER TABLE ai_provider_settings ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false`,
-		`CREATE TABLE IF NOT EXISTS conversation_summaries (
-			id TEXT PRIMARY KEY,
-			conversation_id TEXT NOT NULL UNIQUE REFERENCES conversations(id) ON DELETE CASCADE,
-			summary TEXT NOT NULL,
-			covered_until_message_id TEXT NOT NULL,
-			message_count INT NOT NULL DEFAULT 0,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_conversation_summaries_conversation ON conversation_summaries(conversation_id)`,
 		`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS assigned_to TEXT`,
 		`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS handoff_requested_at TIMESTAMPTZ`,
 		`ALTER TABLE conversations ADD COLUMN IF NOT EXISTS handoff_reason TEXT`,
@@ -182,33 +142,7 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_handoff_events_conversation ON handoff_events(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_handoff_events_status ON handoff_events(status)`,
-		`CREATE TABLE IF NOT EXISTS tickets (
-			id TEXT PRIMARY KEY,
-			ticket_number TEXT NOT NULL UNIQUE,
-			conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
-			title TEXT NOT NULL,
-			description TEXT NOT NULL DEFAULT '',
-			category TEXT NOT NULL,
-			priority TEXT NOT NULL DEFAULT 'normal',
-			status TEXT NOT NULL DEFAULT 'open',
-			created_by TEXT NOT NULL,
-			assigned_to TEXT,
-			assigned_at TIMESTAMPTZ,
-			resolved_at TIMESTAMPTZ,
-			resolved_by TEXT,
-			resolution TEXT NOT NULL DEFAULT '',
-			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status)`,
-		`CREATE INDEX IF NOT EXISTS idx_tickets_assigned ON tickets(assigned_to)`,
-		`CREATE INDEX IF NOT EXISTS idx_tickets_conversation ON tickets(conversation_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_tickets_created ON tickets(created_at DESC)`,
 		`CREATE EXTENSION IF NOT EXISTS vector`,
-		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding vector(768)`,
-		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_model TEXT`,
-		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_dimensions INT`,
-		`ALTER TABLE faqs ADD COLUMN IF NOT EXISTS embedding_updated_at TIMESTAMPTZ`,
 		// Knowledge base: documents are split into chunks, each chunk embedded
 		// for vector retrieval. The embedding column length (768) must match the
 		// configured embedder's Dimensions(); switching models requires altering
@@ -242,25 +176,6 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		// HNSW gives sub-linear vector search; cosine distance matches the
 		// <=> operator used by SearchKnowledgeByVector.
 		`CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_embedding ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)`,
-		// Agent memories: long-term memory extracted from conversations for
-		// context retrieval. Each memory is embedded for semantic search.
-		`CREATE TABLE IF NOT EXISTS agent_memories (
-			id TEXT PRIMARY KEY,
-			conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-			memory_type TEXT NOT NULL,
-			content TEXT NOT NULL,
-			importance FLOAT NOT NULL DEFAULT 0.5,
-			access_count INT NOT NULL DEFAULT 0,
-			last_accessed_at TIMESTAMPTZ,
-			embedding vector(768),
-			embedding_model TEXT,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_agent_memories_conversation ON agent_memories(conversation_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_agent_memories_type ON agent_memories(memory_type)`,
-		`CREATE INDEX IF NOT EXISTS idx_agent_memories_importance ON agent_memories(importance DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_agent_memories_embedding ON agent_memories USING hnsw (embedding vector_cosine_ops)`,
 	}
 
 	// Run all schema statements inside the transaction so a failure at
@@ -665,19 +580,29 @@ func (r *Repository) CreateAssistantReply(ctx context.Context, msg model.Message
 		return nil, fmt.Errorf("insert assistant reply: %w", err)
 	}
 
-	// Update conversation's last_message_at
-	// Only set status to 'open' if currently 'pending'
-	// Preserve 'human_active' and 'needs_human' to prevent AI from overwriting human intervention
-	_, err = tx.Exec(ctx, `
+	// Keep the state check in the same transaction as the insert. If an admin
+	// took over while the model was generating, the zero-row result rolls the
+	// assistant insert back instead of publishing a late AI reply. needs_human
+	// remains eligible so the agent can send its handoff explanation without
+	// clearing the handoff request.
+	var conversationStatus string
+	err = tx.QueryRow(ctx, `
 		UPDATE conversations
 		SET status = CASE
-			WHEN status = 'pending' THEN 'open'
+			WHEN status = $3 THEN $4
 			ELSE status
 		END,
 		last_message_at = $1,
 		updated_at = $1
-		WHERE id = $2
-	`, created.CreatedAt, created.ConversationID)
+		WHERE id = $2 AND status NOT IN ($5, $6)
+		RETURNING status
+	`, created.CreatedAt, created.ConversationID,
+		model.ConversationStatusPending, model.ConversationStatusOpen,
+		model.ConversationStatusHumanActive, model.ConversationStatusClosed,
+	).Scan(&conversationStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrConversationNotAIControlled
+	}
 	if err != nil {
 		return nil, fmt.Errorf("update conversation: %w", err)
 	}
@@ -786,50 +711,59 @@ func (r *Repository) AssistantReplyExists(ctx context.Context, userMessageID str
 }
 
 func (r *Repository) ListMessages(ctx context.Context, conversationID string, afterID string, limit int) ([]model.Message, error) {
+	items, _, err := r.ListMessagesPage(ctx, conversationID, afterID, "", limit)
+	return items, err
+}
+
+// ListMessagesPage returns a stable page ordered from oldest to newest.
+// afterID is used by SSE reconnect to fetch newer messages; beforeID is used by
+// conversation history to fetch the page immediately preceding the cursor.
+// At most one cursor may be provided.
+func (r *Repository) ListMessagesPage(ctx context.Context, conversationID, afterID, beforeID string, limit int) ([]model.Message, bool, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	if afterID != "" && beforeID != "" {
+		return nil, false, errors.New("after_id and before_id are mutually exclusive")
 	}
 
 	args := []any{conversationID}
 	where := "conversation_id = $1 AND deleted_at IS NULL"
+	descendingWindow := false
 
-	// Use (created_at, id) composite cursor for stable pagination
 	if afterID != "" {
 		args = append(args, afterID)
 		where += fmt.Sprintf(` AND (created_at, id) > (
-			SELECT created_at, id FROM messages WHERE id = $%d
+			SELECT created_at, id FROM messages
+			WHERE id = $%d AND conversation_id = $1 AND deleted_at IS NULL
 		)`, len(args))
-		args = append(args, limit)
-
-		// Paginated query: continue from cursor in ascending order
-		rows, err := r.db.Query(ctx, fmt.Sprintf(`
-			SELECT id, conversation_id, sender_type, content, status, external_id,
-				reply_to_message_id, metadata, created_at, updated_at
-			FROM messages
-			WHERE %s
-			ORDER BY created_at ASC, id ASC
-			LIMIT $%d
-		`, where, len(args)), args...)
-		if err != nil {
-			return nil, err
+	} else {
+		descendingWindow = true
+		if beforeID != "" {
+			args = append(args, beforeID)
+			where += fmt.Sprintf(` AND (created_at, id) < (
+				SELECT created_at, id FROM messages
+				WHERE id = $%d AND conversation_id = $1 AND deleted_at IS NULL
+			)`, len(args))
 		}
-		defer rows.Close()
-
-		items := []model.Message{}
-		for rows.Next() {
-			item, err := scanMessage(rows)
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, *item)
-		}
-		return items, rows.Err()
 	}
 
-	// No cursor: fetch the latest N messages in descending order, then reverse
-	// so the client gets newest messages first, in natural conversation order.
-	args = append(args, limit)
-	rows, err := r.db.Query(ctx, fmt.Sprintf(`
+	// Fetch one extra row to compute has_more exactly. Initial and before pages
+	// take the nearest rows in descending order, then the outer query restores
+	// natural conversation order.
+	args = append(args, limit+1)
+	limitArg := len(args)
+	order := "ORDER BY created_at ASC, id ASC"
+	query := fmt.Sprintf(`
+		SELECT id, conversation_id, sender_type, content, status, external_id,
+			reply_to_message_id, metadata, created_at, updated_at
+		FROM messages
+		WHERE %s
+		%s
+		LIMIT $%d
+	`, where, order, limitArg)
+	if descendingWindow {
+		query = fmt.Sprintf(`
 		SELECT id, conversation_id, sender_type, content, status, external_id,
 			reply_to_message_id, metadata, created_at, updated_at
 		FROM (
@@ -840,9 +774,12 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, af
 			LIMIT $%d
 		) subq
 		ORDER BY created_at ASC, id ASC
-	`, where, len(args)), args...)
+	`, where, limitArg)
+	}
+
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
 
@@ -850,11 +787,24 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, af
 	for rows.Next() {
 		item, err := scanMessage(rows)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		items = append(items, *item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+
+	hasMore := len(items) > limit
+	if hasMore {
+		if descendingWindow {
+			// The extra row is the oldest row in the returned ascending slice.
+			items = items[1:]
+		} else {
+			items = items[:limit]
+		}
+	}
+	return items, hasMore, nil
 }
 
 func (r *Repository) ListRecentMessages(ctx context.Context, conversationID string, limit int) ([]model.Message, error) {
@@ -889,225 +839,6 @@ func (r *Repository) ListRecentMessages(ctx context.Context, conversationID stri
 		items = append(items, *item)
 	}
 	return items, rows.Err()
-}
-
-func (r *Repository) CreateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
-	if faq.ID == "" {
-		faq.ID = NewID()
-	}
-	row := r.db.QueryRow(ctx, `
-		INSERT INTO faqs (id, question, answer, keywords, enabled, priority)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, question, answer, keywords, enabled, priority, created_at, updated_at
-	`, faq.ID, faq.Question, faq.Answer, faq.Keywords, faq.Enabled, faq.Priority)
-	return scanFAQ(row)
-}
-
-func (r *Repository) UpdateFAQ(ctx context.Context, faq model.FAQ) (*model.FAQ, error) {
-	row := r.db.QueryRow(ctx, `
-		UPDATE faqs
-		SET question = $2, answer = $3, keywords = $4, enabled = $5, priority = $6, updated_at = now()
-		WHERE id = $1 AND deleted_at IS NULL
-		RETURNING id, question, answer, keywords, enabled, priority, created_at, updated_at
-	`, faq.ID, faq.Question, faq.Answer, faq.Keywords, faq.Enabled, faq.Priority)
-	return scanFAQ(row)
-}
-
-func (r *Repository) DeleteFAQ(ctx context.Context, faqID string) error {
-	_, err := r.db.Exec(ctx, `
-		UPDATE faqs
-		SET deleted_at = now(), updated_at = now()
-		WHERE id = $1 AND deleted_at IS NULL
-	`, faqID)
-	return err
-}
-
-func (r *Repository) ListFAQs(ctx context.Context, page int, pageSize int, keyword string, enabled *bool) ([]model.FAQ, int, error) {
-	page, pageSize = normalizePage(page, pageSize)
-	offset := (page - 1) * pageSize
-	where := []string{"deleted_at IS NULL"}
-	args := []any{}
-	if keyword != "" {
-		args = append(args, "%"+keyword+"%")
-		where = append(where, fmt.Sprintf("(question ILIKE $%d OR answer ILIKE $%d)", len(args), len(args)))
-	}
-	if enabled != nil {
-		args = append(args, *enabled)
-		where = append(where, fmt.Sprintf("enabled = $%d", len(args)))
-	}
-	whereSQL := strings.Join(where, " AND ")
-
-	var total int
-	if err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM faqs WHERE "+whereSQL, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-
-	args = append(args, pageSize, offset)
-	rows, err := r.db.Query(ctx, fmt.Sprintf(`
-		SELECT id, question, answer, keywords, enabled, priority, created_at, updated_at
-		FROM faqs
-		WHERE %s
-		ORDER BY priority DESC, updated_at DESC
-		LIMIT $%d OFFSET $%d
-	`, whereSQL, len(args)-1, len(args)), args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-
-	items := []model.FAQ{}
-	for rows.Next() {
-		item, err := scanFAQ(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		items = append(items, *item)
-	}
-	return items, total, rows.Err()
-}
-
-func (r *Repository) SearchFAQs(ctx context.Context, query string, limit int) ([]model.FAQ, error) {
-	if limit <= 0 {
-		limit = 3
-	}
-	like := "%" + query + "%"
-	rows, err := r.db.Query(ctx, `
-		SELECT id, question, answer, keywords, enabled, priority, created_at, updated_at
-		FROM faqs
-		WHERE enabled = true
-			AND deleted_at IS NULL
-			AND (
-				question ILIKE $1
-				OR answer ILIKE $1
-				OR EXISTS (
-					SELECT 1
-					FROM unnest(keywords) keyword
-					WHERE keyword <> ''
-						AND ($2 ILIKE '%' || keyword || '%' OR keyword ILIKE $1)
-				)
-			)
-		ORDER BY priority DESC, updated_at DESC
-		LIMIT $3
-	`, like, query, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	items := []model.FAQ{}
-	for rows.Next() {
-		item, err := scanFAQ(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, *item)
-	}
-	return items, rows.Err()
-}
-
-func (r *Repository) SearchFAQsByVector(ctx context.Context, embedding []float32, limit int) ([]model.FAQ, error) {
-	if limit <= 0 {
-		limit = 3
-	}
-	vec := pgvector.NewVector(embedding)
-	rows, err := r.db.Query(ctx, `
-		SELECT id, question, answer, keywords, enabled, priority, created_at, updated_at
-		FROM faqs
-		WHERE enabled = true
-			AND deleted_at IS NULL
-			AND embedding IS NOT NULL
-		ORDER BY embedding <=> $1
-		LIMIT $2
-	`, vec, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	items := []model.FAQ{}
-	for rows.Next() {
-		item, err := scanFAQ(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, *item)
-	}
-	return items, rows.Err()
-}
-
-func (r *Repository) UpdateFAQEmbedding(ctx context.Context, faqID string, embedding []float32, model string, dimensions int) error {
-	vec := pgvector.NewVector(embedding)
-	_, err := r.db.Exec(ctx, `
-		UPDATE faqs
-		SET embedding = $1,
-		    embedding_model = $2,
-		    embedding_dimensions = $3,
-		    embedding_updated_at = now()
-		WHERE id = $4
-	`, vec, model, dimensions, faqID)
-	return err
-}
-
-func (r *Repository) CreateAPILog(ctx context.Context, log model.APILog) (*model.APILog, error) {
-	if log.ID == "" {
-		log.ID = NewID()
-	}
-	row := r.db.QueryRow(ctx, `
-		INSERT INTO api_logs (
-			id, conversation_id, message_id, provider, model, status,
-			latency_ms, input_tokens, output_tokens, error_code, error_message
-		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		RETURNING id, conversation_id, message_id, provider, model, status,
-			latency_ms, input_tokens, output_tokens, error_code, error_message, created_at
-	`, log.ID, log.ConversationID, log.MessageID, log.Provider, log.Model, log.Status,
-		log.LatencyMS, log.InputTokens, log.OutputTokens, log.ErrorCode, log.ErrorMessage)
-	return scanAPILog(row)
-}
-
-func (r *Repository) ListAPILogs(ctx context.Context, page int, pageSize int, conversationID string, status string) ([]model.APILog, int, error) {
-	page, pageSize = normalizePage(page, pageSize)
-	offset := (page - 1) * pageSize
-	where := []string{"1=1"}
-	args := []any{}
-	if conversationID != "" {
-		args = append(args, conversationID)
-		where = append(where, fmt.Sprintf("conversation_id = $%d", len(args)))
-	}
-	if status != "" {
-		args = append(args, status)
-		where = append(where, fmt.Sprintf("status = $%d", len(args)))
-	}
-	whereSQL := strings.Join(where, " AND ")
-
-	var total int
-	if err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM api_logs WHERE "+whereSQL, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-
-	args = append(args, pageSize, offset)
-	rows, err := r.db.Query(ctx, fmt.Sprintf(`
-		SELECT id, conversation_id, message_id, provider, model, status,
-			latency_ms, input_tokens, output_tokens, error_code, error_message, created_at
-		FROM api_logs
-		WHERE %s
-		ORDER BY created_at DESC
-		LIMIT $%d OFFSET $%d
-	`, whereSQL, len(args)-1, len(args)), args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-
-	items := []model.APILog{}
-	for rows.Next() {
-		item, err := scanAPILog(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		items = append(items, *item)
-	}
-	return items, total, rows.Err()
 }
 
 func (r *Repository) GetAIProviderSettings(ctx context.Context) (*model.AIProviderSettings, error) {
@@ -1267,18 +998,6 @@ func scanMessage(row pgx.Row) (*model.Message, error) {
 	return &item, nil
 }
 
-func scanFAQ(row pgx.Row) (*model.FAQ, error) {
-	var item model.FAQ
-	err := row.Scan(&item.ID, &item.Question, &item.Answer, &item.Keywords, &item.Enabled, &item.Priority, &item.CreatedAt, &item.UpdatedAt)
-	return &item, err
-}
-
-func scanAPILog(row pgx.Row) (*model.APILog, error) {
-	var item model.APILog
-	err := row.Scan(&item.ID, &item.ConversationID, &item.MessageID, &item.Provider, &item.Model, &item.Status, &item.LatencyMS, &item.InputTokens, &item.OutputTokens, &item.ErrorCode, &item.ErrorMessage, &item.CreatedAt)
-	return &item, err
-}
-
 func scanWidgetSettings(row pgx.Row) (*model.WidgetSettings, error) {
 	var item model.WidgetSettings
 	var appearanceJSON []byte
@@ -1391,181 +1110,6 @@ func conversationStatusAfterMessage(senderType string) string {
 		return model.ConversationStatusPending
 	}
 	return model.ConversationStatusOpen
-}
-
-func (r *Repository) CreateTicket(ctx context.Context, ticket model.Ticket) (*model.Ticket, error) {
-	if ticket.ID == "" {
-		ticket.ID = NewID()
-	}
-	if ticket.TicketNumber == "" {
-		ticket.TicketNumber = generateTicketNumber()
-	}
-	row := r.db.QueryRow(ctx, `
-		INSERT INTO tickets (
-			id, ticket_number, conversation_id, title, description,
-			category, priority, status, created_by, assigned_to
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		RETURNING id, ticket_number, conversation_id, title, description,
-			category, priority, status, created_by, assigned_to, assigned_at,
-			resolved_at, resolved_by, resolution, created_at, updated_at
-	`, ticket.ID, ticket.TicketNumber, ticket.ConversationID, ticket.Title,
-		ticket.Description, ticket.Category, ticket.Priority, ticket.Status,
-		ticket.CreatedBy, ticket.AssignedTo)
-	return scanTicket(row)
-}
-
-func (r *Repository) GetTicket(ctx context.Context, id string) (*model.Ticket, error) {
-	row := r.db.QueryRow(ctx, `
-		SELECT id, ticket_number, conversation_id, title, description,
-			category, priority, status, created_by, assigned_to, assigned_at,
-			resolved_at, resolved_by, resolution, created_at, updated_at
-		FROM tickets
-		WHERE id = $1
-	`, id)
-	return scanTicket(row)
-}
-
-func (r *Repository) ListTickets(ctx context.Context, page int, pageSize int, status string, assignedTo string) ([]model.Ticket, int, error) {
-	page, pageSize = normalizePage(page, pageSize)
-	offset := (page - 1) * pageSize
-	where := []string{"1=1"}
-	args := []interface{}{}
-	argIdx := 1
-
-	if status != "" {
-		where = append(where, fmt.Sprintf("status = $%d", argIdx))
-		args = append(args, status)
-		argIdx++
-	}
-	if assignedTo != "" {
-		where = append(where, fmt.Sprintf("assigned_to = $%d", argIdx))
-		args = append(args, assignedTo)
-		argIdx++
-	}
-
-	whereClause := strings.Join(where, " AND ")
-
-	var total int
-	err := r.db.QueryRow(ctx, fmt.Sprintf("SELECT COUNT(*) FROM tickets WHERE %s", whereClause), args...).Scan(&total)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	args = append(args, pageSize, offset)
-	rows, err := r.db.Query(ctx, fmt.Sprintf(`
-		SELECT id, ticket_number, conversation_id, title, description,
-			category, priority, status, created_by, assigned_to, assigned_at,
-			resolved_at, resolved_by, resolution, created_at, updated_at
-		FROM tickets
-		WHERE %s
-		ORDER BY created_at DESC
-		LIMIT $%d OFFSET $%d
-	`, whereClause, argIdx, argIdx+1), args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-
-	var items []model.Ticket
-	for rows.Next() {
-		item, err := scanTicket(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		items = append(items, *item)
-	}
-	return items, total, rows.Err()
-}
-
-// allowedTicketColumns is the whitelist of columns UpdateTicket may set.
-// UpdateTicket takes a map whose keys become SQL column names; without this
-// allowlist any caller passing user-controlled keys would open a SQL injection
-// even though values stay parameterized.
-var allowedTicketColumns = map[string]bool{
-	"title":       true,
-	"description": true,
-	"category":    true,
-	"priority":    true,
-	"status":      true,
-	"assigned_to": true,
-	"assigned_at": true,
-	"resolved_at": true,
-	"resolved_by": true,
-	"resolution":  true,
-}
-
-func (r *Repository) UpdateTicket(ctx context.Context, id string, updates map[string]interface{}) (*model.Ticket, error) {
-	sets := []string{"updated_at = now()"}
-	args := []interface{}{}
-	argIdx := 1
-
-	for k, v := range updates {
-		if !allowedTicketColumns[k] {
-			return nil, fmt.Errorf("update ticket: unknown column %q", k)
-		}
-		sets = append(sets, fmt.Sprintf("%s = $%d", k, argIdx))
-		args = append(args, v)
-		argIdx++
-	}
-	args = append(args, id)
-
-	row := r.db.QueryRow(ctx, fmt.Sprintf(`
-		UPDATE tickets SET %s
-		WHERE id = $%d
-		RETURNING id, ticket_number, conversation_id, title, description,
-			category, priority, status, created_by, assigned_to, assigned_at,
-			resolved_at, resolved_by, resolution, created_at, updated_at
-	`, strings.Join(sets, ", "), argIdx), args...)
-	return scanTicket(row)
-}
-
-func scanTicket(row interface{ Scan(...interface{}) error }) (*model.Ticket, error) {
-	var t model.Ticket
-	err := row.Scan(&t.ID, &t.TicketNumber, &t.ConversationID, &t.Title, &t.Description,
-		&t.Category, &t.Priority, &t.Status, &t.CreatedBy, &t.AssignedTo, &t.AssignedAt,
-		&t.ResolvedAt, &t.ResolvedBy, &t.Resolution, &t.CreatedAt, &t.UpdatedAt)
-	return &t, err
-}
-
-func generateTicketNumber() string {
-	now := time.Now()
-	// Date prefix keeps ticket numbers human-sortable; a UUID suffix removes the
-	// same-second collision the old Unix%100000 scheme had (the UNIQUE constraint
-	// used to turn that into a create failure under concurrency).
-	return fmt.Sprintf("T%04d%02d%02d%s", now.Year(), int(now.Month()), now.Day(), uuid.NewString()[:8])
-}
-
-func (r *Repository) GetConversationSummary(ctx context.Context, conversationID string) (*model.ConversationSummary, error) {
-	row := r.db.QueryRow(ctx, `
-		SELECT id, conversation_id, summary, covered_until_message_id, message_count, created_at, updated_at
-		FROM conversation_summaries
-		WHERE conversation_id = $1
-		ORDER BY created_at DESC
-		LIMIT 1
-	`, conversationID)
-
-	var item model.ConversationSummary
-	err := row.Scan(&item.ID, &item.ConversationID, &item.Summary, &item.CoveredUntilMessageID, &item.MessageCount, &item.CreatedAt, &item.UpdatedAt)
-	if err != nil {
-		return nil, err
-	}
-	return &item, nil
-}
-
-func (r *Repository) SaveConversationSummary(ctx context.Context, summary model.ConversationSummary) error {
-	if summary.ID == "" {
-		summary.ID = NewID()
-	}
-	_, err := r.db.Exec(ctx, `
-		INSERT INTO conversation_summaries (id, conversation_id, summary, covered_until_message_id, message_count, updated_at)
-		VALUES ($1, $2, $3, $4, $5, now())
-		ON CONFLICT (conversation_id) DO UPDATE SET
-			summary = EXCLUDED.summary,
-			covered_until_message_id = EXCLUDED.covered_until_message_id,
-			message_count = EXCLUDED.message_count,
-			updated_at = now()
-	`, summary.ID, summary.ConversationID, summary.Summary, summary.CoveredUntilMessageID, summary.MessageCount)
-	return err
 }
 
 func (r *Repository) UpdateConversationHandoff(ctx context.Context, conversationID string, reason string) error {

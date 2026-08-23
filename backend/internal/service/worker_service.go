@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand"
@@ -274,6 +275,14 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			ReplyToMessageID: &replyTo,
 			ReasoningTrace:   convertAgentTrace(result.ReasoningTrace),
 		})
+		if errors.Is(createErr, repository.ErrConversationNotAIControlled) {
+			slog.Info("ai reply discarded because conversation left ai control",
+				"task_id", task.TaskID,
+				"conversation_id", task.ConversationID,
+				"message_id", task.MessageID,
+			)
+			return nil
+		}
 		if createErr != nil {
 			return createErr
 		}
@@ -363,6 +372,13 @@ func (s *WorkerService) createFallbackReply(ctx context.Context, messageID strin
 		Status:           model.MessageStatusFailed,
 		ReplyToMessageID: &replyTo,
 	})
+	if errors.Is(err, repository.ErrConversationNotAIControlled) {
+		slog.Info("ai fallback discarded because conversation left ai control",
+			"conversation_id", conversationID,
+			"message_id", messageID,
+		)
+		return nil
+	}
 	if err != nil {
 		slog.Error("create ai fallback reply failed",
 			"conversation_id", conversationID,

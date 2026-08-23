@@ -33,12 +33,21 @@ func (h *AdminHandler) ListConversations(c *gin.Context) {
 }
 
 func (h *AdminHandler) ListConversationMessages(c *gin.Context) {
-	items, err := h.admin.ListMessages(c.Request.Context(), c.Param("conversation_id"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	items, hasMore, err := h.admin.ListMessages(c.Request.Context(), c.Param("conversation_id"), c.Query("before_id"), limit)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	respondOK(c, gin.H{"items": items})
+	nextCursor := ""
+	if hasMore && len(items) > 0 {
+		nextCursor = items[0].ID
+	}
+	respondOK(c, gin.H{
+		"items":       items,
+		"has_more":    hasMore,
+		"next_cursor": nextCursor,
+	})
 }
 
 type updateConversationRequest struct {
