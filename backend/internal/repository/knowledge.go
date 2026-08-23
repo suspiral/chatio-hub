@@ -175,7 +175,7 @@ func (r *Repository) SearchKnowledgeByVector(ctx context.Context, queryVec []flo
 		FROM knowledge_chunks c
 		JOIN documents d ON d.id = c.document_id
 		WHERE c.embedding IS NOT NULL
-			AND d.status = 'indexed'
+			AND d.status IN ('indexed', 'failed')
 			AND (c.embedding <=> $1) <= $2
 		ORDER BY c.embedding <=> $1
 		LIMIT $3
@@ -227,7 +227,7 @@ func (r *Repository) SearchKnowledgeByKeyword(ctx context.Context, query string,
 			FROM knowledge_chunks c
 			JOIN documents d ON d.id = c.document_id
 			CROSS JOIN terms t
-			WHERE d.status = 'indexed'
+			WHERE d.status IN ('indexed', 'failed')
 			GROUP BY c.document_id, d.title, c.heading_path, c.chunk_index, c.content
 		)
 		SELECT document_id, title, heading_path, chunk_index, content, lexical_score
