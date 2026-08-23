@@ -77,9 +77,9 @@ export type AIProviderSettings = {
   base_url: string;
   model: string;
   timeout_seconds: number;
-  max_retries: number;
-  api_key_encrypted: boolean;
-  is_active: boolean;
+  enabled: boolean;
+  is_default: boolean;
+  has_api_key: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -162,12 +162,22 @@ export const api = {
 
   // AI Provider Settings
   listAIProviderSettings: (token: string) =>
-    request<{ items: Array<{ id: string; provider: string; model: string; is_active: boolean }> }>(
+    request<AIProviderSettings[]>(
       "/api/admin/ai-provider-settings",
       { headers: adminHeaders(token) }
     ),
-  updateAIProviderSettings: (token: string, payload: { provider: string; model: string; api_key: string; is_active: boolean }) =>
-    request<{ id: string; provider: string; model: string; is_active: boolean }>("/api/admin/ai-provider-settings", {
+  updateAIProviderSettings: (token: string, payload: {
+    id?: string;
+    name: string;
+    provider_type: string;
+    base_url?: string;
+    model: string;
+    api_key?: string;
+    timeout_seconds?: number;
+    enabled: boolean;
+    is_default?: boolean;
+  }) =>
+    request<AIProviderSettings>("/api/admin/ai-provider-settings", {
       method: "PUT",
       headers: adminHeaders(token),
       body: JSON.stringify(payload),
@@ -177,7 +187,13 @@ export const api = {
       method: "DELETE",
       headers: adminHeaders(token),
     }),
-  testAIProvider: (token: string, payload: { provider: string; model: string; api_key: string; base_url?: string }) =>
+  testAIProvider: (token: string, payload: {
+    id?: string;
+    provider_type: string;
+    base_url?: string;
+    model: string;
+    api_key?: string;
+  }) =>
     request<{ success: boolean; message: string; test_message?: string }>("/api/admin/ai-provider-settings/test", {
       method: "POST",
       headers: adminHeaders(token),
