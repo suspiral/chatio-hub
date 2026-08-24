@@ -1,261 +1,247 @@
 # ChatioHub
 
-**AI-powered customer support platform with hybrid RAG retrieval and real-time messaging.**
+面向网站接入场景的 AI 客服与知识库系统。项目使用 Go 和 React 实现可嵌入式客服 Widget、异步 Agent、Hybrid RAG、人工接管与实时消息推送，重点展示一条完整、可运行的全栈 AI 应用链路。
 
-Open-source customer service system built with Go + React, featuring tool-augmented agents, knowledge-based RAG, multi-provider AI integration, and SSE-driven conversations.
+- 在线演示：[chatiohub.com](https://chatiohub.com)
+- 开源仓库：[github.com/suuuuuu-1/chatio-hub](https://github.com/suuuuuu-1/chatio-hub)
+- 开源协议：[MIT](LICENSE)
 
-> This is a portfolio-focused full-stack project demonstrating asynchronous workers, hybrid retrieval, transactional writes, real-time delivery, and explicit public/admin data boundaries.
+## 核心能力
 
----
+- **可嵌入 Widget**：通过一段原生 JavaScript 接入网站，使用 Shadow DOM 隔离宿主页面样式。
+- **Agent 工具调用**：支持知识库检索与人工接管工具，并通过调用次数和重复调用检测避免失控循环。
+- **Hybrid RAG**：组合 pgvector 向量召回与中文关键词召回，使用 RRF 融合排序并保留来源信息。
+- **异步任务处理**：Redis Stream 承载 AI 回复任务，使用 Consumer Group、Pending 回收和幂等检查处理异常重试。
+- **实时消息推送**：浏览器通过 SSE 接收会话级事件，支持断线重连、`Last-Event-ID` 补拉和轮询降级。
+- **多模型接入**：支持 OpenAI 兼容接口、Anthropic、Gemini 和本地 Mock Provider，Embedding 支持 DashScope、OpenAI 与 Jina。
+- **轨迹权限隔离**：管理员查看完整执行轨迹，访客 Widget 只接收脱敏后的处理进度。
+- **人工接管**：通过明确的会话状态控制 AI 与人工客服之间的切换。
 
-## Features
+## 系统架构
 
-- **Embeddable Widget**: Vanilla JS widget (1 script tag) with shadow DOM isolation, multiple launcher styles, and responsive layouts
-- **Tool-Augmented Agent**: Multi-turn loop with `knowledge_search` and `request_human_handoff` tools, protected against infinite loops with `maxToolCalls`
-- **Hybrid RAG Retrieval**: Vector search (pgvector) + weighted n-gram/keyword matching (`ILIKE`), fused with RRF (Reciprocal Rank Fusion), with provenance for citations
-- **Multi-Provider AI**: Runtime-selectable OpenAI-compatible, Anthropic, DeepSeek, Gemini, mock, and custom provider configurations
-- **Real-Time Messaging**: Authenticated visitor/admin SSE, Redis Pub/Sub broadcast, Last-Event-ID replay, exponential backoff, and polling fallback
-- **Human Handoff**: State-machine-driven (open → pending → needs_human → human_active → closed), AI failures trigger automatic escalation
-- **Asynchronous AI Worker**: Redis Stream consumer group with pending-task recovery and idempotent assistant replies
-- **Execution Tracing**: Full reasoning traces for admin review, sanitized processing steps for public widget
-- **Security**: AES-256-GCM encryption for stored API keys, input validation, production CORS checks, message ownership validation, and trace sanitization
+```mermaid
+flowchart LR
+    C["Widget / 管理后台"]
+    A["Go API<br/>HTTP + SSE"]
+    R["Redis<br/>Stream + Pub/Sub"]
+    W["AI Worker<br/>Agent + Hybrid RAG"]
+    D[("PostgreSQL<br/>业务数据 + pgvector")]
+    P["AI / Embedding<br/>Provider"]
 
----
-
-## Architecture
-
-```
-┌─────────────┐ SSE(visitor_id)  ┌─────────────┐ SSE(admin token)  ┌─────────────┐
-│   Visitor   │ ◄──────────────── │   Server    │ ────────────────► │    Admin    │
-│  widget.js  │      HTTP          │    (Go)     │       HTTP         │   Console   │
-└─────────────┘                    └──────┬──────┘                    └─────────────┘
-                                          │
-                  ┌───────────────────────┼──────────────────────┐
-                  │ Write (TX)             │ XADD Task            │ Pub/Sub
-                  ▼                        ▼                      ▼
-            ┌──────────┐            ┌────────────┐         ┌────────────┐
-            │PostgreSQL│            │Redis Stream│         │Redis Pub/Sub│
-            │ +pgvector│            │ (Job Queue) │         │ (Broadcast)│
-            └──────────┘            └──────┬─────┘         └────────────┘
-                 ▲                         │ XReadGroup           ▲
-                 │ Chunk + Embed           ▼                      │ Publish
-                 │                  ┌──────────┐                  │
-                 └──────────────────│  Worker  │───Generate───────┘
-                                    │  (Go AI) │
-                                    └────┬─────┘
-                                         ▼
-                                  ┌──────────────┐
-                                  │ Configured AI│
-                                  │   Provider   │
-                                  └──────────────┘
+    C -->|请求| A
+    A -->|实时推送| C
+    A <-->|读写| D
+    A -->|提交任务| R
+    R -->|消费任务| W
+    W <-->|检索 / 保存| D
+    W -->|模型调用| P
+    W -->|发布结果| R
+    R -->|消息事件| A
 ```
 
-**Why Two Redis Patterns?**
-- **Stream** (server → worker): At-least-once job delivery with consumer-group ACK, pending-task reclaim, and idempotent assistant-message checks
-- **Pub/Sub** (worker → server): Event broadcast, all server instances receive, each filters by conversation and pushes to its local SSE subscribers
+核心链路：
 
----
+1. API 将访客消息写入 PostgreSQL，并向 Redis Stream 提交 AI 任务。
+2. Worker 消费任务，执行 Agent、知识检索和模型调用，再保存回复。
+3. Worker 通过 Redis Pub/Sub 发布结果，API 仅向对应会话的本机订阅者发送 SSE 事件。
 
-## Tech Stack
+PostgreSQL 是消息和任务结果的最终数据源。Redis Stream 负责可靠的异步任务交付，Pub/Sub 只负责实时事件通知；客户端断线后可根据 `Last-Event-ID` 从数据库补拉遗漏消息。
 
-| Layer | Technology |
-|-------|-----------|
-| **Backend** | Go 1.21+, Gin (HTTP framework), pgx (PostgreSQL driver), go-redis |
-| **Frontend** | React 19, TypeScript, TailwindCSS, Vite |
-| **Widget** | Vanilla JS (framework-free, shadow DOM) |
-| **Database** | PostgreSQL 16 with pgvector extension |
-| **Queue & Events** | Redis 7 (Stream + Pub/Sub) |
-| **Vector Search** | pgvector with HNSW index (cosine distance) |
-| **Reverse Proxy** | Nginx (TLS termination and API/frontend proxying) |
-| **AI Providers** | OpenAI, Anthropic, DeepSeek, Gemini, custom endpoints |
-| **Embedding** | DashScope (Alibaba Cloud), OpenAI, Jina, custom |
+## 技术栈
 
----
+| 模块 | 技术 |
+| --- | --- |
+| 后端 | Go 1.25、Gin、pgx、go-redis |
+| 前端 | React 19、TypeScript、Tailwind CSS、Vite |
+| Widget | 原生 JavaScript、Shadow DOM |
+| 数据库 | PostgreSQL 16、pgvector、HNSW |
+| 队列与事件 | Redis 7 Stream、Redis Pub/Sub |
+| 实时通信 | SSE（Fetch + ReadableStream） |
+| 部署 | Docker Compose、Nginx |
 
-## Key Design Decisions
+## 快速启动
 
-| Decision | Rationale |
-|----------|-----------|
-| **Real agent loop, not fixed 2-turn** | Tool results may trigger new tool calls; `maxToolCalls=3` prevents infinite loops |
-| **SSE for server push** | The browser sends messages over HTTP and receives conversation-scoped events over authenticated SSE; Last-Event-ID replays missed database rows |
-| **Redis Stream + Pub/Sub separation** | Stream retains unacknowledged tasks for reclaim; Pub/Sub fans completed messages out to every API instance |
-| **Hybrid RAG + RRF fusion** | Vector search (pgvector) finds semantic matches, keyword search (n-gram + ILIKE) finds exact terms; RRF ranks chunks matching both higher |
-| **Chunk splitting with overlap** | Prevents context loss at split boundaries; both sides embed complete semantic units |
-| **Message insert + conversation update in TX** | Crashes don't leave "message exists but conversation state stale" inconsistencies |
-| **Production config validation** | `APP_ENV=production` enforces non-default `ADMIN_TOKEN` / `ENCRYPTION_KEY` / CORS; fails fast at startup |
-| **Fetch-based SSE authentication** | Fetch + ReadableStream allows `site_key`, `visitor_id`, and admin token headers without putting credentials in URLs |
-| **Sanitized traces for widget** | Full reasoning traces exposed to admin only; widget receives high-level processing steps without internal logic |
+### 环境要求
 
----
+- Docker
+- Docker Compose
 
-## Quick Start
+本地源码开发还需要 Go 1.25+ 和 Node.js 18+。
 
-### Prerequisites
-- Docker & Docker Compose
-- (Local dev) Go 1.21+ / Node.js 18+
+### 1. 获取代码
 
-### One-Command Launch
+```bash
+git clone https://github.com/suuuuuu-1/chatio-hub.git
+cd chatio-hub
+cp .env.example .env
+```
+
+Windows PowerShell 可使用：
+
+```powershell
+Copy-Item .env.example .env
+```
+
+### 2. 启动服务
 
 ```bash
 docker compose up -d --build
 ```
 
-Starts: Backend (8080) / Worker / Frontend (5173) / PostgreSQL / Redis. PostgreSQL and Redis are internal Compose services and are not published to the host.
+启动后可访问：
 
-### Access
+- 首页：<http://localhost:5173>
+- 管理后台：<http://localhost:5173/admin>
+- Widget Lab：<http://localhost:5173/lab/widget>
+- RAG Playground：<http://localhost:5173/lab/rag>
+- 健康检查：<http://localhost:8080/api/system/health>
 
-- **Admin Console**: http://localhost:5173/admin (development token: `dev-admin-token`)
-- **Widget Lab**: http://localhost:5173/lab/widget (live widget sandbox)
-- **RAG Playground**: http://localhost:5173/lab/rag (test hybrid retrieval)
-- **Health Check**: `curl http://localhost:8080/api/system/health`
+开发环境默认管理员 Token 为 `dev-admin-token`，仅用于本地运行。生产环境必须在 `.env` 中更换 `ADMIN_TOKEN`、`ENCRYPTION_KEY`、数据库密码并限制 `CORS_ALLOWED_ORIGINS`。
 
-### Configure AI Provider
+### 3. 配置模型
 
-Admin → AI Providers → Add (OpenAI / Anthropic / DeepSeek), enter API key, set as default. Dev mode includes a Mock provider for testing without keys.
+进入“管理后台 → AI Providers”，添加模型配置并设为默认 Provider。项目自带 Mock Provider，可在没有真实 API Key 时验证完整消息链路。
 
-### Configure Embedding (RAG)
+知识库向量化通过 `.env` 配置：
 
-Set in `.env` or `docker-compose.yml`:
 ```env
-EMBEDDING_PROVIDER=dashscope     # dashscope | openai | jina
-DASHSCOPE_API_KEY=<your-api-key>
+EMBEDDING_PROVIDER=dashscope
+DASHSCOPE_API_KEY=your-api-key
 EMBEDDING_MODEL=text-embedding-v4
+EMBEDDING_DIMENSIONS=768
 ```
 
-### Upload Knowledge Base
+修改配置后重新启动服务：
 
-Admin → Knowledge → Upload Document → Markdown file → Auto chunk + index.
-
----
-
-## Project Structure
-
+```bash
+docker compose up -d --build
 ```
+
+### 4. 导入知识库
+
+进入“管理后台 → Knowledge”上传 Markdown 文档。系统会完成结构化切分、Embedding 和 pgvector 索引，可在 RAG Playground 中直接测试检索结果。
+
+## 关键设计
+
+### Redis Stream 与 Pub/Sub 分工
+
+- **Stream** 保存 AI 任务，支持 Consumer Group、ACK 和 Pending 任务回收。
+- **Pub/Sub** 广播新消息事件，适用于 API 多实例之间的实时通知。
+- 每个 API 实例只向本机对应 `conversation_id` 的 SSE 订阅者推送，不会把事件发送给其他会话客户端。
+
+### Hybrid RAG
+
+知识库内容按 Markdown 结构切分并保留重叠区间。检索时并行执行向量召回和中文关键词召回，再通过 RRF 合并排序，兼顾语义相似度与产品名、错误码等精确匹配。
+
+### SSE 实时链路
+
+客户端通过普通 HTTP 发送消息，通过 SSE 单向接收回复和状态更新。Widget 使用 `site_key + visitor_id` 校验会话所有权，管理端使用 Admin Token；网络中断后采用指数退避重连，并可从 PostgreSQL 增量补拉消息。
+
+### 执行轨迹隔离
+
+Worker 保存 Agent 的工具调用和耗时等执行信息。管理端可以查看完整轨迹，公开 Widget 只显示经过脱敏的步骤摘要，不暴露模型内部信息和工具参数。
+
+## 模块分层与依赖
+
+下图重点展示目录层级，依赖方向统一由上至下；省略 `middleware`、`model`、`config`、`storage` 等辅助模块。
+
+```mermaid
+flowchart TB
+    subgraph ENTRY["入口层"]
+        direction LR
+        SERVER["cmd/server"]
+        WORKER["cmd/worker"]
+    end
+
+    subgraph INTERFACE["接口层"]
+        direction LR
+        API["api<br/>Gin Handler / Router"]
+        RT["realtime<br/>SSE Broker"]
+    end
+
+    subgraph APPLICATION["应用层"]
+        direction LR
+        SERVICE["service<br/>业务流程编排"]
+        AGENT["agent<br/>Agent Runtime"]
+    end
+
+    subgraph DOMAIN["能力层"]
+        direction LR
+        RAG["rag<br/>Hybrid Retrieval"]
+        AI["ai<br/>LLM Adapter"]
+        EMB["embedding<br/>Embedding Adapter"]
+    end
+
+    subgraph INFRA["基础设施层"]
+        direction LR
+        QUEUE["queue<br/>Redis Stream / PubSub"]
+        REPO["repository<br/>PostgreSQL Access"]
+    end
+
+    ENTRY ~~~ INTERFACE
+    INTERFACE ~~~ APPLICATION
+    APPLICATION ~~~ DOMAIN
+    DOMAIN ~~~ INFRA
+
+    SERVER --> API
+    WORKER --> SERVICE
+
+    API --> RT
+    API --> SERVICE
+
+    RT --> QUEUE
+
+    SERVICE --> AGENT
+    SERVICE --> QUEUE
+    SERVICE --> REPO
+
+    AGENT --> RAG
+    AGENT --> AI
+
+    RAG --> EMB
+    RAG --> REPO
+```
+
+实线表示核心调用关系；层与层之间使用不可见布局约束，保证图始终按照入口层、接口层、应用层、能力层、基础设施层排列。
+
+## 项目结构
+
+```text
 chatio-hub/
 ├── backend/
 │   ├── cmd/
-│   │   ├── server/      # HTTP API server
-│   │   └── worker/      # Background job worker
-│   ├── internal/
-│   │   ├── agent/       # Tool-augmented agent logic
-│   │   ├── ai/          # Multi-provider AI router
-│   │   ├── api/         # HTTP handlers & middleware
-│   │   ├── config/      # Environment config loader
-│   │   ├── embedding/   # Embedding provider abstraction
-│   │   ├── model/       # Domain types
-│   │   ├── rag/         # Hybrid retrieval & RRF fusion
-│   │   ├── repository/  # Database access layer
-│   │   ├── service/     # Business logic
-│   │   └── storage/     # AES-256-GCM encryption
-│   ├── test_widget_ownership.sh
-│   └── test_trace_sanitization.sh
+│   │   ├── server/              # HTTP API 与 SSE 服务
+│   │   ├── worker/              # Redis Stream 异步 Worker
+│   │   └── import-ark-docs/     # 知识库导入工具
+│   └── internal/
+│       ├── agent/               # Agent Runtime 与工具注册
+│       ├── ai/                  # AI Provider 适配
+│       ├── api/                 # Handler 与路由
+│       ├── embedding/           # Embedding Provider
+│       ├── queue/               # Stream 与 Pub/Sub 协议
+│       ├── rag/                 # 文档切分、召回与 RRF
+│       ├── realtime/            # SSE Broker 与鉴权
+│       ├── repository/          # PostgreSQL 数据访问
+│       └── service/             # 业务逻辑
 ├── frontend/
-│   ├── public/
-│   │   └── widget.js    # Embeddable widget (vanilla JS)
-│   └── src/
-│       ├── components/  # React UI components
-│       ├── pages/       # Admin pages
-│       └── api.ts       # API client
+│   ├── public/widget.js         # 可嵌入 Widget
+│   └── src/                     # React 管理端与实验页面
+├── deploy/nginx/                # 生产反向代理配置
+├── docs/                        # 设计与使用文档
 └── docker-compose.yml
 ```
 
----
+## 本地开发
 
-## API Documentation
-
-### Widget API (Public)
-
-```http
-# Create conversation
-POST /api/widget/conversations
-{
-  "site_key": "site_demo",
-  "visitor_id": "visitor_uuid",
-  "metadata": {}
-}
-
-# Send message
-POST /api/widget/messages
-{
-  "site_key": "site_demo",
-  "conversation_id": "conv_id",
-  "visitor_id": "visitor_uuid",
-  "content": "How do I deploy ChatioHub?"
-}
-
-# List messages (ownership validated)
-GET /api/widget/conversations/{conversation_id}/messages
-  ?site_key=site_demo
-  &visitor_id=visitor_uuid
-  &limit=50
-
-# SSE (real-time updates)
-GET /api/widget/conversations/{conversation_id}/events
-X-Chatio-Site-Key: site_demo
-X-Chatio-Visitor-ID: visitor_uuid
-Last-Event-ID: {last_message_id} # optional reconnect cursor
-```
-
-### Admin API (Protected)
-
-```http
-# List conversations
-GET /api/admin/conversations
-  ?page=1&page_size=20&status=open
-X-Admin-Token: {admin_token}
-
-# Send admin message
-POST /api/admin/conversations/{conversation_id}/messages
-X-Admin-Token: {admin_token}
-{
-  "content": "How can I help you?"
-}
-
-# Search knowledge (RAG Playground)
-GET /api/admin/knowledge/search
-  ?query=deployment&top_k=5
-X-Admin-Token: {admin_token}
-
-# SSE (admin real-time)
-GET /api/admin/conversations/{conversation_id}/events
-X-Admin-Token: {admin_token}
-Last-Event-ID: {last_message_id} # optional reconnect cursor
-```
-
----
-
-## Testing
-
-### Unit Tests
+后端 API 与 Worker：
 
 ```bash
 cd backend
-go test ./...
+go run ./cmd/server
+go run ./cmd/worker
 ```
 
-### Integration Tests
-
-```bash
-# Widget ownership validation
-bash backend/test_widget_ownership.sh
-
-# Trace sanitization
-bash backend/test_trace_sanitization.sh
-```
-
----
-
-## Development
-
-### Backend
-
-```bash
-cd backend
-go run cmd/server/main.go
-go run cmd/worker/main.go
-```
-
-### Frontend
+前端：
 
 ```bash
 cd frontend
@@ -263,84 +249,42 @@ npm install
 npm run dev
 ```
 
-### Environment Variables
+## 测试
 
-See `.env.example` for all available options. Key settings:
+后端测试：
 
-```env
-# Server
-APP_ENV=development
-HTTP_PORT=8080
-ADMIN_TOKEN=dev-admin-token
-
-# Database
-POSTGRES_DSN=postgres://chatio:chatio@localhost:5432/chatio_hub?sslmode=disable
-ENCRYPTION_KEY=<exactly-32-bytes-in-production>
-
-# Redis
-REDIS_ADDR=localhost:6379
-
-# AI Provider
-EMBEDDING_PROVIDER=dashscope
-DASHSCOPE_API_KEY=<your-api-key>
-
-# CORS
-CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
+```bash
+cd backend
+go test ./...
 ```
 
----
+前端类型检查与构建：
 
-## Security Checklist
+```bash
+cd frontend
+npm run build
+```
 
-- [x] API key encryption (AES-256-GCM)
-- [x] Admin token constant-time comparison
-- [x] CORS origin validation (production enforces non-wildcard)
-- [x] Input validation and parameterized database queries
-- [x] Message ownership validation (`site_key` + `visitor_id`)
-- [x] SSE auth (`site_key` + `visitor_id` for widget, token for admin)
-- [x] Production config validation (fails fast on defaults)
-- [x] Trace sanitization (sensitive data hidden from widget)
+Docker 服务状态与日志：
 
----
+```bash
+docker compose ps
+docker compose logs --tail=100 backend worker frontend
+```
 
-## Roadmap
+## 安全边界
 
-- [ ] Multi-language support (i18n)
-- [ ] File upload in widget (images, documents)
-- [ ] Rerank model integration (BGE, Cohere)
-- [ ] Conversation export (CSV, JSON)
-- [ ] Metrics & analytics dashboard
-- [ ] Mobile-first widget redesign
-- [ ] Voice message support
-- [ ] CSAT (Customer Satisfaction) surveys
+- AI Provider API Key 使用 AES-256-GCM 加密后存储。
+- Widget 消息使用 `site_key + visitor_id` 校验会话所有权。
+- Widget SSE 校验来源、站点与访客身份，管理端接口校验 Admin Token。
+- 数据库查询使用参数化语句，接口包含消息长度、请求体大小与频率限制。
+- 生产模式拒绝默认管理员 Token、默认加密密钥和不安全的 CORS 配置。
+- 公开处理轨迹经过脱敏，不向访客暴露完整 Agent 执行信息。
 
----
+## 当前范围
 
-## Contributing
-
-Contributions welcome! Please open an issue or PR.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
+该项目目前专注于 AI 客服的核心技术链路：会话、消息、知识库、Agent、实时推送与人工接管。账号体系、工单、运营报表、计费等 SaaS 产品功能不在当前实现范围内。
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
-
----
-
-## Acknowledgments
-
-- Built with [Go](https://golang.org/), [React](https://react.dev/), [PostgreSQL](https://www.postgresql.org/)
-- Inspired by modern customer support platforms like Intercom, Zendesk, and Freshdesk
-- pgvector extension by [pgvector/pgvector](https://github.com/pgvector/pgvector)
-- Hybrid retrieval techniques from RAG research papers
-
----
-
-**Made with ☕ by a full-stack developer passionate about production-grade systems.**
+本项目基于 [MIT License](LICENSE) 开源。
