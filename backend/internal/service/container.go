@@ -1,18 +1,16 @@
 package service
 
 import (
-	"github.com/redis/go-redis/v9"
-
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/embedding"
-	"chatio-hub/backend/internal/queue"
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/repository"
 )
 
 type ContainerConfig struct {
-	Repos    *repository.Repository
-	Redis    *redis.Client
-	Embedder embedding.Embedder
+	Repos     *repository.Repository
+	Messaging *messaging.Client
+	Embedder  embedding.Embedder
 }
 
 type Container struct {
@@ -23,15 +21,28 @@ type Container struct {
 }
 
 func NewContainer(cfg ContainerConfig) *Container {
-	aiQueue := queue.NewAIQueue(cfg.Redis)
+	// 初始化支持多个模型供应商的 AI 路由器
 	aiRouter := ai.NewRouter()
 
-	admin := NewAdminService(cfg.Repos, cfg.Redis, cfg.Embedder)
+	// 初始化各项业务服务
+	admin := NewAdminService(cfg.Repos, cfg.Messaging, cfg.Embedder)
 	knowledge := NewKnowledgeService(cfg.Repos, cfg.Embedder)
+
 	return &Container{
-		Widget:    NewWidgetService(cfg.Repos, aiQueue, cfg.Redis),
-		Admin:     admin,
-		Worker:    NewWorkerService(cfg.Repos, aiQueue, aiRouter, cfg.Embedder),
+		Widget: NewWidgetService(
+			cfg.Repos,
+			cfg.Messaging, // taskEnqueuer
+			cfg.Messaging, // publisher
+		),
+		Admin: admin,
+		Worker: NewWorkerService(
+			cfg.Repos,
+			cfg.Messaging, // taskEnqueuer
+			cfg.Messaging, // taskConsumer
+			cfg.Messaging, // publisher
+			aiRouter,
+			cfg.Embedder,
+		),
 		Knowledge: knowledge,
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"chatio-hub/backend/internal/config"
 	"chatio-hub/backend/internal/embedding"
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/middleware"
 	"chatio-hub/backend/internal/realtime"
 	"chatio-hub/backend/internal/repository"
@@ -22,6 +23,7 @@ type RouterConfig struct {
 	EncryptionKey string
 	Postgres      *pgxpool.Pool
 	Redis         *redis.Client
+	Messaging     *messaging.Client
 	Embedder      embedding.Embedder
 	SSEBroker     *realtime.Broker
 }
@@ -42,20 +44,21 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		Postgres: cfg.Postgres,
 		Redis:    cfg.Redis,
 	})
+
 	repos := repository.New(cfg.Postgres, cfg.EncryptionKey)
 	services := service.NewContainer(service.ContainerConfig{
-		Repos:    repos,
-		Redis:    cfg.Redis,
-		Embedder: cfg.Embedder,
+		Repos:     repos,
+		Messaging: cfg.Messaging,
+		Embedder:  cfg.Embedder,
 	})
 	widgetHandler := NewWidgetHandler(services.Widget)
 	adminHandler := NewAdminHandler(services.Admin)
 	knowledgeHandler := NewKnowledgeHandler(services.Knowledge)
 
-	// Initialize rate limiter
+	// 初始化限流器
 	rateLimiter := middleware.NewRateLimiter(cfg.Redis)
 
-	// Initialize origin validator for widget endpoints
+	// 初始化 Widget 接口的来源校验器
 	originValidator := middleware.NewSiteOriginValidator(func(ctx context.Context, siteKey string) ([]string, error) {
 		settings, err := repos.GetWidgetSettings(ctx, siteKey)
 		if err != nil {
@@ -64,21 +67,21 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		return settings.AllowedOrigins, nil
 	})
 
-	// Initialize SSE broker if not provided
+	// 未由入口层提供时初始化 SSE Broker
 	sseBroker := cfg.SSEBroker
 	if sseBroker == nil {
-		sseBroker = realtime.NewBroker(cfg.Redis)
+		sseBroker = realtime.NewBroker(cfg.Messaging)
 	}
 
 	apiGroup := router.Group("/api")
 	{
-		// System routes are intentionally public for Docker and deployment probes.
+		// 系统路由故意设为公开，供 Docker 和部署探针使用
 		system := apiGroup.Group("/system")
 		{
 			system.GET("/health", systemHandler.Health)
 			system.GET("/ready", systemHandler.Ready)
 		}
-		// Widget routes are the customer-facing surface used by the embedded chat client.
+		// Widget 路由是面向客户的嵌入式聊天客户端界面
 		widget := apiGroup.Group("/widget")
 		widget.Use(middleware.BodySizeLimit())
 		{
@@ -94,7 +97,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 				widgetHandler.CreateMessage)
 			widget.GET("/conversations/:conversation_id/messages", widgetHandler.ListMessages)
 
-			// Widget SSE endpoint - requires X-Chatio-Site-Key and X-Chatio-Visitor-ID headers
+			// Widget SSE 端点 - 需要 X-Chatio-Site-Key 和 X-Chatio-Visitor-ID 请求头
 			widget.GET("/conversations/:conversation_id/events",
 				originValidator.ValidateOrigin(),
 				rateLimiter.SSEConcurrencyLimit("widget"),
@@ -118,7 +121,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			)
 		}
 
-		// Admin SSE endpoint - requires X-Admin-Token header
+		// Admin SSE 端点 - 需要 X-Admin-Token 请求头
 		apiGroup.GET("/admin/conversations/:conversation_id/events",
 			rateLimiter.SSEConcurrencyLimit("admin"),
 			realtime.AdminSSEAuth(cfg.AdminToken),
@@ -129,7 +132,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			},
 		)
 
-		// Admin routes require the shared admin token until a real auth layer is added.
+		// Admin 路由需要共享管理员令牌，直到添加真正的认证层
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))
 		admin.Use(middleware.BodySizeLimit())
@@ -150,7 +153,7 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			admin.POST("/ai-provider-settings/test", adminHandler.TestAIProvider)
 			admin.DELETE("/ai-provider-settings/:id", adminHandler.DeleteAIProviderSettings)
 
-			// Knowledge base: documents split into chunks for RAG retrieval.
+			// 知识库：将文档拆分为块用于 RAG 检索
 			admin.GET("/knowledge/documents", knowledgeHandler.ListDocuments)
 			admin.POST("/knowledge/documents", knowledgeHandler.CreateDocument)
 			admin.GET("/knowledge/documents/:id", knowledgeHandler.GetDocument)

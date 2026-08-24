@@ -10,179 +10,49 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
 	"chatio-hub/backend/internal/agent"
 	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/embedding"
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/model"
-	"chatio-hub/backend/internal/queue"
 	"chatio-hub/backend/internal/repository"
 )
 
 type WorkerService struct {
-	repos   *repository.Repository
-	queue   *queue.AIQueue
-	ai      ai.Provider
-	redis   *redis.Client
-	runtime *agent.Runtime
+	repos        *repository.Repository
+	taskEnqueuer replyTaskEnqueuer
+	taskConsumer replyTaskConsumer
+	publisher    messagePublisher
+	ai           ai.Provider
+	runtime      *agent.Runtime
 }
 
 const maxAIReplyRetries = 3
 
-func NewWorkerService(repos *repository.Repository, aiQueue *queue.AIQueue, aiProvider ai.Provider, embeddingClient embedding.Embedder) *WorkerService {
+func NewWorkerService(
+	repos *repository.Repository,
+	taskEnqueuer replyTaskEnqueuer,
+	taskConsumer replyTaskConsumer,
+	publisher messagePublisher,
+	aiProvider ai.Provider,
+	embeddingClient embedding.Embedder,
+) *WorkerService {
 	return &WorkerService{
-		repos:   repos,
-		queue:   aiQueue,
-		ai:      aiProvider,
-		runtime: agent.NewRuntime(repos, aiProvider, embeddingClient),
+		repos:        repos,
+		taskEnqueuer: taskEnqueuer,
+		taskConsumer: taskConsumer,
+		publisher:    publisher,
+		ai:           aiProvider,
+		runtime:      agent.NewRuntime(repos, aiProvider, embeddingClient),
 	}
 }
 
-func (s *WorkerService) SetRedis(redis *redis.Client) {
-	s.redis = redis
+// Run 启动 Worker 消费循环
+func (s *WorkerService) Run(ctx context.Context, consumer string) error {
+	return s.taskConsumer.ConsumeAIReplies(ctx, consumer, s.HandleTask)
 }
 
-func (s *WorkerService) Run(ctx context.Context, redisClient *redis.Client, consumer string) error {
-	if err := s.queue.EnsureGroup(ctx); err != nil {
-		return err
-	}
-	slog.Info("ai worker queue ready",
-		"stream", queue.AIReplyStream,
-		"group", queue.AIWorkerGroup,
-		"consumer", consumer,
-	)
-
-	// pendingMinIdle: visibility timeout for stuck tasks. Tasks remain in pending
-	// state for this duration before being auto-claimed by another consumer.
-	// Should be longer than the slowest expected AI model call (including network,
-	// RAG retrieval, and multi-step reasoning) to avoid premature task stealing.
-	const pendingMinIdle = 120 * time.Second
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-
-		// Drain any stuck pending tasks first. XAutoClaim returns instantly when
-		// there is nothing to reclaim, so this is cheap between blocking reads.
-		s.recoverPendingMessages(ctx, redisClient, consumer, pendingMinIdle)
-
-		streams, err := redisClient.XReadGroup(ctx, &redis.XReadGroupArgs{
-			Group:    queue.AIWorkerGroup,
-			Consumer: consumer,
-			Streams:  []string{queue.AIReplyStream, ">"},
-			Count:    1,
-			// Shorter than the pending recovery interval so we wake up to reclaim
-			// stuck tasks even when no new messages arrive. Blocking keeps the
-			// loop idle without busy polling.
-			Block: 2 * time.Second,
-		}).Result()
-		if err != nil {
-			if err == redis.Nil {
-				continue
-			}
-			if err.Error() == "NOGROUP No such key 'ai.reply.requested' or consumer group 'ai-workers' in XREADGROUP with GROUP option" {
-				if initErr := s.queue.EnsureGroup(ctx); initErr != nil {
-					slog.Error("recreate ai queue group failed",
-						"stream", queue.AIReplyStream,
-						"group", queue.AIWorkerGroup,
-						"err", initErr,
-					)
-				}
-				continue
-			}
-			slog.Error("read ai queue failed",
-				"stream", queue.AIReplyStream,
-				"group", queue.AIWorkerGroup,
-				"consumer", consumer,
-				"err", err,
-			)
-			continue
-		}
-
-		for _, stream := range streams {
-			for _, message := range stream.Messages {
-				task := queue.TaskFromMessage(message)
-				slog.Info("ai task received",
-					"stream_id", message.ID,
-					"task_id", task.TaskID,
-					"conversation_id", task.ConversationID,
-					"message_id", task.MessageID,
-					"retry_count", task.RetryCount,
-					"consumer", consumer,
-				)
-				if err := s.HandleTask(ctx, task); err != nil {
-					slog.Error("handle ai task failed",
-						"task_id", task.TaskID,
-						"conversation_id", task.ConversationID,
-						"message_id", task.MessageID,
-						"retry_count", task.RetryCount,
-						"err", err,
-					)
-					continue
-				}
-				if err := redisClient.XAck(ctx, queue.AIReplyStream, queue.AIWorkerGroup, message.ID).Err(); err != nil {
-					slog.Error("ack ai task failed",
-						"stream_id", message.ID,
-						"task_id", task.TaskID,
-						"err", err,
-					)
-				}
-			}
-		}
-	}
-}
-
-// recoverPendingMessages re-delivers stuck pending tasks to this consumer and
-// re-runs them. It loops until XAutoClaim returns nothing, draining a backlog
-// in one pass. A failure during handling leaves the message pending (not ACKed)
-// so it will be retried again on the next recovery pass after minIdle.
-func (s *WorkerService) recoverPendingMessages(ctx context.Context, redisClient *redis.Client, consumer string, minIdle time.Duration) {
-	for {
-		claimed, err := s.queue.ClaimPending(ctx, consumer, minIdle, 10)
-		if err != nil {
-			slog.Warn("claim pending ai tasks failed", "consumer", consumer, "err", err)
-			return
-		}
-		if len(claimed) == 0 {
-			return
-		}
-		for _, message := range claimed {
-			task := queue.TaskFromMessage(message)
-			slog.Info("reclaiming stuck ai task",
-				"stream_id", message.ID,
-				"task_id", task.TaskID,
-				"conversation_id", task.ConversationID,
-				"message_id", task.MessageID,
-				"retry_count", task.RetryCount,
-				"consumer", consumer,
-			)
-			if err := s.HandleTask(ctx, task); err != nil {
-				slog.Error("handle reclaimed ai task failed",
-					"task_id", task.TaskID,
-					"conversation_id", task.ConversationID,
-					"message_id", task.MessageID,
-					"err", err,
-				)
-				// Leave un-ACKed; it stays pending and will be retried on the
-				// next recovery pass.
-				continue
-			}
-			if err := redisClient.XAck(ctx, queue.AIReplyStream, queue.AIWorkerGroup, message.ID).Err(); err != nil {
-				slog.Error("ack reclaimed ai task failed",
-					"stream_id", message.ID,
-					"task_id", task.TaskID,
-					"err", err,
-				)
-			}
-		}
-	}
-}
-
-func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) error {
+func (s *WorkerService) HandleTask(ctx context.Context, task messaging.AIReplyTask) error {
 	start := time.Now()
 	retryCount, _ := strconv.Atoi(task.RetryCount)
 	slog.Info("ai task started",
@@ -192,7 +62,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		"retry_count", retryCount,
 	)
 
-	// Check conversation status: skip if admin has taken over (human_active)
+	// 管理员已接管会话时跳过 AI 处理
 	conv, err := s.repos.GetConversation(ctx, task.ConversationID)
 	if err != nil {
 		return fmt.Errorf("load conversation %s: %w", task.ConversationID, err)
@@ -224,8 +94,8 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		return fmt.Errorf("load task message %s: %w", task.MessageID, err)
 	}
 
-	// The worker rebuilds context from PostgreSQL instead of trusting the queue
-	// payload, because the stream only carries IDs and may be retried later.
+	// Worker 从 PostgreSQL 重新构建上下文，不直接信任队列数据；
+	// Stream 只携带 ID，而且任务可能在较晚时间重试。
 	messages, err := s.repos.ListRecentMessages(ctx, task.ConversationID, 20)
 	if err != nil {
 		return err
@@ -286,7 +156,16 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		if createErr != nil {
 			return createErr
 		}
-		PublishMessagePush(ctx, s.redis, assistantMsg, result.ReasoningTrace)
+
+		// 尽力发布消息事件，失败不影响回复入库结果
+		if err := s.publisher.PublishMessage(ctx, assistantMsg); err != nil {
+			slog.Warn("发布消息事件失败",
+				"conversation_id", task.ConversationID,
+				"message_id", assistantMsg.ID,
+				"err", err,
+			)
+		}
+
 		slog.Info("ai reply generated",
 			"task_id", task.TaskID,
 			"conversation_id", task.ConversationID,
@@ -302,8 +181,8 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 	}
 
 	if runErr != nil {
-		// Permanent errors (auth/config/model-name) won't be fixed by retrying;
-		// sleeping through 3 backoffs only delays the fallback reply for nothing.
+		// 鉴权、配置或模型名称错误无法通过重试恢复，
+		// 此时继续等待三轮退避只会无意义地推迟降级回复。
 		if !isRetryableRunErr(runErr) {
 			slog.Warn("ai task non-retryable error; creating fallback reply",
 				"task_id", task.TaskID,
@@ -315,14 +194,10 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 		}
 		if retryCount < maxAIReplyRetries {
 			task.RetryCount = strconv.Itoa(retryCount + 1)
-			// Exponential backoff with jitter before re-enqueueing so a 429/5xx
-			// from the provider gets breathing room. Jitter (±300ms) spreads
-			// concurrent retries apart — without it every retry-0 task lands at
-			// t+1s, retry-1 at t+3s, etc., producing synchronized spikes that
-			// re-trigger the very rate limit we're backing off from. We block
-			// here (not time.AfterFunc) because the worker is already in an error
-			// path; a few seconds of stall is preferable to a retry storm, and
-			// other workers keep draining the stream.
+			// 重新入队前采用带随机抖动的指数退避，为供应商的 429 或 5xx
+			// 错误留出恢复时间。随机抖动会打散并发任务，避免所有任务在相同
+			// 时间点重试并再次触发限流。这里直接阻塞当前失败任务的处理，
+			// 其他 Worker 仍可继续消费队列，代价小于形成重试风暴。
 			backoff := time.Duration(1<<retryCount) * time.Second          // 1s, 2s, 4s
 			jitter := time.Duration(rand.Intn(601)-300) * time.Millisecond // ±300ms
 			select {
@@ -330,7 +205,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task queue.AIReplyTask) 
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-			if enqueueErr := s.queue.Enqueue(ctx, task); enqueueErr != nil {
+			if enqueueErr := s.taskEnqueuer.EnqueueAIReply(ctx, task); enqueueErr != nil {
 				slog.Error("ai retry enqueue failed",
 					"task_id", task.TaskID,
 					"conversation_id", task.ConversationID,
@@ -388,12 +263,21 @@ func (s *WorkerService) createFallbackReply(ctx context.Context, messageID strin
 		return err
 	}
 
-	// Mark conversation as needs_human if not already in human_active or closed
+	// 非人工接管且未关闭的会话切换为等待人工
 	conv, err := s.repos.GetConversation(ctx, conversationID)
 	if err == nil {
 		if conv.Status != model.ConversationStatusHumanActive && conv.Status != model.ConversationStatusClosed {
 			_, _ = s.repos.UpdateConversationStatus(ctx, conversationID, model.ConversationStatusNeedsHuman)
 		}
+	}
+
+	// 尽力发布降级回复事件，失败不影响回复入库结果
+	if err := s.publisher.PublishMessage(ctx, assistantMsg); err != nil {
+		slog.Warn("发布 fallback 消息事件失败",
+			"conversation_id", conversationID,
+			"message_id", assistantMsg.ID,
+			"err", err,
+		)
 	}
 
 	slog.Info("ai fallback reply created",
@@ -404,11 +288,10 @@ func (s *WorkerService) createFallbackReply(ctx context.Context, messageID strin
 	return nil
 }
 
-// isRetryableRunErr decides whether a failed AI run is worth retrying. Permanent
-// errors (bad auth, bad model name, unsupported provider) won't be fixed by a
-// retry — sleeping through the backoff only delays the fallback reply. This is
-// a heuristic on the error string because the runtime wraps the provider error;
-// a future refactor could expose a typed error from the ai package instead.
+// isRetryableRunErr 判断失败的 AI 调用是否值得重试。
+// 鉴权失败、模型名称错误和不支持的供应商不会因重试而恢复，继续退避只会
+// 推迟降级回复。当前运行时会包装供应商错误，因此暂时根据错误字符串判断；
+// 后续可由 AI 包提供明确的错误类型来替代。
 func isRetryableRunErr(err error) bool {
 	if err == nil {
 		return true
@@ -426,7 +309,7 @@ func isRetryableRunErr(err error) bool {
 	return true
 }
 
-// convertAgentTrace converts agent.ReasoningTrace to model.ReasoningTrace
+// convertAgentTrace 将 Agent 执行轨迹转换为数据库模型使用的执行轨迹
 func convertAgentTrace(agentTrace *agent.ReasoningTrace) *model.ReasoningTrace {
 	if agentTrace == nil {
 		return nil

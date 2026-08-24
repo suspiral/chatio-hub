@@ -14,6 +14,7 @@ import (
 	"chatio-hub/backend/internal/api"
 	"chatio-hub/backend/internal/config"
 	"chatio-hub/backend/internal/embedding"
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/realtime"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/storage"
@@ -24,7 +25,7 @@ func main() {
 	flag.Parse()
 
 	if *healthcheck {
-		// Docker uses the same binary for health checks, avoiding a second helper image.
+		// Docker 使用同一个二进制文件进行健康检查，避免需要第二个辅助镜像
 		runHealthcheck()
 		return
 	}
@@ -59,11 +60,14 @@ func main() {
 		log.Fatalf("init embedder: %v", err)
 	}
 
-	// Initialize SSE broker for real-time message streaming
-	sseBroker := realtime.NewBroker(redisClient)
+	// 创建 Messaging Client，统一管理 Redis Stream 和 Pub/Sub
+	messagingClient := messaging.NewClient(redisClient)
+
+	// 初始化 SSE Broker，用于实时消息流
+	sseBroker := realtime.NewBroker(messagingClient)
 	defer sseBroker.Close()
 
-	// The HTTP server owns public/admin APIs; background AI work is handled by worker.
+	// HTTP 服务器处理公开和管理 API；后台 AI 任务由 Worker 进程处理
 	router := api.NewRouter(api.RouterConfig{
 		App:           cfg.App,
 		CORS:          cfg.CORS,
@@ -71,6 +75,7 @@ func main() {
 		EncryptionKey: cfg.EncryptionKey,
 		Postgres:      postgresPool,
 		Redis:         redisClient,
+		Messaging:     messagingClient,
 		Embedder:      embedder,
 		SSEBroker:     sseBroker,
 	})

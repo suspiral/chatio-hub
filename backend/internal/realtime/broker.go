@@ -8,60 +8,56 @@ import (
 	"sync"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
-	"chatio-hub/backend/internal/agent"
-	"chatio-hub/backend/internal/model"
-	"chatio-hub/backend/internal/queue"
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/service"
 )
 
-// Event represents a Server-Sent Event that will be sent to clients
+// Event 表示一条发送给客户端的 SSE 事件
 type Event struct {
 	ID    string
-	Event string // event type (e.g., "message", "status")
-	Data  string // JSON payload
+	Event string // 事件类型，例如 message 或 status
+	Data  string // JSON 数据
 }
 
-// Subscriber represents a single SSE client connection
+// Subscriber 表示一个 SSE 客户端连接
 type Subscriber struct {
 	ID             string
 	ConversationID string
-	ClientType     string // "widget" or "admin"
+	ClientType     string // widget 或 admin
 	Events         chan Event
 	LastEventID    string
 	ctx            context.Context
 	cancel         context.CancelFunc
 }
 
-// Broker manages SSE subscribers and broadcasts events from Redis
+// Broker 管理 SSE 订阅者，并广播消息事件
 type Broker struct {
-	subscribers map[string]map[*Subscriber]bool // conversationID -> subscribers
+	subscribers map[string]map[*Subscriber]bool // 会话 ID 到订阅者集合
 	mu          sync.RWMutex
 	register    chan *Subscriber
 	unregister  chan *Subscriber
-	redis       *redis.Client
+	subscriber  messageSubscriber
 	ctx         context.Context
 	cancel      context.CancelFunc
 }
 
-// NewBroker creates and starts a new SSE broker
-func NewBroker(redisClient *redis.Client) *Broker {
+// NewBroker 创建并启动 SSE Broker
+func NewBroker(subscriber messageSubscriber) *Broker {
 	ctx, cancel := context.WithCancel(context.Background())
 	broker := &Broker{
 		subscribers: make(map[string]map[*Subscriber]bool),
 		register:    make(chan *Subscriber),
 		unregister:  make(chan *Subscriber),
-		redis:       redisClient,
+		subscriber:  subscriber,
 		ctx:         ctx,
 		cancel:      cancel,
 	}
 	go broker.run()
-	go broker.subscribeToRedis()
+	go broker.subscribeToMessages()
 	return broker
 }
 
-// run handles subscriber registration and unregistration
+// run 处理订阅者的注册与注销
 func (b *Broker) run() {
 	for {
 		select {
@@ -98,7 +94,7 @@ func (b *Broker) run() {
 	}
 }
 
-// Subscribe creates a new subscriber for a conversation
+// Subscribe 为指定会话创建订阅者
 func (b *Broker) Subscribe(conversationID, clientType, lastEventID string) *Subscriber {
 	ctx, cancel := context.WithCancel(b.ctx)
 	sub := &Subscriber{
@@ -114,67 +110,38 @@ func (b *Broker) Subscribe(conversationID, clientType, lastEventID string) *Subs
 	return sub
 }
 
-// Unsubscribe removes a subscriber
+// Unsubscribe 移除订阅者
 func (b *Broker) Unsubscribe(sub *Subscriber) {
 	sub.cancel()
 	b.unregister <- sub
 }
 
-// subscribeToRedis listens to Redis pub/sub and broadcasts to SSE clients
-func (b *Broker) subscribeToRedis() {
-	slog.Info("sse broker: subscribing to redis", "channel", queue.MessagePushChannel)
+// subscribeToMessages 订阅消息事件并广播给 SSE 客户端
+func (b *Broker) subscribeToMessages() {
+	slog.Info("sse broker: 开始订阅消息事件")
 
-	pubsub := b.redis.Subscribe(b.ctx, queue.MessagePushChannel)
-	defer pubsub.Close()
-
-	ch := pubsub.Channel()
-	for {
-		select {
-		case <-b.ctx.Done():
-			slog.Info("sse broker: stopped")
-			return
-		case msg := <-ch:
-			var pushEvent queue.MessagePushEvent
-			if err := json.Unmarshal([]byte(msg.Payload), &pushEvent); err != nil {
-				slog.Error("sse broker: unmarshal message push", "err", err)
-				continue
-			}
-
-			if pushEvent.ReasoningTrace != nil {
-				slog.Info("sse broker: received message with trace",
-					"conversation_id", pushEvent.ConversationID,
-					"message_id", pushEvent.MessageID,
-					"steps", len(pushEvent.ReasoningTrace.Steps))
-			}
-
-			b.broadcastToConversation(pushEvent)
-		}
+	if err := b.subscriber.SubscribeMessages(b.ctx, b.broadcastToConversation); err != nil {
+		slog.Error("sse broker: 订阅消息事件失败", "err", err)
 	}
 }
 
-// broadcastToConversation sends the event to all subscribers of a conversation
-func (b *Broker) broadcastToConversation(pushEvent queue.MessagePushEvent) {
+// broadcastToConversation 将消息事件广播给会话的所有订阅者
+func (b *Broker) broadcastToConversation(event messaging.MessageEvent) {
 	b.mu.RLock()
-	subs := b.subscribers[pushEvent.ConversationID]
+	subs := b.subscribers[event.ConversationID]
 	if len(subs) == 0 {
 		b.mu.RUnlock()
 		return
 	}
 
-	// Copy subscriber list to avoid holding lock during broadcast
+	// 复制订阅者列表，避免在广播时持有锁
 	subList := make([]*Subscriber, 0, len(subs))
 	for sub := range subs {
 		subList = append(subList, sub)
 	}
 	b.mu.RUnlock()
 
-	// Convert agent trace to model trace for sanitization
-	var modelTrace *model.ReasoningTrace
-	if pushEvent.ReasoningTrace != nil {
-		modelTrace = agentTraceToModel(pushEvent.ReasoningTrace)
-	}
-
-	// Prepare payloads for widget and admin separately
+	// 为 Widget 和 Admin 分别准备数据
 	var widgetPayload, adminPayload []byte
 	var err error
 
@@ -182,16 +149,17 @@ func (b *Broker) broadcastToConversation(pushEvent queue.MessagePushEvent) {
 		var payload []byte
 
 		if sub.ClientType == "widget" {
+			// Widget 端获取脱敏后的轨迹
 			if widgetPayload == nil {
-				publicTrace := service.SanitizeTrace(modelTrace)
+				publicTrace := service.SanitizeTrace(event.ReasoningTrace)
 				data := map[string]any{
-					"conversation_id": pushEvent.ConversationID,
-					"message_id":      pushEvent.MessageID,
+					"conversation_id": event.ConversationID,
+					"message_id":      event.MessageID,
 					"message": map[string]any{
-						"id":          pushEvent.MessageID,
-						"content":     pushEvent.Content,
-						"sender_type": pushEvent.SenderType,
-						"created_at":  pushEvent.CreatedAt,
+						"id":          event.MessageID,
+						"content":     event.Content,
+						"sender_type": event.SenderType,
+						"created_at":  event.CreatedAt,
 					},
 					"processing_trace": publicTrace,
 				}
@@ -203,17 +171,18 @@ func (b *Broker) broadcastToConversation(pushEvent queue.MessagePushEvent) {
 			}
 			payload = widgetPayload
 		} else {
+			// Admin 端获取完整轨迹
 			if adminPayload == nil {
 				data := map[string]any{
-					"conversation_id": pushEvent.ConversationID,
-					"message_id":      pushEvent.MessageID,
+					"conversation_id": event.ConversationID,
+					"message_id":      event.MessageID,
 					"message": map[string]any{
-						"id":          pushEvent.MessageID,
-						"content":     pushEvent.Content,
-						"sender_type": pushEvent.SenderType,
-						"created_at":  pushEvent.CreatedAt,
+						"id":          event.MessageID,
+						"content":     event.Content,
+						"sender_type": event.SenderType,
+						"created_at":  event.CreatedAt,
 					},
-					"reasoning_trace": pushEvent.ReasoningTrace,
+					"reasoning_trace": event.ReasoningTrace,
 				}
 				adminPayload, err = json.Marshal(data)
 				if err != nil {
@@ -224,59 +193,25 @@ func (b *Broker) broadcastToConversation(pushEvent queue.MessagePushEvent) {
 			payload = adminPayload
 		}
 
-		event := Event{
-			ID:    pushEvent.MessageID,
+		sseEvent := Event{
+			ID:    event.MessageID,
 			Event: "message",
 			Data:  string(payload),
 		}
 
 		select {
-		case sub.Events <- event:
+		case sub.Events <- sseEvent:
 		case <-sub.ctx.Done():
-			// Subscriber cancelled
+			// 订阅者已取消
 		default:
-			// Channel full, unsubscribe slow client
+			// Channel 已满，移除慢客户端
 			slog.Warn("sse broker: dropping slow subscriber", "subscriber_id", sub.ID)
 			b.Unsubscribe(sub)
 		}
 	}
 }
 
-// agentTraceToModel converts agent.ReasoningTrace to model.ReasoningTrace
-func agentTraceToModel(agentTrace *agent.ReasoningTrace) *model.ReasoningTrace {
-	if agentTrace == nil {
-		return nil
-	}
-
-	steps := make([]model.ReasoningStep, len(agentTrace.Steps))
-	for i, step := range agentTrace.Steps {
-		steps[i] = model.ReasoningStep{
-			Type:      step.Type,
-			Timestamp: step.Timestamp,
-			Title:     step.Title,
-			Content:   step.Content,
-			Data:      step.Data,
-			Duration:  step.Duration,
-		}
-	}
-
-	var tokenUsage *model.TokenUsage
-	if agentTrace.TokenUsage != nil {
-		tokenUsage = &model.TokenUsage{
-			PromptTokens:     agentTrace.TokenUsage.PromptTokens,
-			CompletionTokens: agentTrace.TokenUsage.CompletionTokens,
-			TotalTokens:      agentTrace.TokenUsage.TotalTokens,
-		}
-	}
-
-	return &model.ReasoningTrace{
-		Steps:      steps,
-		TotalTime:  agentTrace.TotalTime,
-		TokenUsage: tokenUsage,
-	}
-}
-
-// Close shuts down the broker
+// Close 关闭 Broker
 func (b *Broker) Close() {
 	b.cancel()
 }

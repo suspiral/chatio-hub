@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/redis/go-redis/v9"
 
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/model"
@@ -17,15 +17,19 @@ import (
 
 type AdminService struct {
 	repos           *repository.Repository
-	redis           *redis.Client
+	publisher       messagePublisher
 	embeddingClient embedding.Embedder
 	retriever       *rag.Retriever
 }
 
-func NewAdminService(repos *repository.Repository, redis *redis.Client, embeddingClient embedding.Embedder) *AdminService {
+func NewAdminService(
+	repos *repository.Repository,
+	publisher messagePublisher,
+	embeddingClient embedding.Embedder,
+) *AdminService {
 	return &AdminService{
 		repos:           repos,
-		redis:           redis,
+		publisher:       publisher,
 		embeddingClient: embeddingClient,
 		retriever:       rag.NewRetriever(repos, embeddingClient),
 	}
@@ -53,8 +57,8 @@ func (s *AdminService) UpdateConversationStatus(ctx context.Context, conversatio
 	return conv, nil
 }
 
-// isValidConversationStatus is the pure validation rule used by
-// UpdateConversationStatus. Extracted so it can be unit-tested without a DB.
+// isValidConversationStatus 是更新会话状态时使用的纯校验规则。
+// 独立成函数后，无需数据库即可进行单元测试。
 func isValidConversationStatus(status string) bool {
 	switch status {
 	case model.ConversationStatusOpen,
@@ -153,7 +157,7 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 		return nil, err
 	}
 
-	// Check conversation exists
+	// 检查会话是否存在
 	_, err := s.repos.GetConversation(ctx, conversationID)
 	if err != nil {
 		return nil, fmt.Errorf("conversation not found: %w", err)
@@ -167,14 +171,20 @@ func (s *AdminService) CreateAdminMessage(ctx context.Context, conversationID st
 		return nil, err
 	}
 
-	// Publish message event for conversation-scoped SSE subscribers.
-	PublishMessagePush(ctx, s.redis, msg, nil)
+	// 尽力发布管理员消息事件，失败不影响消息入库结果
+	if err := s.publisher.PublishMessage(ctx, msg); err != nil {
+		slog.Warn("发布管理员消息事件失败",
+			"conversation_id", msg.ConversationID,
+			"message_id", msg.ID,
+			"err", err,
+		)
+	}
 
 	return msg, nil
 }
 
-// validateMessageContent is the pure validation rule for admin-authored message
-// content. Extracted so it can be unit-tested without a DB.
+// validateMessageContent 是管理员消息内容的纯校验规则。
+// 独立成函数后，无需数据库即可进行单元测试。
 func validateMessageContent(content string) error {
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" {
@@ -186,7 +196,7 @@ func validateMessageContent(content string) error {
 	return nil
 }
 
-// KnowledgeSearchResult represents a single RAG retrieval result for the playground.
+// KnowledgeSearchResult 表示调试页面中的单条 RAG 检索结果。
 type KnowledgeSearchResult struct {
 	DocumentID    string  `json:"document_id"`
 	DocumentTitle string  `json:"document_title"`
@@ -197,9 +207,9 @@ type KnowledgeSearchResult struct {
 	MatchType     string  `json:"match_type"`
 }
 
-// SearchKnowledge performs RAG hybrid retrieval and returns enriched results for the playground.
+// SearchKnowledge 执行 RAG 混合检索，并返回调试页面需要的完整结果。
 func (s *AdminService) SearchKnowledge(ctx context.Context, query string, topK int) ([]KnowledgeSearchResult, error) {
-	// Use the RAG retriever for hybrid search
+	// 使用 RAG 检索器执行混合检索
 	chunks, err := s.retriever.Retrieve(ctx, query, topK)
 	if err != nil {
 		return nil, fmt.Errorf("retrieve: %w", err)

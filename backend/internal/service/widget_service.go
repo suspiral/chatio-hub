@@ -3,26 +3,31 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/model"
-	"chatio-hub/backend/internal/queue"
 	"chatio-hub/backend/internal/repository"
 )
 
 type WidgetService struct {
-	repos *repository.Repository
-	queue *queue.AIQueue
-	redis *redis.Client
+	repos        *repository.Repository
+	taskEnqueuer replyTaskEnqueuer
+	publisher    messagePublisher
 }
 
-func NewWidgetService(repos *repository.Repository, aiQueue *queue.AIQueue, redis *redis.Client) *WidgetService {
-	return &WidgetService{repos: repos, queue: aiQueue, redis: redis}
+func NewWidgetService(
+	repos *repository.Repository,
+	taskEnqueuer replyTaskEnqueuer,
+	publisher messagePublisher,
+) *WidgetService {
+	return &WidgetService{
+		repos:        repos,
+		taskEnqueuer: taskEnqueuer,
+		publisher:    publisher,
+	}
 }
 
 type CreateConversationInput struct {
@@ -96,7 +101,7 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	if err != nil {
 		return nil, errors.New("conversation not found")
 	}
-	// Validate ownership: both visitor_id and site_key must match
+	// 同时校验访客 ID 和站点密钥，确保会话归属正确
 	if conversation.VisitorID != input.VisitorID {
 		return nil, errors.New("conversation does not belong to visitor")
 	}
@@ -113,11 +118,11 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 		externalIDPtr = &externalID
 	}
 
-	// Determine target status based on current conversation state
+	// 根据当前会话状态确定目标状态和是否需要生成 AI 回复
 	targetStatus, shouldEnqueueAI := computeVisitorMessageTransition(conversation.Status)
 
-	// client_message_id becomes external_id in storage. This gives the widget a
-	// safe retry path if the HTTP request succeeds but the browser misses the response.
+	// 将客户端消息 ID 保存为外部 ID。当请求已成功但浏览器未收到响应时，
+	// Widget 可以安全重试，数据库会通过该 ID 去重。
 	message, err := s.repos.CreateVisitorMessage(ctx, model.Message{
 		ConversationID: input.ConversationID,
 		Content:        input.Content,
@@ -127,11 +132,16 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 		return nil, err
 	}
 
-	// Push the visitor's message to the admin console in real time. Without this
-	// the agent only sees the visitor's message when the AI reply arrives (or,
-	// in human_active mode where no AI reply is generated, never via WS — only
-	// via the 3s polling fallback). Publishing here makes both sides symmetric.
-	PublishMessagePush(ctx, s.redis, message, nil)
+	// 实时向管理端推送访客消息。否则管理端只能等 AI 回复到达后看到消息；
+	// 在人工接管且不生成 AI 回复时，甚至只能依赖三秒轮询。
+	// 在消息入库后立即发布，可以让访客端和管理端的实时行为保持一致。
+	if err := s.publisher.PublishMessage(ctx, message); err != nil {
+		slog.Warn("发布访客消息事件失败",
+			"conversation_id", message.ConversationID,
+			"message_id", message.ID,
+			"err", err,
+		)
+	}
 
 	if !shouldEnqueueAI {
 		slog.Info("widget message skipped ai reply - conversation in human control",
@@ -142,24 +152,19 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 		return message, nil
 	}
 
-	// AI reply generation is queued after the user message is persisted. The
-	// request can return quickly while the worker handles the slow model call.
-	task := queue.AIReplyTask{
+	// 访客消息入库后再提交 AI 回复任务，使接口可以快速返回，
+	// 耗时的模型调用由 Worker 异步处理。
+	task := messaging.AIReplyTask{
 		TaskID:         repository.NewID(),
 		ConversationID: input.ConversationID,
 		MessageID:      message.ID,
 		RetryCount:     "0",
 	}
 	if err := s.enqueueAIReply(ctx, task); err != nil {
-		// The visitor's message is already persisted. Returning an error here
-		// would make the browser retry, but CreateVisitorMessage's ON CONFLICT
-		// dedup returns the same message id while the AI task still fails to
-		// enqueue — the visitor would never get a reply and see a confusing
-		// error. Instead: log loudly, flip the conversation to needs_human so a
-		// human agent sees it in their queue (the worker's handoff path only
-		// triggers when a task IS enqueued and the provider fails, so we can't
-		// rely on it here), and return the message so the visitor sees their
-		// own message. This avoids silent data loss under persistent Redis trouble.
+		// 此时访客消息已经入库，直接返回错误会触发浏览器重试；数据库虽然会
+		// 根据外部 ID 返回同一条消息，但 AI 任务仍未成功提交，访客最终得不到回复。
+		// 因此记录错误并把会话切换为等待人工，让客服能够看到并处理该会话，
+		// 同时正常返回已保存的访客消息，避免 Redis 持续故障时静默丢失处理机会。
 		slog.Error("widget ai task enqueue failed after retries; marking conversation needs_human",
 			"conversation_id", message.ConversationID,
 			"message_id", message.ID,
@@ -182,10 +187,9 @@ func (s *WidgetService) CreateMessage(ctx context.Context, input CreateMessageIn
 	return message, nil
 }
 
-// enqueueAIReply ensures the consumer group exists and enqueues the AI task,
-// retrying both on transient Redis hiccups with backoff. It returns the last
-// error if all attempts fail; the caller is responsible for the degrade path.
-func (s *WidgetService) enqueueAIReply(ctx context.Context, task queue.AIReplyTask) error {
+// enqueueAIReply 提交 AI 任务，带重试机制
+// 如果所有尝试都失败，返回最后一个错误，调用方负责降级处理
+func (s *WidgetService) enqueueAIReply(ctx context.Context, task messaging.AIReplyTask) error {
 	const maxAttempts = 3
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
@@ -197,15 +201,8 @@ func (s *WidgetService) enqueueAIReply(ctx context.Context, task queue.AIReplyTa
 				return ctx.Err()
 			}
 		}
-		// EnsureGroup is idempotent (BUSYGROUP is swallowed); calling it inside
-		// the loop means a transient failure on group-create is retried too,
-		// not only XADD. Without this a Redis outage at first message would
-		// fail EnsureGroup and bypass the Enqueue retry entirely.
-		if err := s.queue.EnsureGroup(ctx); err != nil {
-			lastErr = fmt.Errorf("ensure group: %w", err)
-			continue
-		}
-		if err := s.queue.Enqueue(ctx, task); err == nil {
+
+		if err := s.taskEnqueuer.EnqueueAIReply(ctx, task); err == nil {
 			return nil
 		} else {
 			lastErr = err
@@ -215,18 +212,18 @@ func (s *WidgetService) enqueueAIReply(ctx context.Context, task queue.AIReplyTa
 }
 
 func (s *WidgetService) ListMessages(ctx context.Context, siteKey, visitorID, conversationID, afterID, beforeID string, limit int) ([]model.Message, bool, error) {
-	// Validate site_key ownership
+	// 校验站点密钥
 	if err := s.validateSiteKey(ctx, siteKey); err != nil {
 		return nil, false, err
 	}
 
-	// Validate conversation ownership
+	// 查询并校验会话归属
 	conversation, err := s.repos.GetConversation(ctx, conversationID)
 	if err != nil {
 		return nil, false, errors.New("conversation not found")
 	}
 
-	// Verify the conversation belongs to the visitor and site
+	// 确认会话同时属于当前访客和站点
 	if conversation.VisitorID != visitorID {
 		return nil, false, errors.New("conversation does not belong to visitor")
 	}
@@ -247,18 +244,18 @@ func (s *WidgetService) validateSiteKey(ctx context.Context, siteKey string) err
 	return nil
 }
 
-// computeVisitorMessageTransition decides the conversation's target status and
-// whether an AI reply should be enqueued after a visitor sends a message.
+// computeVisitorMessageTransition 决定访客发送消息后的会话状态，
+// 以及是否需要提交 AI 回复任务。
 //
-// State machine rules:
-// - human_active: stays human_active, no AI (human agent has control)
-// - ai_active or pending: transitions to pending, enqueue AI (visitor needs reply)
-// - closed or any other: transitions to pending, enqueue AI (reopen conversation)
+// 状态转换规则：
+// - human_active：保持人工接管，不提交 AI 任务
+// - ai_active 或 pending：切换为 pending 并提交 AI 任务
+// - closed 或其他状态：重新打开为 pending 并提交 AI 任务
 //
-// This ensures:
-// 1. AI replies move conversation to ai_active (done in CreateAssistantReply)
-// 2. Visitor messages trigger AI unless human agent is active
-// 3. Human agent messages keep control (done in CreateAdminMessage)
+// 由此保证：
+// 1. AI 回复生成后，会话由 CreateAssistantReply 切换为 ai_active
+// 2. 除人工接管外，访客消息都会触发 AI
+// 3. 管理员发送消息后继续保持人工控制
 func computeVisitorMessageTransition(currentStatus string) (targetStatus string, shouldEnqueueAI bool) {
 	if currentStatus == model.ConversationStatusHumanActive {
 		return currentStatus, false

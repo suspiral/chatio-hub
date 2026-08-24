@@ -9,6 +9,7 @@ import (
 
 	"chatio-hub/backend/internal/config"
 	"chatio-hub/backend/internal/embedding"
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/repository"
 	"chatio-hub/backend/internal/service"
 	"chatio-hub/backend/internal/storage"
@@ -48,21 +49,23 @@ func main() {
 		log.Fatalf("init embedder: %v", err)
 	}
 
+	// 创建 Messaging Client，统一管理 Redis Stream 和 Pub/Sub
+	messagingClient := messaging.NewClient(redisClient)
+
 	services := service.NewContainer(service.ContainerConfig{
-		Repos:    repos,
-		Redis:    redisClient,
-		Embedder: embedder,
+		Repos:     repos,
+		Messaging: messagingClient,
+		Embedder:  embedder,
 	})
-	services.Worker.SetRedis(redisClient)
 
 	consumer := os.Getenv("WORKER_CONSUMER")
 	if consumer == "" {
 		consumer = "worker-1"
 	}
 
-	// The worker process has no HTTP surface; it only consumes Redis Stream jobs.
+	// Worker 进程只消费任务，没有 HTTP 接口
 	log.Printf("chatio-hub worker started as %s", consumer)
-	if err := services.Worker.Run(ctx, redisClient, consumer); err != nil && err != context.Canceled {
+	if err := services.Worker.Run(ctx, consumer); err != nil && err != context.Canceled {
 		log.Fatalf("worker stopped: %v", err)
 	}
 }
