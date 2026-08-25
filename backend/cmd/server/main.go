@@ -17,6 +17,7 @@ import (
 	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/realtime"
 	"chatio-hub/backend/internal/repository"
+	"chatio-hub/backend/internal/service"
 	"chatio-hub/backend/internal/storage"
 )
 
@@ -41,7 +42,9 @@ func main() {
 		log.Fatalf("connect postgres: %v", err)
 	}
 	defer postgresPool.Close()
-	if err := repository.New(postgresPool, cfg.EncryptionKey).Migrate(ctx); err != nil {
+
+	repos := repository.New(postgresPool, cfg.EncryptionKey)
+	if err := repos.Migrate(ctx); err != nil {
 		log.Fatalf("run migrations: %v", err)
 	}
 
@@ -63,21 +66,27 @@ func main() {
 	// 创建 Messaging Client，统一管理 Redis Stream 和 Pub/Sub
 	messagingClient := messaging.NewClient(redisClient)
 
+	// Server 进程只组装 HTTP 接口需要的业务服务
+	widgetService := service.NewWidgetService(repos, messagingClient, messagingClient)
+	adminService := service.NewAdminService(repos, messagingClient, embedder)
+	knowledgeService := service.NewKnowledgeService(repos, embedder)
+
 	// 初始化 SSE Broker，用于实时消息流
 	sseBroker := realtime.NewBroker(messagingClient)
 	defer sseBroker.Close()
 
 	// HTTP 服务器处理公开和管理 API；后台 AI 任务由 Worker 进程处理
 	router := api.NewRouter(api.RouterConfig{
-		App:           cfg.App,
-		CORS:          cfg.CORS,
-		AdminToken:    cfg.AdminToken,
-		EncryptionKey: cfg.EncryptionKey,
-		Postgres:      postgresPool,
-		Redis:         redisClient,
-		Messaging:     messagingClient,
-		Embedder:      embedder,
-		SSEBroker:     sseBroker,
+		App:              cfg.App,
+		CORS:             cfg.CORS,
+		AdminToken:       cfg.AdminToken,
+		Postgres:         postgresPool,
+		Redis:            redisClient,
+		Repository:       repos,
+		WidgetService:    widgetService,
+		AdminService:     adminService,
+		KnowledgeService: knowledgeService,
+		SSEBroker:        sseBroker,
 	})
 
 	server := &http.Server{

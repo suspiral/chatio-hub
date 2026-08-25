@@ -7,12 +7,16 @@ import (
 	"os/signal"
 	"syscall"
 
+	"chatio-hub/backend/internal/agent"
+	"chatio-hub/backend/internal/agent/tools"
+	"chatio-hub/backend/internal/ai"
 	"chatio-hub/backend/internal/config"
 	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/messaging"
+	"chatio-hub/backend/internal/rag"
 	"chatio-hub/backend/internal/repository"
-	"chatio-hub/backend/internal/service"
 	"chatio-hub/backend/internal/storage"
+	"chatio-hub/backend/internal/worker"
 )
 
 func main() {
@@ -52,11 +56,18 @@ func main() {
 	// 创建 Messaging Client，统一管理 Redis Stream 和 Pub/Sub
 	messagingClient := messaging.NewClient(redisClient)
 
-	services := service.NewContainer(service.ContainerConfig{
-		Repos:     repos,
-		Messaging: messagingClient,
-		Embedder:  embedder,
-	})
+	// Worker 进程显式组装 AI、RAG、工具与 Agent Runtime
+	aiRouter := ai.NewRouter()
+	retriever := rag.NewRetriever(repos, embedder)
+	toolFactory := tools.NewFactory(repos, retriever)
+	agentRuntime := agent.NewRuntime(aiRouter, toolFactory)
+	workerService := worker.NewService(
+		repos,
+		messagingClient, // taskEnqueuer
+		messagingClient, // taskConsumer
+		messagingClient, // publisher
+		agentRuntime,
+	)
 
 	consumer := os.Getenv("WORKER_CONSUMER")
 	if consumer == "" {
@@ -65,7 +76,7 @@ func main() {
 
 	// Worker 进程只消费任务，没有 HTTP 接口
 	log.Printf("chatio-hub worker started as %s", consumer)
-	if err := services.Worker.Run(ctx, consumer); err != nil && err != context.Canceled {
+	if err := workerService.Run(ctx, consumer); err != nil && err != context.Canceled {
 		log.Fatalf("worker stopped: %v", err)
 	}
 }

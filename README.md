@@ -161,12 +161,13 @@ flowchart TB
 
     subgraph APPLICATION["应用层"]
         direction LR
-        SERVICE["service<br/>业务流程编排"]
-        AGENT["agent<br/>Agent Runtime"]
+        SERVICE["service<br/>HTTP 业务流程"]
+        WORKER_APP["worker<br/>异步任务编排"]
     end
 
     subgraph DOMAIN["能力层"]
         direction LR
+        AGENT["agent<br/>Agent Runtime"]
         RAG["rag<br/>Hybrid Retrieval"]
         AI["ai<br/>LLM Adapter"]
         EMB["embedding<br/>Embedding Adapter"]
@@ -174,7 +175,7 @@ flowchart TB
 
     subgraph INFRA["基础设施层"]
         direction LR
-        QUEUE["queue<br/>Redis Stream / PubSub"]
+        MSG["messaging<br/>Redis Stream / PubSub"]
         REPO["repository<br/>PostgreSQL Access"]
     end
 
@@ -184,16 +185,20 @@ flowchart TB
     DOMAIN ~~~ INFRA
 
     SERVER --> API
-    WORKER --> SERVICE
+    WORKER --> WORKER_APP
 
     API --> RT
     API --> SERVICE
 
-    RT --> QUEUE
+    RT --> MSG
 
-    SERVICE --> AGENT
-    SERVICE --> QUEUE
+    SERVICE --> MSG
     SERVICE --> REPO
+    SERVICE --> RAG
+
+    WORKER_APP --> AGENT
+    WORKER_APP --> MSG
+    WORKER_APP --> REPO
 
     AGENT --> RAG
     AGENT --> AI
@@ -218,11 +223,12 @@ chatio-hub/
 │       ├── ai/                  # AI Provider 适配
 │       ├── api/                 # Handler 与路由
 │       ├── embedding/           # Embedding Provider
-│       ├── queue/               # Stream 与 Pub/Sub 协议
+│       ├── messaging/           # Redis Stream 与 Pub/Sub 封装
 │       ├── rag/                 # 文档切分、召回与 RRF
 │       ├── realtime/            # SSE Broker 与鉴权
 │       ├── repository/          # PostgreSQL 数据访问
-│       └── service/             # 业务逻辑
+│       ├── service/             # HTTP 业务服务
+│       └── worker/              # 异步任务编排与重试
 ├── frontend/
 │   ├── public/widget.js         # 可嵌入 Widget
 │   └── src/                     # React 管理端与实验页面

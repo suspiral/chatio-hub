@@ -1,4 +1,4 @@
-package service
+package worker
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"chatio-hub/backend/internal/repository"
 )
 
-type WorkerService struct {
+type Service struct {
 	repos        *repository.Repository
 	taskEnqueuer replyTaskEnqueuer
 	taskConsumer replyTaskConsumer
@@ -26,14 +26,14 @@ type WorkerService struct {
 
 const maxAIReplyRetries = 3
 
-func NewWorkerService(
+func NewService(
 	repos *repository.Repository,
 	taskEnqueuer replyTaskEnqueuer,
 	taskConsumer replyTaskConsumer,
 	publisher messagePublisher,
 	runner agentRunner,
-) *WorkerService {
-	return &WorkerService{
+) *Service {
+	return &Service{
 		repos:        repos,
 		taskEnqueuer: taskEnqueuer,
 		taskConsumer: taskConsumer,
@@ -43,11 +43,11 @@ func NewWorkerService(
 }
 
 // Run 启动 Worker 消费循环
-func (s *WorkerService) Run(ctx context.Context, consumer string) error {
+func (s *Service) Run(ctx context.Context, consumer string) error {
 	return s.taskConsumer.ConsumeAIReplies(ctx, consumer, s.HandleTask)
 }
 
-func (s *WorkerService) HandleTask(ctx context.Context, task messaging.AIReplyTask) error {
+func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) error {
 	start := time.Now()
 	retryCount, _ := strconv.Atoi(task.RetryCount)
 	slog.Info("ai task started",
@@ -115,7 +115,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task messaging.AIReplyTa
 	}
 
 	// 调用 Agent 生成回复
-	// Runtime 不再查询数据库，所有数据由 WorkerService 加载并传入
+	// Runtime 不再查询数据库，所有数据由 Worker Service 加载并传入
 	result, runErr := s.agentRunner.Run(ctx, agent.RunRequest{
 		ConversationID:     task.ConversationID,
 		CurrentMessage:     *current,
@@ -246,7 +246,7 @@ func (s *WorkerService) HandleTask(ctx context.Context, task messaging.AIReplyTa
 	return nil
 }
 
-func (s *WorkerService) createFallbackReply(ctx context.Context, messageID string, conversationID string) error {
+func (s *Service) createFallbackReply(ctx context.Context, messageID string, conversationID string) error {
 	replyTo := messageID
 	assistantMsg, err := s.repos.CreateAssistantReply(ctx, model.Message{
 		ConversationID:   conversationID,

@@ -8,8 +8,6 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"chatio-hub/backend/internal/config"
-	"chatio-hub/backend/internal/embedding"
-	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/middleware"
 	"chatio-hub/backend/internal/realtime"
 	"chatio-hub/backend/internal/repository"
@@ -17,15 +15,16 @@ import (
 )
 
 type RouterConfig struct {
-	App           config.AppConfig
-	CORS          config.CORSConfig
-	AdminToken    string
-	EncryptionKey string
-	Postgres      *pgxpool.Pool
-	Redis         *redis.Client
-	Messaging     *messaging.Client
-	Embedder      embedding.Embedder
-	SSEBroker     *realtime.Broker
+	App              config.AppConfig
+	CORS             config.CORSConfig
+	AdminToken       string
+	Postgres         *pgxpool.Pool
+	Redis            *redis.Client
+	Repository       *repository.Repository
+	WidgetService    *service.WidgetService
+	AdminService     *service.AdminService
+	KnowledgeService *service.KnowledgeService
+	SSEBroker        *realtime.Broker
 }
 
 func NewRouter(cfg RouterConfig) *gin.Engine {
@@ -45,15 +44,10 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		Redis:    cfg.Redis,
 	})
 
-	repos := repository.New(cfg.Postgres, cfg.EncryptionKey)
-	services := service.NewContainer(service.ContainerConfig{
-		Repos:     repos,
-		Messaging: cfg.Messaging,
-		Embedder:  cfg.Embedder,
-	})
-	widgetHandler := NewWidgetHandler(services.Widget)
-	adminHandler := NewAdminHandler(services.Admin)
-	knowledgeHandler := NewKnowledgeHandler(services.Knowledge)
+	repos := cfg.Repository
+	widgetHandler := NewWidgetHandler(cfg.WidgetService)
+	adminHandler := NewAdminHandler(cfg.AdminService)
+	knowledgeHandler := NewKnowledgeHandler(cfg.KnowledgeService)
 
 	// 初始化限流器
 	rateLimiter := middleware.NewRateLimiter(cfg.Redis)
@@ -67,11 +61,8 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		return settings.AllowedOrigins, nil
 	})
 
-	// 未由入口层提供时初始化 SSE Broker
+	// SSE Broker 由 Server 入口创建并负责关闭
 	sseBroker := cfg.SSEBroker
-	if sseBroker == nil {
-		sseBroker = realtime.NewBroker(cfg.Messaging)
-	}
 
 	apiGroup := router.Group("/api")
 	{

@@ -64,7 +64,7 @@ func (c *Client) EnqueueAIReply(ctx context.Context, task AIReplyTask) error {
 //
 // 幂等性保证：
 // 任务可能被重复投递（网络异常、Worker 重启等），幂等性由业务层保证：
-// - WorkerService 在处理前检查 AssistantReplyExists
+// - Worker 在处理前检查 AssistantReplyExists
 // - 数据库的唯一约束防止重复插入
 // - 因此重复投递是安全的，不会产生重复回复
 func (c *Client) ConsumeAIReplies(ctx context.Context, consumer string, handler AIReplyHandler) error {

@@ -58,7 +58,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		}
 	}
 
-	// Step 1: 使用 WorkerService 传入的数据
+	// Step 1: 使用 Worker 传入的数据
 	step1Start := time.Now()
 	messages := req.RecentMessages
 	currentMsg := req.CurrentMessage
@@ -95,7 +95,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		Duration: time.Since(step2Start).Milliseconds(),
 	})
 
-	// 使用 WorkerService 传入的 AI 配置
+	// 使用 Worker 传入的 AI 配置
 	settings := &req.AIProviderSettings
 
 	start := time.Now()

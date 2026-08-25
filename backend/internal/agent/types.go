@@ -36,7 +36,7 @@ type Context struct {
 }
 
 // RunRequest 包含 Agent 运行所需的完整输入
-// WorkerService 负责加载所有数据并传递给 Runtime
+// Worker 负责加载所有数据并传递给 Runtime
 type RunRequest struct {
 	ConversationID     string                   // 会话 ID
 	CurrentMessage     model.Message            // 当前消息完整对象
