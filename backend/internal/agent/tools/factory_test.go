@@ -51,8 +51,29 @@ func TestFactoryBuildsTools(t *testing.T) {
 		VisitorQuery:   "test query",
 	})
 
-	if len(regs) != 2 {
-		t.Fatalf("expected 2 tool registrations, got %d", len(regs))
+	if len(regs) != 5 {
+		t.Fatalf("expected 5 tool registrations, got %d", len(regs))
+	}
+
+	wantTools := map[string]int{
+		"request_human_handoff": 1,
+		"knowledge_search":      2,
+		"get_current_time":      1,
+		"calculator":            3,
+		"validate_json_syntax":  2,
+	}
+	for _, reg := range regs {
+		wantMaxCalls, ok := wantTools[reg.Tool.Name()]
+		if !ok {
+			t.Fatalf("unexpected tool %q", reg.Tool.Name())
+		}
+		if reg.MaxCalls != wantMaxCalls {
+			t.Errorf("%s MaxCalls = %d, want %d", reg.Tool.Name(), reg.MaxCalls, wantMaxCalls)
+		}
+		delete(wantTools, reg.Tool.Name())
+	}
+	if len(wantTools) != 0 {
+		t.Fatalf("missing tools: %v", wantTools)
 	}
 
 	// 验证转人工工具配置

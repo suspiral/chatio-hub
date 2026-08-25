@@ -38,6 +38,7 @@ func TestResolveToolStatus(t *testing.T) {
 	}{
 		{name: "success", current: "success", result: &ToolResult{Success: true}, want: "success"},
 		{name: "tool result failure", current: "success", result: &ToolResult{Success: false}, want: "error"},
+		{name: "tool result error text", current: "success", result: &ToolResult{Success: true, Error: "failed"}, want: "error"},
 		{name: "execution error", current: "success", result: &ToolResult{Success: true}, err: errors.New("failed"), want: "error"},
 		{name: "nil result", current: "success", want: "error"},
 		{name: "skipped remains skipped", current: "skipped", result: &ToolResult{Success: false}, want: "skipped"},

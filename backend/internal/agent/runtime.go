@@ -255,15 +255,16 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				Output:    result,
 				LatencyMS: latency,
 			}
-			if toolErr != nil {
-				call.Error = toolErr.Error()
+			resultError := toolResultError(result, toolErr)
+			if resultError != "" {
+				call.Error = resultError
 			}
 			allToolCalls = append(allToolCalls, call)
 
-			// Record tool execution step
+			// 记录工具执行轨迹
 			toolResult := "执行成功"
-			if toolErr != nil {
-				toolResult = toolErr.Error()
+			if resultError != "" {
+				toolResult = resultError
 			} else if result != nil {
 				toolResult = result.Content
 			}
@@ -273,8 +274,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				"status":    toolStatus,
 				"success":   toolStatus == "success",
 			}
-			// Only expose the result count from a successful knowledge search. The
-			// public trace never receives the result content itself.
+			// 成功检索时只公开结果数量，访客轨迹不会收到完整检索内容
 			if tc.Name == "knowledge_search" && toolStatus == "success" && result.Content != "" {
 				count := extractKnowledgeCountFromOutput(result.Content)
 				if count >= 0 {
@@ -291,12 +291,14 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 				Duration:  int64(latency),
 			})
 
-			// OpenAI requires a non-empty content string on tool messages.
+			// OpenAI 格式要求工具消息的 content 不能为空
 			toolContent := ""
-			if result != nil && result.Content != "" {
+			if resultError != "" {
+				toolContent = "error: " + resultError
+			} else if result != nil && result.Content != "" {
 				toolContent = result.Content
-			} else if toolErr != nil {
-				toolContent = "error: " + toolErr.Error()
+			} else if result != nil && !result.Success {
+				toolContent = "error: 工具执行失败"
 			} else {
 				toolContent = "ok"
 			}
@@ -372,10 +374,21 @@ func resolveToolStatus(current string, result *ToolResult, err error) string {
 	if current == "skipped" {
 		return "skipped"
 	}
-	if err != nil || result == nil || !result.Success {
+	if err != nil || result == nil || !result.Success || strings.TrimSpace(result.Error) != "" {
 		return "error"
 	}
 	return "success"
+}
+
+// toolResultError 统一提取工具调用错误，避免 ToolResult.Error 被误判为成功。
+func toolResultError(result *ToolResult, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	if result != nil {
+		return strings.TrimSpace(result.Error)
+	}
+	return ""
 }
 
 // extractKnowledgeCountFromOutput extracts the count from knowledge search tool output.

@@ -123,6 +123,12 @@ func mapToolToPublic(toolName, status string, step model.ReasoningStep) (title, 
 		switch toolName {
 		case "knowledge_search":
 			return "搜索知识库", "已跳过重复搜索"
+		case "get_current_time":
+			return "获取当前时间", "已跳过"
+		case "calculator":
+			return "执行计算", "已跳过"
+		case "validate_json_syntax":
+			return "校验 JSON", "已跳过"
 		case "create_ticket":
 			return "创建服务工单", "已跳过"
 		case "request_human_handoff":
@@ -143,6 +149,24 @@ func mapToolToPublic(toolName, status string, step model.ReasoningStep) (title, 
 			return "搜索知识库", fmt.Sprintf("找到 %d 条相关资料", count)
 		}
 		return "搜索知识库", "未找到相关资料"
+
+	case "get_current_time":
+		if status == "failed" {
+			return "获取当前时间", "获取失败"
+		}
+		return "获取当前时间", "已获取当前时间"
+
+	case "calculator":
+		if status == "failed" {
+			return "执行计算", "计算失败"
+		}
+		return "执行计算", "计算完成"
+
+	case "validate_json_syntax":
+		if status == "failed" {
+			return "校验 JSON", "校验失败"
+		}
+		return "校验 JSON", "语法检查完成"
 
 	case "create_ticket":
 		if status == "failed" {

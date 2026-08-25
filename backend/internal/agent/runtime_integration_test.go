@@ -11,9 +11,10 @@ import (
 
 // fakeProvider 模拟 AI 供应商，用于测试
 type fakeProvider struct {
-	responses     []fakeResponse
-	callIndex     int
-	receivedTools [][]string // 记录每轮收到的工具名称列表
+	responses       []fakeResponse
+	callIndex       int
+	receivedTools   [][]string     // 记录每轮收到的工具名称列表
+	receivedHistory [][]ai.Message // 记录每轮收到的对话历史
 }
 
 type fakeResponse struct {
@@ -22,6 +23,8 @@ type fakeResponse struct {
 }
 
 func (f *fakeProvider) GenerateReply(ctx context.Context, req ai.GenerateReplyRequest) (*ai.GenerateReplyResponse, error) {
+	f.receivedHistory = append(f.receivedHistory, append([]ai.Message(nil), req.History...))
+
 	// 记录本轮可用工具
 	toolNames := make([]string, 0, len(req.Tools))
 	for _, tool := range req.Tools {
@@ -50,6 +53,16 @@ func (f *fakeProvider) GenerateReply(ctx context.Context, req ai.GenerateReplyRe
 		InputTokens:  100,
 		OutputTokens: 50,
 	}, nil
+}
+
+// failedTool 返回 ToolResult.Error，用于验证错误能传入模型和执行轨迹。
+type failedTool struct{}
+
+func (t *failedTool) Name() string            { return "failed_tool" }
+func (t *failedTool) Description() string     { return "test failed tool" }
+func (t *failedTool) Schema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
+func (t *failedTool) Execute(context.Context, json.RawMessage) (*ToolResult, error) {
+	return &ToolResult{Success: false, Error: "工具业务失败"}, nil
 }
 
 // fakeToolFactory 模拟工具工厂
@@ -140,6 +153,58 @@ func TestRuntimeWithFakeProviderAndFactory(t *testing.T) {
 	}
 	if toolBCount != 0 {
 		t.Errorf("tool_b called %d times, want 0", toolBCount)
+	}
+}
+
+func TestRuntimePassesToolResultErrorToModelAndTrace(t *testing.T) {
+	provider := &fakeProvider{
+		responses: []fakeResponse{
+			{toolCalls: []ai.ToolCall{{ID: "call-error", Name: "failed_tool", Arguments: json.RawMessage(`{}`)}}},
+		},
+	}
+	factory := &fakeToolFactory{
+		tools: []ToolRegistration{{Tool: &failedTool{}, MaxCalls: 1}},
+	}
+	runtime := NewRuntime(provider, factory)
+
+	result, err := runtime.Run(context.Background(), RunRequest{
+		ConversationID: "test-conv",
+		CurrentMessage: model.Message{ID: "test-msg", Content: "测试错误工具"},
+		AIProviderSettings: model.AIProviderSettings{
+			ProviderType: "test",
+			Model:        "test-model",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Runtime.Run failed: %v", err)
+	}
+	if len(provider.receivedHistory) < 2 {
+		t.Fatalf("received history rounds = %d, want at least 2", len(provider.receivedHistory))
+	}
+
+	var toolMessage string
+	for _, message := range provider.receivedHistory[1] {
+		if message.Role == "tool" {
+			toolMessage = message.Content
+			break
+		}
+	}
+	if toolMessage != "error: 工具业务失败" {
+		t.Fatalf("tool message = %q", toolMessage)
+	}
+	if len(result.ToolCalls) != 1 || result.ToolCalls[0].Error != "工具业务失败" {
+		t.Fatalf("tool calls = %+v", result.ToolCalls)
+	}
+
+	foundTraceError := false
+	for _, step := range result.ReasoningTrace.Steps {
+		if step.Type == "tool" && step.Content == "工具业务失败" {
+			foundTraceError = true
+			break
+		}
+	}
+	if !foundTraceError {
+		t.Fatalf("reasoning trace does not contain tool error: %+v", result.ReasoningTrace.Steps)
 	}
 }
 

@@ -241,6 +241,43 @@ func TestSanitizeTrace_HandoffTool(t *testing.T) {
 	}
 }
 
+func TestSanitizeTrace_UtilityTools(t *testing.T) {
+	tests := []struct {
+		name        string
+		toolName    string
+		status      string
+		wantTitle   string
+		wantSummary string
+	}{
+		{name: "当前时间成功", toolName: "get_current_time", status: "success", wantTitle: "获取当前时间", wantSummary: "已获取当前时间"},
+		{name: "当前时间失败", toolName: "get_current_time", status: "error", wantTitle: "获取当前时间", wantSummary: "获取失败"},
+		{name: "计算成功", toolName: "calculator", status: "success", wantTitle: "执行计算", wantSummary: "计算完成"},
+		{name: "计算失败", toolName: "calculator", status: "failed", wantTitle: "执行计算", wantSummary: "计算失败"},
+		{name: "JSON 校验成功", toolName: "validate_json_syntax", status: "success", wantTitle: "校验 JSON", wantSummary: "语法检查完成"},
+		{name: "JSON 校验跳过", toolName: "validate_json_syntax", status: "skipped", wantTitle: "校验 JSON", wantSummary: "已跳过"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			trace := &model.ReasoningTrace{Steps: []model.ReasoningStep{{
+				Type: "tool",
+				Data: map[string]interface{}{
+					"tool_name": tt.toolName,
+					"status":    tt.status,
+				},
+			}}}
+			result := SanitizeTrace(trace)
+			if len(result.Steps) != 1 {
+				t.Fatalf("steps = %d", len(result.Steps))
+			}
+			step := result.Steps[0]
+			if step.Title != tt.wantTitle || step.Summary != tt.wantSummary {
+				t.Fatalf("step = %+v", step)
+			}
+		})
+	}
+}
+
 func TestSanitizeTrace_FailedTool(t *testing.T) {
 	trace := &model.ReasoningTrace{
 		Steps: []model.ReasoningStep{

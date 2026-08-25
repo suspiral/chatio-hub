@@ -33,5 +33,17 @@ func (f *Factory) Build(ctx agent.ToolContext) []agent.ToolRegistration {
 			MaxCalls:          2,     // 知识检索最多 2 次：首次搜索 + 可选的补充搜索
 			ForceFinalOnLimit: false, // 达到次数限制后只禁用此工具，不影响其他工具
 		},
+		{
+			Tool:     NewCurrentTimeTool(),
+			MaxCalls: 1,
+		},
+		{
+			Tool:     NewCalculatorTool(),
+			MaxCalls: 3,
+		},
+		{
+			Tool:     NewValidateJSONSyntaxTool(),
+			MaxCalls: 2,
+		},
 	}
 }
