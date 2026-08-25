@@ -1,264 +1,82 @@
-# ChatioHub 项目开发规范
+# ChatioHub 开发约束
 
-## 项目概述
+## 项目定位
 
-**ChatioHub** - Web Widget first, multi-channel ready AI support hub
-一个以 Web Widget 为核心的多渠道 AI 客服支持平台。
+ChatioHub 是面向简历和技术展示的 AI 客服与文档知识库项目，重点展示：
 
-### 技术栈
+- Web Widget 与会话所有权校验。
+- Redis Stream 异步 AI 任务。
+- Tool-augmented Agent。
+- pgvector + 中文关键词召回 + RRF 的 Hybrid RAG。
+- Redis Pub/Sub 与 SSE 实时推送。
+- 人工接管和公开/管理员执行轨迹隔离。
 
-**Frontend**
-- React 19 + TypeScript 5.7
-- Vite 6
-- 纯 CSS（不使用 Tailwind/CSS-in-JS）
-- 目标：现代 SaaS 后台审美
+当前不实现账号、工单、运营报表、计费和多渠道接入。不要重新加入已经删除的功能。
 
-**Backend**
-- Go + Gin
-- PostgreSQL
-- Redis
+## 当前技术栈
 
-**部署**
-- Docker Compose
+- 前端：React 19、TypeScript、Vite、Tailwind CSS。
+- 后端：Go、Gin、PostgreSQL、pgvector、Redis。
+- 部署：Docker Compose，`server` 与 `worker` 是独立进程。
 
-## 前端开发规范
+完整架构、目录结构和启动方式以根目录 [`README.md`](./README.md) 为唯一事实来源。
 
-### 必读文档
+## 后端边界
 
-开发前端功能前，**必须先阅读**：
+- `cmd/server` 和 `cmd/worker` 只负责依赖组装与进程生命周期。
+- `internal/api` 只处理 HTTP 参数、认证、路由和响应。
+- `internal/service` 负责同步业务流程。
+- `internal/worker` 负责异步任务业务流程。
+- `internal/agent` 只负责模型循环和工具编排，不直接访问数据库或 Redis。
+- `internal/agent/tools` 通过小接口使用知识检索、转人工等能力。
+- `internal/messaging` 是 Redis Stream 和 Pub/Sub 的唯一业务封装；其他业务包不得直接使用 Redis 原始命令。
+- `internal/realtime` 负责进程内 SSE 连接，不直接依赖 Redis 客户端。
+- `internal/repository` 封装 PostgreSQL 查询与事务。
 
-1. **`docs/frontend-style.md`** - 设计规范（颜色、间距、字体、组件）
-2. **`docs/ai-workflow.md`** - AI 协作工作流程
+新增 Agent Tool 时必须：
 
-### 核心原则
+1. 实现 `agent.Tool`。
+2. 在 `tools.Factory` 中注册并配置 `MaxCalls`。
+3. 校验输入，不使用动态 `eval` 或任意代码执行。
+4. 为成功、非法输入和关键边界补测试。
+5. 如需展示给 Widget，在 `trace_sanitizer.go` 中增加脱敏后的公开文案。
 
-1. **严格遵守设计规范**
-   - 不要自创设计语言
-   - 使用规范中定义的颜色、间距、字体
-   - 参考 Chatwoot、Stripe Dashboard、Linear 审美
+## 修改原则
 
-2. **小步实现，频繁验证**
-   - 每次只实现一个页面/模块
-   - 实现后必须运行项目检查效果
-   - 发现问题立即修正
+- 只处理当前需求，不进行无关重构。
+- 优先复用现有边界，不为单个实现增加空洞抽象。
+- 不使用虚假服务状态或虚构业务数据冒充真实结果。
+- 不在日志中输出 API Key、Admin Token、完整工具 Payload 或用户隐私内容。
+- 代码注释使用中文；协议字段、标准名词和必要错误文本可以保留英文。
+- `.env`、本地采集数据和私钥不得提交。
+- 修改数据库的多个关联写入必须使用事务。
+- 修改 SSE、消息队列或 Agent 时必须补对应回归测试。
 
-3. **先设计，后实现**
-   - 不要直接写代码
-   - 先输出设计方案（布局、层级、组件拆分）
-   - 方案确认后再实施
+## 验证命令
 
-4. **使用 mock 数据**
-   - 前端实现不依赖后端接口
-   - 后期再对接真实 API
-
-### 禁止行为
-
-❌ 一次性生成整个项目
-❌ 无关代码重构
-❌ 私自更换技术栈
-❌ 使用 `any` 类型（除非有充分理由）
-❌ 引入未经批准的组件库
-❌ 大面积渐变、玻璃拟态、过度阴影
-❌ inline styles
-
-### 质量标准
-
-每个功能必须包含：
-- ✅ Loading 状态
-- ✅ Empty 状态
-- ✅ Error 状态
-- ✅ TypeScript 类型完整
-- ✅ 移动端适配
-- ✅ 无 console 错误
-
-### 标准工作流
-
-```
-1. 理解需求 → 输出设计方案（等待确认）
-2. 实现组件 → 使用 mock 数据
-3. 类型检查 → npm run build
-4. 运行项目 → npm run dev
-5. 浏览器检查 → 布局、控制台、交互
-6. 自查修正 → 对照设计规范
-7. 说明变更 → 列出修改的文件
-```
-
-## 项目结构
-
-```
-chatio-hub/
-├── frontend/              # React 前端
-│   ├── src/
-│   │   ├── components/   # 通用组件
-│   │   ├── pages/        # 页面组件
-│   │   ├── api/          # API 封装
-│   │   └── styles/       # 全局样式
-│   └── docs/             # 前端文档
-│
-├── backend/              # Go 后端
-│   ├── cmd/
-│   ├── internal/
-│   └── pkg/
-│
-└── docs/                 # 项目文档
-    ├── frontend-style.md # 前端设计规范 ⭐
-    ├── ai-workflow.md    # AI 协作规范 ⭐
-    └── api.md            # API 接口文档
-```
-
-## 开发环境
-
-### 启动前端
-
-```bash
-cd frontend
-npm install
-npm run dev
-# 访问 http://localhost:5173
-```
-
-### 启动后端
+后端：
 
 ```bash
 cd backend
-go run cmd/server/main.go
-# 访问 http://localhost:8080
+gofmt -w <修改的 Go 文件>
+go test ./... -count=1
+go vet ./...
+staticcheck ./...
 ```
 
-### Docker 部署
+前端：
 
 ```bash
-docker-compose up -d
-```
-
-## Git 规范
-
-### 提交信息格式
-
-```
-feat: 添加会话列表页面
-fix: 修复表格分页问题
-style: 优化对话气泡间距
-refactor: 重构 API 请求层
-docs: 更新设计规范文档
-test: 添加组件单元测试
-chore: 更新依赖版本
-```
-
-### 提交前检查
-
-```bash
-# TypeScript 检查
+cd frontend
 npm run build
-
-# 查看改动
-git status
-git diff
-
-# 提交
-git add .
-git commit -m "feat: xxx"
 ```
 
-## 后端开发规范
+完整链路：
 
-### API 设计原则
-
-1. RESTful 风格
-2. 统一响应格式
-3. 清晰的错误码
-4. 完整的文档
-
-### 响应格式
-
-```json
-{
-  "success": true,
-  "data": { ... },
-  "error": {
-    "code": "ERROR_CODE",
-    "message": "错误描述"
-  },
-  "request_id": "uuid"
-}
+```bash
+docker compose build backend worker frontend
+docker compose up -d
+docker compose ps
 ```
 
-## 最佳实践
-
-### 前端性能
-
-- 长列表使用虚拟滚动（>100 条）
-- 大组件懒加载
-- 搜索框防抖（300ms）
-- 合理使用 React.memo
-
-### 错误处理
-
-```typescript
-try {
-  const data = await api.getConversations();
-  setData(data);
-} catch (error) {
-  console.error('获取失败:', error);
-  setError(error.message);
-  // 显示错误 UI
-}
-```
-
-### 类型安全
-
-```typescript
-// ✅ 明确的类型
-type Conversation = {
-  id: string;
-  title: string;
-  status: 'active' | 'closed';
-};
-
-// ❌ 避免 any
-function process(data: any) {} // 禁止
-```
-
-## 参考资源
-
-**设计参考**
-- Chatwoot - 客服系统 UI
-- Stripe Dashboard - 数据展示
-- Linear - 交互流畅度
-- Vercel Dashboard - 整体审美
-
-**技术文档**
-- React 19: https://react.dev
-- TypeScript: https://www.typescriptlang.org
-- Vite: https://vitejs.dev
-
-## 关键提醒
-
-### 给 AI Agent 的指令
-
-当你（AI）开发前端功能时：
-
-1. **不要急于写代码** - 先输出设计方案
-2. **必须运行项目** - 写完代码后启动开发服务器
-3. **必须检查效果** - 打开浏览器查看页面
-4. **严格遵守规范** - 对照 `docs/frontend-style.md`
-5. **完整实现状态** - Loading/Empty/Error 必须包含
-6. **说明所有变更** - 列出修改的文件和原因
-
-### 验收标准
-
-功能只有在以下条件全部满足时才算完成：
-- [ ] 功能正常工作
-- [ ] TypeScript 无错误
-- [ ] 样式符合设计规范
-- [ ] 三种状态完整（Loading/Empty/Error）
-- [ ] 移动端适配
-- [ ] 无 console 错误/警告
-- [ ] 代码已提交
-- [ ] 已在浏览器验证
-
-**"代码写完但没运行" = 未完成**
-**"有点小问题但功能能用" = 未完成**
-**"TypeScript 报错但不影响" = 未完成**
-
-必须全部通过验收标准！
+提交前还需执行 `git diff --check`、检查工作区文件，并扫描暂存区中的敏感信息。
