@@ -60,7 +60,7 @@ export default function AdminDashboard() {
   return (
     <Tabs
       value={activeTab}
-      onValueChange={(tab) => setSearchParams(tab === "overview" ? {} : { tab })}
+      onValueChange={(tab) => setSearchParams(tab === "conversations" ? {} : { tab })}
       className="min-h-screen bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[264px_minmax(0,1fr)]"
     >
       <aside className="border-b border-slate-200 bg-white/80 px-4 py-4 backdrop-blur lg:min-h-screen lg:border-b-0 lg:border-r">
