@@ -7,17 +7,51 @@ import (
 )
 
 type ToolRegistry struct {
-	tools map[string]Tool
+	tools             map[string]Tool
+	maxCalls          map[string]int  // 每个工具的最大调用次数限制
+	forceFinalOnLimit map[string]bool // 达到限制后是否强制结束工具阶段
 }
 
 func NewToolRegistry() *ToolRegistry {
 	return &ToolRegistry{
-		tools: make(map[string]Tool),
+		tools:             make(map[string]Tool),
+		maxCalls:          make(map[string]int),
+		forceFinalOnLimit: make(map[string]bool),
 	}
 }
 
-func (r *ToolRegistry) Register(tool Tool) {
-	r.tools[tool.Name()] = tool
+// Register 注册工具及其调用策略
+// 返回错误：工具为 nil、工具名重复
+func (r *ToolRegistry) Register(reg ToolRegistration) error {
+	if reg.Tool == nil {
+		return fmt.Errorf("cannot register nil tool")
+	}
+
+	name := reg.Tool.Name()
+	if _, exists := r.tools[name]; exists {
+		return fmt.Errorf("tool already registered: %s", name)
+	}
+
+	r.tools[name] = reg.Tool
+	if reg.MaxCalls > 0 {
+		r.maxCalls[name] = reg.MaxCalls
+	}
+	if reg.ForceFinalOnLimit {
+		r.forceFinalOnLimit[name] = true
+	}
+
+	return nil
+}
+
+// GetMaxCalls 获取指定工具的最大调用次数
+// 返回 0 表示只受全局轮次限制
+func (r *ToolRegistry) GetMaxCalls(toolName string) int {
+	return r.maxCalls[toolName]
+}
+
+// ShouldForceFinal 检查工具达到调用上限后是否应强制结束工具阶段
+func (r *ToolRegistry) ShouldForceFinal(toolName string) bool {
+	return r.forceFinalOnLimit[toolName]
 }
 
 func (r *ToolRegistry) Get(name string) (Tool, bool) {

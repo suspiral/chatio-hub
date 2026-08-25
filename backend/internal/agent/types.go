@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"chatio-hub/backend/internal/model"
 )
 
 type Tool interface {
@@ -14,9 +16,10 @@ type Tool interface {
 }
 
 type ToolResult struct {
-	Success bool
-	Content string
-	Error   string
+	Success  bool
+	Content  string
+	Error    string
+	Metadata map[string]any // 工具执行的结构化元数据，会写入轨迹
 }
 
 type Message struct {
@@ -32,10 +35,13 @@ type Context struct {
 	EstimatedTokens int
 }
 
+// RunRequest 包含 Agent 运行所需的完整输入
+// WorkerService 负责加载所有数据并传递给 Runtime
 type RunRequest struct {
-	ConversationID string
-	MessageID      string
-	VisitorMessage string
+	ConversationID     string                   // 会话 ID
+	CurrentMessage     model.Message            // 当前消息完整对象
+	RecentMessages     []model.Message          // 历史消息（不包含当前消息）
+	AIProviderSettings model.AIProviderSettings // AI 模型配置
 }
 
 type RunResult struct {

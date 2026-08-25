@@ -8,59 +8,60 @@ import (
 	"time"
 
 	"chatio-hub/backend/internal/ai"
-	"chatio-hub/backend/internal/embedding"
-	"chatio-hub/backend/internal/model"
-	"chatio-hub/backend/internal/rag"
-	"chatio-hub/backend/internal/repository"
 )
 
+// Runtime 是 Agent 的核心编排器
+// 负责对话上下文构建、模型调用和 Tool Calling 循环
+// 不负责创建具体工具，通过 ToolFactory 注入
+// 不负责加载数据库数据，通过 RunRequest 传入
 type Runtime struct {
-	repos           *repository.Repository
-	aiProvider      ai.Provider
-	contextManager  *ContextManager
-	embeddingClient embedding.Embedder
-	maxToolCalls    int
+	aiProvider     ai.Provider
+	toolFactory    ToolFactory
+	contextManager *ContextManager
+	maxToolCalls   int // 全局工具调用轮次上限
 }
 
-func NewRuntime(repos *repository.Repository, aiProvider ai.Provider, embeddingClient embedding.Embedder) *Runtime {
+// NewRuntime 创建 Agent Runtime
+// provider: AI 模型供应商
+// toolFactory: 工具工厂，负责为每次运行创建工具实例
+func NewRuntime(
+	provider ai.Provider,
+	toolFactory ToolFactory,
+) *Runtime {
 	return &Runtime{
-		repos:           repos,
-		aiProvider:      aiProvider,
-		contextManager:  NewContextManager(),
-		embeddingClient: embeddingClient,
-		// maxToolCalls bounds the number of tool-execution rounds so a model that
-		// keeps requesting tools cannot drive the loop forever. The model is still
-		// allowed one final answer-producing call after the budget is exhausted.
+		aiProvider:     provider,
+		toolFactory:    toolFactory,
+		contextManager: NewContextManager(),
+		// maxToolCalls 限制工具执行轮次，防止模型陷入无限工具调用循环
+		// 预算耗尽后模型仍可执行最后一次生成回答
 		maxToolCalls: 3,
 	}
 }
 
 func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
-	// Initialize reasoning trace
+	// 初始化推理轨迹
 	trace := NewTrace()
 
-	// Per-run tool registry so concurrent HandleTask calls (main loop + pending
-	// recovery) cannot race on a shared map. Each tool carries its own
-	// conversationID, so a fresh registry per Run is the correct scope.
+	// 每次运行创建独立的工具注册表，避免并发HandleTask调用间的竞态
+	// 每个工具携带本次会话的 conversationID，所以每次 Run 创建新注册表是正确的作用域
 	toolRegistry := NewToolRegistry()
-	toolRegistry.Register(NewHandoffTool(r.repos, req.ConversationID))
-	toolRegistry.Register(NewKnowledgeSearchTool(rag.NewRetriever(r.repos, r.embeddingClient), req.VisitorMessage))
 
-	// Step 1: Load conversation context
+	// 通过 ToolFactory 创建工具实例
+	// 每个工具携带本次会话的上下文，实现状态隔离
+	toolContext := ToolContext{
+		ConversationID: req.ConversationID,
+		VisitorQuery:   req.CurrentMessage.Content,
+	}
+	for _, registration := range r.toolFactory.Build(toolContext) {
+		if err := toolRegistry.Register(registration); err != nil {
+			return nil, fmt.Errorf("register tool: %w", err)
+		}
+	}
+
+	// Step 1: 使用 WorkerService 传入的数据
 	step1Start := time.Now()
-	messages, err := r.repos.ListRecentMessages(ctx, req.ConversationID, 20)
-	if err != nil {
-		return nil, fmt.Errorf("load messages: %w", err)
-	}
-
-	currentMsg, err := r.repos.GetMessage(ctx, req.MessageID)
-	if err != nil {
-		return nil, fmt.Errorf("load current message: %w", err)
-	}
-	// ListRecentMessages already includes the message that triggered this run.
-	// Remove it from the historical context and append it explicitly below so
-	// the provider receives the current user turn exactly once.
-	messages = excludeMessageByID(messages, currentMsg.ID)
+	messages := req.RecentMessages
+	currentMsg := req.CurrentMessage
 
 	trace.Steps = append(trace.Steps, ReasoningStep{
 		Type:      "intent",
@@ -76,7 +77,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	// Step 2: Build agent context
 	step2Start := time.Now()
 	agentCtx, err := r.contextManager.Build(ctx, BuildContextRequest{
-		CurrentMessage: req.VisitorMessage,
+		CurrentMessage: req.CurrentMessage.Content,
 		Messages:       messages,
 	})
 	if err != nil {
@@ -94,10 +95,8 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		Duration: time.Since(step2Start).Milliseconds(),
 	})
 
-	settings, err := r.repos.GetAIProviderSettings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("get ai settings: %w", err)
-	}
+	// 使用 WorkerService 传入的 AI 配置
+	settings := &req.AIProviderSettings
 
 	start := time.Now()
 
@@ -110,9 +109,8 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 
 	availableTools := toolRegistry.ToOpenAITools()
 	allTools := availableTools
-	seenToolCalls := make(map[string]struct{})
-	knowledgeSearches := 0
-	const maxKnowledgeSearches = 2
+	seenToolCalls := make(map[string]struct{}) // 去重：防止相同参数的重复调用
+	toolCallCounts := make(map[string]int)     // 每个工具的调用次数
 
 	var allToolCalls []ToolCall
 	var finalReply string
@@ -206,13 +204,16 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 			ToolCalls: assistantCalls,
 		})
 
-		// Execute each tool call and append its result as a tool-role message.
+		// 执行每个工具调用并将结果作为 tool-role 消息追加
 		forceAnswerNext := false
 		for i, tc := range resp.ToolCalls {
 			toolStart := time.Now()
 			signature := toolCallSignature(tc.Name, tc.Arguments)
 			_, duplicate := seenToolCalls[signature]
-			knowledgeBudgetExhausted := tc.Name == "knowledge_search" && knowledgeSearches >= maxKnowledgeSearches
+
+			// 检查工具特定的调用次数限制
+			maxCalls := toolRegistry.GetMaxCalls(tc.Name)
+			toolBudgetExhausted := maxCalls > 0 && toolCallCounts[tc.Name] >= maxCalls
 
 			var result *ToolResult
 			var toolErr error
@@ -225,21 +226,25 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 					Success: false,
 					Content: "相同参数的工具调用已经执行过。请直接使用已有结果回答，不要再次调用工具。",
 				}
-			case knowledgeBudgetExhausted:
+			case toolBudgetExhausted:
 				toolStatus = "skipped"
-				forceAnswerNext = true
+				// 只有工具配置了 ForceFinalOnLimit 才会结束整个工具阶段
+				if toolRegistry.ShouldForceFinal(tc.Name) {
+					forceAnswerNext = true
+				}
 				result = &ToolResult{
 					Success: false,
-					Content: "知识库补充检索次数已用完。请综合已有检索结果直接回答。",
+					Content: fmt.Sprintf("工具 %s 调用次数已达上限。请综合已有结果直接回答。", tc.Name),
 				}
 			default:
 				seenToolCalls[signature] = struct{}{}
-				if tc.Name == "knowledge_search" {
-					knowledgeSearches++
-				}
+				toolCallCounts[tc.Name]++
 				result, toolErr = toolRegistry.Execute(ctx, tc.Name, tc.Arguments)
-				if tc.Name == "knowledge_search" && knowledgeSearches >= maxKnowledgeSearches {
-					forceAnswerNext = true
+				// 如果本次调用后达到限制，检查是否需要强制结束工具阶段
+				if maxCalls > 0 && toolCallCounts[tc.Name] >= maxCalls {
+					if toolRegistry.ShouldForceFinal(tc.Name) {
+						forceAnswerNext = true
+					}
 				}
 			}
 			latency := int(time.Since(toolStart).Milliseconds())
@@ -303,6 +308,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		}
 
 		if forceAnswerNext {
+			// 某个工具触发了 ForceFinalOnLimit，关闭全部工具
 			availableTools = nil
 			history = append(history, ai.Message{
 				Role: "system",
@@ -310,16 +316,14 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 					"不要再次请求工具，也不要输出 tool_calls、DSML 或任何工具协议标签。",
 			})
 		} else {
-			// Allow one refined knowledge query or another genuinely different tool.
-			// Duplicate calls and the knowledge-search cap above force the next turn
-			// into answer-only mode.
-			availableTools = allTools
+			// 移除已耗尽的工具，保留其他工具继续可用
+			availableTools = r.filterExhaustedTools(allTools, toolRegistry, toolCallCounts)
 		}
 	}
 
 	latencyMS := int(time.Since(start).Milliseconds())
 
-	// Finalize trace with token usage
+	// 完成推理轨迹并记录 Token 使用情况
 	trace.Finalize(&TokenUsage{
 		PromptTokens:     inputTokens,
 		CompletionTokens: outputTokens,
@@ -346,20 +350,6 @@ func (r *Runtime) convertHistory(messages []Message) []ai.Message {
 		}
 	}
 	return history
-}
-
-func excludeMessageByID(messages []model.Message, messageID string) []model.Message {
-	if messageID == "" {
-		return messages
-	}
-
-	filtered := make([]model.Message, 0, len(messages))
-	for _, message := range messages {
-		if message.ID != messageID {
-			filtered = append(filtered, message)
-		}
-	}
-	return filtered
 }
 
 func toolCallSignature(name string, arguments json.RawMessage) string {
@@ -412,4 +402,30 @@ func extractKnowledgeCountFromOutput(output string) int {
 	}
 
 	return -1
+}
+
+// filterExhaustedTools 从工具列表中移除已达到调用上限的工具
+// 只有达到 MaxCalls 的工具会被移除，未达上限的工具保持可用
+func (r *Runtime) filterExhaustedTools(
+	allTools []map[string]interface{},
+	registry *ToolRegistry,
+	callCounts map[string]int,
+) []map[string]interface{} {
+	filtered := make([]map[string]interface{}, 0, len(allTools))
+
+	for _, tool := range allTools {
+		// 提取工具名称
+		if fn, ok := tool["function"].(map[string]interface{}); ok {
+			if name, ok := fn["name"].(string); ok {
+				maxCalls := registry.GetMaxCalls(name)
+				// maxCalls <= 0 表示无限制
+				// 或者调用次数未达上限
+				if maxCalls <= 0 || callCounts[name] < maxCalls {
+					filtered = append(filtered, tool)
+				}
+			}
+		}
+	}
+
+	return filtered
 }

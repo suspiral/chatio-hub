@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"chatio-hub/backend/internal/agent"
-	"chatio-hub/backend/internal/ai"
-	"chatio-hub/backend/internal/embedding"
 	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/model"
 	"chatio-hub/backend/internal/repository"
@@ -23,8 +21,7 @@ type WorkerService struct {
 	taskEnqueuer replyTaskEnqueuer
 	taskConsumer replyTaskConsumer
 	publisher    messagePublisher
-	ai           ai.Provider
-	runtime      *agent.Runtime
+	agentRunner  agentRunner // Agent 运行器
 }
 
 const maxAIReplyRetries = 3
@@ -34,16 +31,14 @@ func NewWorkerService(
 	taskEnqueuer replyTaskEnqueuer,
 	taskConsumer replyTaskConsumer,
 	publisher messagePublisher,
-	aiProvider ai.Provider,
-	embeddingClient embedding.Embedder,
+	runner agentRunner,
 ) *WorkerService {
 	return &WorkerService{
 		repos:        repos,
 		taskEnqueuer: taskEnqueuer,
 		taskConsumer: taskConsumer,
 		publisher:    publisher,
-		ai:           aiProvider,
-		runtime:      agent.NewRuntime(repos, aiProvider, embeddingClient),
+		agentRunner:  runner,
 	}
 }
 
@@ -104,15 +99,28 @@ func (s *WorkerService) HandleTask(ctx context.Context, task messaging.AIReplyTa
 		return fmt.Errorf("no messages found for conversation %s", task.ConversationID)
 	}
 
+	// 从历史消息中移除当前消息，避免重复
+	// ListRecentMessages 返回包含触发消息的所有最近消息
+	recentMessages := make([]model.Message, 0, len(messages))
+	for _, msg := range messages {
+		if msg.ID != current.ID {
+			recentMessages = append(recentMessages, msg)
+		}
+	}
+
+	// 加载 AI 供应商配置
 	settings, err := s.repos.GetAIProviderSettings(ctx)
 	if err != nil {
 		return err
 	}
 
-	result, runErr := s.runtime.Run(ctx, agent.RunRequest{
-		ConversationID: task.ConversationID,
-		MessageID:      task.MessageID,
-		VisitorMessage: current.Content,
+	// 调用 Agent 生成回复
+	// Runtime 不再查询数据库，所有数据由 WorkerService 加载并传入
+	result, runErr := s.agentRunner.Run(ctx, agent.RunRequest{
+		ConversationID:     task.ConversationID,
+		CurrentMessage:     *current,
+		RecentMessages:     recentMessages,
+		AIProviderSettings: *settings,
 	})
 
 	var latencyMS int
