@@ -318,7 +318,10 @@ func (r *Repository) UpdateWidgetSettings(ctx context.Context, settings model.Wi
 	}
 
 	syncLegacyFields(&settings)
-	appearanceJSON, _ := json.Marshal(settings.Appearance)
+	appearanceJSON, err := json.Marshal(settings.Appearance)
+	if err != nil {
+		return nil, fmt.Errorf("序列化 Widget 外观配置: %w", err)
+	}
 
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO widget_settings (
@@ -880,8 +883,14 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 	if settings.ID == "" {
 		settings.ID = NewID()
 	}
-	headersJSON, _ := json.Marshal(settings.Headers)
-	templateJSON, _ := json.Marshal(settings.RequestTemplate)
+	headersJSON, err := json.Marshal(settings.Headers)
+	if err != nil {
+		return nil, fmt.Errorf("序列化供应商请求头: %w", err)
+	}
+	templateJSON, err := json.Marshal(settings.RequestTemplate)
+	if err != nil {
+		return nil, fmt.Errorf("序列化供应商请求模板: %w", err)
+	}
 
 	encryptedKey := ""
 	if settings.APIKey != "" {
@@ -899,7 +908,9 @@ func (r *Repository) UpdateAIProviderSettings(ctx context.Context, settings mode
 	defer tx.Rollback(ctx)
 
 	if settings.IsDefault {
-		_, _ = tx.Exec(ctx, `UPDATE ai_provider_settings SET is_default = false WHERE is_default = true`)
+		if _, err := tx.Exec(ctx, `UPDATE ai_provider_settings SET is_default = false WHERE is_default = true`); err != nil {
+			return nil, fmt.Errorf("清除默认 AI 供应商: %w", err)
+		}
 	}
 
 	row := tx.QueryRow(ctx, `
@@ -952,7 +963,7 @@ func (r *Repository) DeleteAIProviderSettings(ctx context.Context, id string) er
 	}
 
 	if wasDefault {
-		_, _ = tx.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			UPDATE ai_provider_settings
 			SET is_default = true
 			WHERE id = (
@@ -961,7 +972,9 @@ func (r *Repository) DeleteAIProviderSettings(ctx context.Context, id string) er
 				ORDER BY created_at DESC
 				LIMIT 1
 			)
-		`)
+		`); err != nil {
+			return fmt.Errorf("设置新的默认 AI 供应商: %w", err)
+		}
 	}
 
 	return tx.Commit(ctx)
@@ -1049,23 +1062,6 @@ func syncLegacyFields(settings *model.WidgetSettings) {
 	}
 }
 
-func scanAIProviderSettings(row pgx.Row) (*model.AIProviderSettings, error) {
-	var item model.AIProviderSettings
-	var headers []byte
-	var template []byte
-	err := row.Scan(&item.ID, &item.Name, &item.ProviderType, &item.BaseURL, &item.APIKey, &item.Model, &headers, &template, &item.ResponsePath, &item.TimeoutSeconds, &item.Enabled, &item.IsDefault, &item.CreatedAt, &item.UpdatedAt)
-	if err != nil {
-		return nil, err
-	}
-	if len(headers) > 0 {
-		_ = json.Unmarshal(headers, &item.Headers)
-	}
-	if len(template) > 0 {
-		_ = json.Unmarshal(template, &item.RequestTemplate)
-	}
-	return &item, nil
-}
-
 func (r *Repository) scanAIProviderSettingsWithDecryption(row pgx.Row) (*model.AIProviderSettings, error) {
 	var item model.AIProviderSettings
 	var headers []byte
@@ -1076,10 +1072,14 @@ func (r *Repository) scanAIProviderSettingsWithDecryption(row pgx.Row) (*model.A
 		return nil, err
 	}
 	if len(headers) > 0 {
-		_ = json.Unmarshal(headers, &item.Headers)
+		if err := json.Unmarshal(headers, &item.Headers); err != nil {
+			return nil, fmt.Errorf("解析供应商请求头: %w", err)
+		}
 	}
 	if len(template) > 0 {
-		_ = json.Unmarshal(template, &item.RequestTemplate)
+		if err := json.Unmarshal(template, &item.RequestTemplate); err != nil {
+			return nil, fmt.Errorf("解析供应商请求模板: %w", err)
+		}
 	}
 	// Decrypt API key
 	if encryptedKey != "" {
@@ -1112,24 +1112,38 @@ func conversationStatusAfterMessage(senderType string) string {
 	return model.ConversationStatusOpen
 }
 
-func (r *Repository) UpdateConversationHandoff(ctx context.Context, conversationID string, reason string) error {
-	_, err := r.db.Exec(ctx, `
+// RequestHandoff 在同一事务中更新会话状态并记录转人工事件。
+func (r *Repository) RequestHandoff(ctx context.Context, conversationID, requestedBy, reason string) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("开始转人工事务: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
 		UPDATE conversations
 		SET status = $1, handoff_requested_at = now(), handoff_reason = $2, updated_at = now()
 		WHERE id = $3
 	`, model.ConversationStatusNeedsHuman, reason, conversationID)
-	return err
-}
-
-func (r *Repository) CreateHandoffEvent(ctx context.Context, event model.HandoffEvent) error {
-	if event.ID == "" {
-		event.ID = NewID()
+	if err != nil {
+		return fmt.Errorf("更新会话转人工状态: %w", err)
 	}
-	_, err := r.db.Exec(ctx, `
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO handoff_events (id, conversation_id, requested_by, reason, status)
-		VALUES ($1, $2, $3, $4, $5)
-	`, event.ID, event.ConversationID, event.RequestedBy, event.Reason, event.Status)
-	return err
+		VALUES ($1, $2, $3, $4, 'requested')
+	`, NewID(), conversationID, requestedBy, reason)
+	if err != nil {
+		return fmt.Errorf("创建转人工事件: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("提交转人工事务: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) AcceptHandoff(ctx context.Context, conversationID string, agentID string) error {

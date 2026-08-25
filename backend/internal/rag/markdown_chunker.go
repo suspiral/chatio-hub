@@ -635,18 +635,6 @@ func addHeadingForMerge(chunk MarkdownChunk, commonLength int) string {
 	return "## " + heading + "\n\n" + chunk.Content
 }
 
-func equalHeadingPath(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func commonHeadingPrefix(left, right []string) []string {
 	limit := len(left)
 	if len(right) < limit {

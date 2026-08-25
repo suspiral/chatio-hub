@@ -3,9 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"chatio-hub/backend/internal/agent"
-	"chatio-hub/backend/internal/model"
 )
 
 // HandoffTool 请求人工客服接管工具
@@ -49,20 +49,16 @@ func (t *HandoffTool) Execute(ctx context.Context, input json.RawMessage) (*agen
 	if err := json.Unmarshal(input, &req); err != nil {
 		return &agent.ToolResult{Success: false, Error: "参数解析失败"}, nil
 	}
-
-	// 更新会话状态
-	if err := t.store.UpdateConversationHandoff(ctx, t.conversationID, req.Reason); err != nil {
-		return &agent.ToolResult{Success: false, Error: err.Error()}, nil
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		return &agent.ToolResult{Success: false, Error: "请提供转人工原因"}, nil
+	}
+	if t.store == nil {
+		return &agent.ToolResult{Success: false, Error: "转人工服务未配置"}, nil
 	}
 
-	// 创建转人工事件记录
-	event := model.HandoffEvent{
-		ConversationID: t.conversationID,
-		RequestedBy:    "ai",
-		Reason:         req.Reason,
-		Status:         "requested",
-	}
-	if err := t.store.CreateHandoffEvent(ctx, event); err != nil {
+	// 会话状态和转人工事件由存储层在同一事务内写入。
+	if err := t.store.RequestHandoff(ctx, t.conversationID, "ai", reason); err != nil {
 		return &agent.ToolResult{Success: false, Error: err.Error()}, nil
 	}
 
@@ -70,7 +66,7 @@ func (t *HandoffTool) Execute(ctx context.Context, input json.RawMessage) (*agen
 		Success: true,
 		Content: "已请求人工客服接管，请稍候。客服看到后会尽快处理您的问题。",
 		Metadata: map[string]any{
-			"handoff_reason": req.Reason,
+			"handoff_reason": reason,
 		},
 	}, nil
 }

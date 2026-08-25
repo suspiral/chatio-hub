@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 )
@@ -59,11 +58,17 @@ func (e *DashScopeEmbedding) EmbedBatch(ctx context.Context, texts []string) ([]
 		"dimensions":      e.dimensions, // Top-level param for OpenAI-compatible API
 		"encoding_format": "float",
 	}
-	bodyBytes, _ := json.Marshal(reqBody)
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("序列化 DashScope embedding 请求: %w", err)
+	}
 
 	// Use OpenAI-compatible endpoint (not DashScope native API)
 	endpoint := "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
-	req, _ := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("创建 DashScope embedding 请求: %w", err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+e.apiKey)
 
@@ -75,8 +80,7 @@ func (e *DashScopeEmbedding) EmbedBatch(ctx context.Context, texts []string) ([]
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("dashscope embedding error %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("dashscope embedding error %d: %s", resp.StatusCode, readEmbeddingErrorBody(resp.Body))
 	}
 
 	var result struct {

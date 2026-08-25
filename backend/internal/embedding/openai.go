@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -67,10 +66,16 @@ func (e *OpenAIEmbedding) EmbedBatch(ctx context.Context, texts []string) ([][]f
 	if e.dimensions > 0 {
 		reqBody["dimensions"] = e.dimensions
 	}
-	bodyBytes, _ := json.Marshal(reqBody)
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("序列化 OpenAI embedding 请求: %w", err)
+	}
 
 	endpoint := strings.TrimRight(e.baseURL, "/") + "/v1/embeddings"
-	req, _ := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("创建 OpenAI embedding 请求: %w", err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+e.apiKey)
 
@@ -82,8 +87,7 @@ func (e *OpenAIEmbedding) EmbedBatch(ctx context.Context, texts []string) ([][]f
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("openai embedding error %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("openai embedding error %d: %s", resp.StatusCode, readEmbeddingErrorBody(resp.Body))
 	}
 
 	var result struct {

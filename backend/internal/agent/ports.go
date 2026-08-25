@@ -3,7 +3,6 @@ package agent
 // ToolContext 包含创建工具所需的上下文信息
 type ToolContext struct {
 	ConversationID string // 会话 ID
-	VisitorQuery   string // 访客原始问题，用于知识检索的上下文查询
 }
 
 // ToolRegistration 描述一个工具及其调用策略

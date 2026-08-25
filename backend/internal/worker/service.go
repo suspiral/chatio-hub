@@ -139,8 +139,6 @@ func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) er
 			"err", runErr,
 		)
 	} else {
-		provider = settings.ProviderType
-		modelName = settings.Model
 		latencyMS = result.LatencyMS
 		inputTokens = result.InputTokens
 		outputTokens = result.OutputTokens
@@ -273,9 +271,11 @@ func (s *Service) createFallbackReply(ctx context.Context, messageID string, con
 
 	// 非人工接管且未关闭的会话切换为等待人工
 	conv, err := s.repos.GetConversation(ctx, conversationID)
-	if err == nil {
-		if conv.Status != model.ConversationStatusHumanActive && conv.Status != model.ConversationStatusClosed {
-			_, _ = s.repos.UpdateConversationStatus(ctx, conversationID, model.ConversationStatusNeedsHuman)
+	if err != nil {
+		slog.Warn("读取 fallback 会话状态失败", "conversation_id", conversationID, "err", err)
+	} else if conv.Status != model.ConversationStatusHumanActive && conv.Status != model.ConversationStatusClosed {
+		if _, updateErr := s.repos.UpdateConversationStatus(ctx, conversationID, model.ConversationStatusNeedsHuman); updateErr != nil {
+			slog.Warn("更新 fallback 会话状态失败", "conversation_id", conversationID, "err", updateErr)
 		}
 	}
 

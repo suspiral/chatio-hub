@@ -11,15 +11,11 @@ import (
 
 // KnowledgeSearchTool 知识库检索工具
 type KnowledgeSearchTool struct {
-	searcher     KnowledgeSearcher
-	contextQuery string // 访客原始消息，用作检索上下文
+	searcher KnowledgeSearcher
 }
 
-func NewKnowledgeSearchTool(searcher KnowledgeSearcher, contextQuery string) *KnowledgeSearchTool {
-	return &KnowledgeSearchTool{
-		searcher:     searcher,
-		contextQuery: strings.TrimSpace(contextQuery),
-	}
+func NewKnowledgeSearchTool(searcher KnowledgeSearcher) *KnowledgeSearchTool {
+	return &KnowledgeSearchTool{searcher: searcher}
 }
 
 func (t *KnowledgeSearchTool) Name() string {
@@ -50,21 +46,15 @@ func (t *KnowledgeSearchTool) Execute(ctx context.Context, input json.RawMessage
 	if err := json.Unmarshal(input, &req); err != nil {
 		return &agent.ToolResult{Success: false, Content: "参数解析失败"}, nil
 	}
-	if req.Query == "" {
+	searchQuery := strings.TrimSpace(req.Query)
+	if searchQuery == "" {
 		return &agent.ToolResult{Success: false, Content: "请提供搜索关键词"}, nil
 	}
 	if t.searcher == nil {
 		return &agent.ToolResult{Success: false, Content: "知识库检索未配置"}, nil
 	}
 
-	// 混合检索策略：向量 + 关键词融合（RRF），过滤低相关性片段
-	// 模型可能将精确的用户问题简化为过于宽泛的关键词（如产品名）
-	// 优先使用原始访客消息，保持检索的确定性并保留用户的关键实体和意图
-	searchQuery := t.contextQuery
-	if searchQuery == "" {
-		searchQuery = req.Query
-	}
-
+	// 使用模型生成的查询执行混合检索，使补充调用可以细化搜索条件
 	results, err := t.searcher.Retrieve(ctx, searchQuery, 5)
 	if err != nil {
 		return &agent.ToolResult{
@@ -77,7 +67,7 @@ func (t *KnowledgeSearchTool) Execute(ctx context.Context, input json.RawMessage
 	if len(results) == 0 {
 		return &agent.ToolResult{
 			Success: true,
-			Content: "未找到相关知识。建议转人工处理或创建工单。",
+			Content: "未找到相关知识。必要时建议转人工处理。",
 			Metadata: map[string]any{
 				"result_count": 0,
 			},

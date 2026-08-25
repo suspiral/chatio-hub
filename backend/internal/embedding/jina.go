@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 )
@@ -45,9 +44,15 @@ func (e *JinaEmbedding) Embed(ctx context.Context, text string) ([]float32, erro
 		"dimensions": e.dimensions,
 		"input":      []string{text},
 	}
-	bodyBytes, _ := json.Marshal(reqBody)
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("序列化 Jina embedding 请求: %w", err)
+	}
 
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.jina.ai/v1/embeddings", bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.jina.ai/v1/embeddings", bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("创建 Jina embedding 请求: %w", err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+e.apiKey)
 
@@ -59,8 +64,7 @@ func (e *JinaEmbedding) Embed(ctx context.Context, text string) ([]float32, erro
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("jina api error %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("jina api error %d: %s", resp.StatusCode, readEmbeddingErrorBody(resp.Body))
 	}
 
 	var result struct {
@@ -89,9 +93,15 @@ func (e *JinaEmbedding) EmbedBatch(ctx context.Context, texts []string) ([][]flo
 		"dimensions": e.dimensions,
 		"input":      texts,
 	}
-	bodyBytes, _ := json.Marshal(reqBody)
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("序列化 Jina embedding 批量请求: %w", err)
+	}
 
-	req, _ := http.NewRequestWithContext(ctx, "POST", "https://api.jina.ai/v1/embeddings", bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.jina.ai/v1/embeddings", bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("创建 Jina embedding 批量请求: %w", err)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+e.apiKey)
 
@@ -103,8 +113,7 @@ func (e *JinaEmbedding) EmbedBatch(ctx context.Context, texts []string) ([][]flo
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("jina api error %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("jina api error %d: %s", resp.StatusCode, readEmbeddingErrorBody(resp.Body))
 	}
 
 	var result struct {

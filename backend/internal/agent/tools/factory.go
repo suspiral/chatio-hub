@@ -29,7 +29,7 @@ func (f *Factory) Build(ctx agent.ToolContext) []agent.ToolRegistration {
 			ForceFinalOnLimit: true, // 调用后立即结束工具阶段，直接生成移交说明
 		},
 		{
-			Tool:              NewKnowledgeSearchTool(f.searcher, ctx.VisitorQuery),
+			Tool:              NewKnowledgeSearchTool(f.searcher),
 			MaxCalls:          2,     // 知识检索最多 2 次：首次搜索 + 可选的补充搜索
 			ForceFinalOnLimit: false, // 达到次数限制后只禁用此工具，不影响其他工具
 		},

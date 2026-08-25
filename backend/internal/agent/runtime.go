@@ -50,7 +50,6 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	// 每个工具携带本次会话的上下文，实现状态隔离
 	toolContext := ToolContext{
 		ConversationID: req.ConversationID,
-		VisitorQuery:   req.CurrentMessage.Content,
 	}
 	for _, registration := range r.toolFactory.Build(toolContext) {
 		if err := toolRegistry.Register(registration); err != nil {

@@ -13,17 +13,15 @@ import (
 type mockHandoffStore struct {
 	called         bool
 	conversationID string
+	requestedBy    string
 	reason         string
 }
 
-func (m *mockHandoffStore) UpdateConversationHandoff(ctx context.Context, conversationID string, reason string) error {
+func (m *mockHandoffStore) RequestHandoff(ctx context.Context, conversationID, requestedBy, reason string) error {
 	m.called = true
 	m.conversationID = conversationID
+	m.requestedBy = requestedBy
 	m.reason = reason
-	return nil
-}
-
-func (m *mockHandoffStore) CreateHandoffEvent(ctx context.Context, event model.HandoffEvent) error {
 	return nil
 }
 
@@ -48,7 +46,6 @@ func TestFactoryBuildsTools(t *testing.T) {
 
 	regs := factory.Build(agent.ToolContext{
 		ConversationID: "conv-1",
-		VisitorQuery:   "test query",
 	})
 
 	if len(regs) != 5 {
@@ -123,16 +120,22 @@ func TestHandoffToolCallsStore(t *testing.T) {
 		t.Error("expected success")
 	}
 	if !store.called {
-		t.Error("store.UpdateConversationHandoff not called")
+		t.Error("store.RequestHandoff not called")
 	}
 	if store.conversationID != "conv-123" {
 		t.Errorf("wrong conversation ID: %s", store.conversationID)
+	}
+	if store.requestedBy != "ai" {
+		t.Errorf("requestedBy = %q, want ai", store.requestedBy)
+	}
+	if store.reason != "用户要求" {
+		t.Errorf("reason = %q", store.reason)
 	}
 }
 
 func TestKnowledgeSearchToolReturnsResultCount(t *testing.T) {
 	searcher := &mockKnowledgeSearcher{}
-	tool := NewKnowledgeSearchTool(searcher, "原始用户问题")
+	tool := NewKnowledgeSearchTool(searcher)
 
 	input := json.RawMessage(`{"query":"检索关键词"}`)
 	result, err := tool.Execute(context.Background(), input)
@@ -156,8 +159,8 @@ func TestKnowledgeSearchToolReturnsResultCount(t *testing.T) {
 		t.Errorf("result_count = %v, want 3", count)
 	}
 
-	// 验证使用原始用户问题进行检索
-	if searcher.queryReceived != "原始用户问题" {
-		t.Errorf("query = %q, want %q", searcher.queryReceived, "原始用户问题")
+	// 模型可以在补充调用时传入更精确的检索查询。
+	if searcher.queryReceived != "检索关键词" {
+		t.Errorf("query = %q, want %q", searcher.queryReceived, "检索关键词")
 	}
 }

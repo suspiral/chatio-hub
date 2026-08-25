@@ -2,7 +2,6 @@ package service
 
 import (
 	"fmt"
-	"strings"
 
 	"chatio-hub/backend/internal/model"
 )
@@ -129,8 +128,6 @@ func mapToolToPublic(toolName, status string, step model.ReasoningStep) (title, 
 			return "执行计算", "已跳过"
 		case "validate_json_syntax":
 			return "校验 JSON", "已跳过"
-		case "create_ticket":
-			return "创建服务工单", "已跳过"
 		case "request_human_handoff":
 			return "请求人工客服", "已跳过"
 		default:
@@ -167,17 +164,6 @@ func mapToolToPublic(toolName, status string, step model.ReasoningStep) (title, 
 			return "校验 JSON", "校验失败"
 		}
 		return "校验 JSON", "语法检查完成"
-
-	case "create_ticket":
-		if status == "failed" {
-			return "创建服务工单", "创建失败"
-		}
-
-		ticketNumber := extractTicketNumber(step)
-		if ticketNumber != "" {
-			return "创建服务工单", fmt.Sprintf("工单编号: %s", ticketNumber)
-		}
-		return "创建服务工单", "已创建工单"
 
 	case "request_human_handoff":
 		if status == "failed" {
@@ -244,22 +230,4 @@ func numericCount(value interface{}) (int, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func extractTicketNumber(step model.ReasoningStep) string {
-	if step.Data == nil {
-		return ""
-	}
-
-	if ticketNum, ok := step.Data["ticket_number"].(string); ok {
-		return ticketNum
-	}
-
-	// Fallback: extract from content
-	if strings.Contains(step.Content, "工单") {
-		// Simple extraction, can be improved
-		return ""
-	}
-
-	return ""
 }

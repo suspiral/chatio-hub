@@ -16,11 +16,8 @@ type KnowledgeSearcher interface {
 	Retrieve(ctx context.Context, query string, topK int) ([]model.SearchResult, error)
 }
 
-// HandoffStore 定义转人工所需的存储接口
+// HandoffStore 定义转人工所需的原子存储操作。
 type HandoffStore interface {
-	// UpdateConversationHandoff 更新会话转人工状态
-	UpdateConversationHandoff(ctx context.Context, conversationID string, reason string) error
-
-	// CreateHandoffEvent 创建转人工事件记录
-	CreateHandoffEvent(ctx context.Context, event model.HandoffEvent) error
+	// RequestHandoff 同时更新会话状态并创建转人工事件。
+	RequestHandoff(ctx context.Context, conversationID, requestedBy, reason string) error
 }

@@ -180,39 +180,6 @@ func TestSanitizeTrace_KnowledgeSearchTool(t *testing.T) {
 	}
 }
 
-func TestSanitizeTrace_CreateTicketTool(t *testing.T) {
-	trace := &model.ReasoningTrace{
-		Steps: []model.ReasoningStep{
-			{
-				Type:    "tool",
-				Title:   "Create Ticket",
-				Content: "Ticket created",
-				Data: map[string]interface{}{
-					"tool_name":     "create_ticket",
-					"status":        "success",
-					"ticket_number": "T-2024-001",
-				},
-				Duration: 800,
-			},
-		},
-		TotalTime: 800,
-	}
-
-	result := SanitizeTrace(trace)
-
-	if len(result.Steps) != 1 {
-		t.Fatalf("Expected 1 step, got %d", len(result.Steps))
-	}
-
-	step := result.Steps[0]
-	if step.Title != "创建服务工单" {
-		t.Errorf("Expected title=创建服务工单, got %s", step.Title)
-	}
-	if step.Summary != "工单编号: T-2024-001" {
-		t.Errorf("Expected summary with ticket number, got %s", step.Summary)
-	}
-}
-
 func TestSanitizeTrace_HandoffTool(t *testing.T) {
 	trace := &model.ReasoningTrace{
 		Steps: []model.ReasoningStep{

@@ -270,7 +270,7 @@ func keywordSearchTerms(query string) []string {
 		current = current[:0]
 	}
 
-	for _, char := range []rune(strings.ToLower(strings.TrimSpace(query))) {
+	for _, char := range strings.ToLower(strings.TrimSpace(query)) {
 		isHan := unicode.Is(unicode.Han, char)
 		isWord := isHan || unicode.IsLetter(char) || unicode.IsDigit(char) || char == '_' || char == '-'
 		if !isWord {
