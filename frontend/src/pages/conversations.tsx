@@ -8,6 +8,7 @@ import { useConversationSSE } from "@/hooks/useConversationSSE"
 import { useTranslation } from "@/i18n"
 import { ReasoningTrace, type Message } from "@/types/reasoning"
 import { ExecutionTrace } from "@/components/ExecutionTrace"
+import { MarkdownMessage } from "@/components/MarkdownMessage"
 
 const STATUS_LABELS: Record<string, string> = {
   open: "进行中",
@@ -372,7 +373,11 @@ export function Conversations({ token }: { token: string }) {
                           : "bg-white text-slate-950 border border-slate-200"
                       }`}
                     >
-                      <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
+                      {msg.sender_type === "assistant" ? (
+                        <MarkdownMessage content={msg.content} />
+                      ) : (
+                        <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
+                      )}
                       <p className={`text-xs mt-1 ${msg.sender_type === "visitor" ? "text-blue-200" : "text-slate-400"}`}>
                         {new Date(msg.created_at).toLocaleTimeString()}
                       </p>

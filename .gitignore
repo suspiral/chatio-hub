@@ -26,5 +26,8 @@ node_modules/
 # Local Volcengine Ark collection utilities.
 /tools/volcengine_ark_collector/
 
+# Widget 由 frontend/src/widget 构建生成，不提交产物。
+/frontend/public/widget.js
+
 # Local browser sessions created by Playwright CLI.
 /.playwright-cli/

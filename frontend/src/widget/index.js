@@ -1,3 +1,5 @@
+import { renderMarkdown } from "./markdown.js";
+
 (function () {
   if (window.__CHATIO_HUB_WIDGET_LOADED__) return;
   window.__CHATIO_HUB_WIDGET_LOADED__ = true;
@@ -133,6 +135,21 @@
     ".bubble.visitor{margin-left:auto;background:var(--chatio-color);color:#fff;border-bottom-right-radius:4px}",
     ".bubble.assistant,.bubble.system,.bubble.admin{margin-right:auto;background:#fff;color:#111827;border:1px solid #e5e7eb;border-bottom-left-radius:4px}",
     ".meta{display:block;margin-bottom:4px;font-size:11px;font-weight:700;opacity:.64;text-transform:uppercase;letter-spacing:.04em}",
+    ".message-content{min-width:0}",
+    ".markdown-content{white-space:normal;overflow-wrap:anywhere}",
+    ".markdown-content>:first-child{margin-top:0}",
+    ".markdown-content>:last-child{margin-bottom:0}",
+    ".markdown-content p{margin:0 0 8px}",
+    ".markdown-content h1,.markdown-content h2,.markdown-content h3,.markdown-content h4{margin:12px 0 6px;font-weight:800;line-height:1.3}",
+    ".markdown-content h1{font-size:18px}.markdown-content h2{font-size:16px}.markdown-content h3{font-size:15px}.markdown-content h4{font-size:14px}",
+    ".markdown-content ul,.markdown-content ol{margin:6px 0 8px;padding-left:20px}.markdown-content li{margin:3px 0}",
+    ".markdown-content blockquote{margin:8px 0;padding:6px 10px;border-left:3px solid #cbd5e1;background:#f8fafc;color:#475569}",
+    ".markdown-content code{padding:1px 4px;border-radius:4px;background:#f1f5f9;color:#b91c1c;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}",
+    ".markdown-content pre{max-width:100%;margin:8px 0;padding:10px;overflow-x:auto;border-radius:7px;background:#0f172a;color:#e2e8f0;white-space:pre}",
+    ".markdown-content pre code{padding:0;background:transparent;color:inherit;font-size:12px}",
+    ".markdown-content a{color:#1d4ed8;text-decoration:underline;text-underline-offset:2px}",
+    ".markdown-content hr{margin:10px 0;border:0;border-top:1px solid #e2e8f0}",
+    ".markdown-table-wrap{max-width:100%;margin:8px 0;overflow-x:auto}.markdown-content table{width:100%;border-collapse:collapse;font-size:12px}.markdown-content th,.markdown-content td{padding:5px 7px;border:1px solid #e2e8f0;text-align:left}.markdown-content th{background:#f8fafc;font-weight:700}",
     ".processing-trace{margin-top:9px;padding:9px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;white-space:normal}",
     ".processing-header{font-weight:700;color:#475569;margin-bottom:7px}",
     ".processing-steps{display:flex;flex-direction:column;gap:5px}",
@@ -168,6 +185,11 @@
     ":host([data-theme='dark']) .processing-summary{color:#94a3b8}",
     ":host([data-theme='dark']) .processing-tool-label{background:#1e3a8a;color:#bfdbfe}",
     ":host([data-theme='dark']) .processing-tool-name{color:#bfdbfe}",
+    ":host([data-theme='dark']) .markdown-content blockquote,:host([data-theme='dark']) .markdown-content th{background:#0f172a;color:#cbd5e1;border-color:#334155}",
+    ":host([data-theme='dark']) .markdown-content code{background:#334155;color:#fca5a5}",
+    ":host([data-theme='dark']) .markdown-content pre{background:#020617;color:#e2e8f0}",
+    ":host([data-theme='dark']) .markdown-content a{color:#93c5fd}",
+    ":host([data-theme='dark']) .markdown-content th,:host([data-theme='dark']) .markdown-content td,:host([data-theme='dark']) .markdown-content hr{border-color:#334155}",
     ":host([data-theme='dark']) .composer{background:#111827;border-color:#334155}",
     ":host([data-theme='dark']) .input{background:#0f172a;border-color:#475569;color:#f8fafc}",
     "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none;animation:none!important}.launcher.circle-with-text>svg{animation:none!important;transform:none!important}}",
@@ -701,8 +723,14 @@
       meta.className = "meta";
       meta.textContent = getSenderLabel(message.sender_type);
 
-      var content = document.createElement("span");
-      content.textContent = message.content;
+      var content = document.createElement("div");
+      content.className = "message-content";
+      if (message.sender_type === "assistant") {
+        content.classList.add("markdown-content");
+        content.appendChild(renderMarkdown(message.content));
+      } else {
+        content.textContent = message.content;
+      }
 
       bubble.appendChild(meta);
       bubble.appendChild(content);
