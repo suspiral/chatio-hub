@@ -60,3 +60,43 @@ func TestValidateOriginRejectsDisallowedOrigin(t *testing.T) {
 		t.Fatalf("status = %d, want %d", resp.Code, http.StatusForbidden)
 	}
 }
+
+func TestValidateOriginAllowsEquivalentLoopbackOrigin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	validator := NewSiteOriginValidator(func(context.Context, string) ([]string, error) {
+		return []string{"http://localhost:5173"}, nil
+	})
+	router := gin.New()
+	router.GET("/widget", validator.ValidateOrigin(), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/widget?site_key=demo", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:5173")
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+
+	if resp.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d, body = %s", resp.Code, http.StatusNoContent, resp.Body.String())
+	}
+}
+
+func TestValidateOriginRejectsLoopbackWithDifferentPort(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	validator := NewSiteOriginValidator(func(context.Context, string) ([]string, error) {
+		return []string{"http://localhost:5173"}, nil
+	})
+	router := gin.New()
+	router.GET("/widget", validator.ValidateOrigin(), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/widget?site_key=demo", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:3000")
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+
+	if resp.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", resp.Code, http.StatusForbidden)
+	}
+}

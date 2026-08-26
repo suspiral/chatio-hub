@@ -10,7 +10,7 @@ set -e
 
 API_BASE="${API_BASE:-http://localhost:8080/api}"
 SITE_KEY="${SITE_KEY:-site_demo}"
-ADMIN_TOKEN="${ADMIN_TOKEN:-dev-admin-token}"
+ADMIN_TOKEN="${ADMIN_TOKEN:-2026}"
 
 echo "=== Trace Sanitization Integration Tests ==="
 echo "API Base: $API_BASE"

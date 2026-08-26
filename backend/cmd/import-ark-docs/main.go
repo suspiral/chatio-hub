@@ -65,7 +65,7 @@ func main() {
 
 	token := strings.TrimSpace(os.Getenv("ADMIN_TOKEN"))
 	if token == "" {
-		token = "dev-admin-token"
+		token = "2026"
 	}
 	if err := run(context.Background(), *dataset, *baseURL, token, *limit, *dryRun, *retryFailed); err != nil {
 		log.Fatal(err)

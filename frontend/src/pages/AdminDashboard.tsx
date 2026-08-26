@@ -1,4 +1,4 @@
-import { BookOpen, Bot, Key, LogOut, MessageSquare } from "lucide-react"
+import { BookOpen, Bot, Key, LogOut, MessageCircle, MessageSquare } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useSearchParams } from "react-router-dom"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -6,22 +6,39 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Conversations } from "@/pages/conversations"
 import { Knowledge } from "@/pages/knowledge"
+import { WidgetExperience } from "@/pages/WidgetExperience"
 import { useTranslation } from "@/i18n"
 import { api } from "@/api"
 
 type AuthStatus = "checking" | "signed-out" | "signed-in"
 
+const DEMO_ADMIN_TOKEN = "2026"
+
 export default function AdminDashboard() {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [token, setToken] = useState(() => localStorage.getItem("chatio_admin_token") || "")
-  const [tokenInput, setTokenInput] = useState(token)
+  const [token, setToken] = useState(() => {
+    const storedToken = localStorage.getItem("chatio_admin_token") || ""
+    return storedToken === "dev-admin-token" ? DEMO_ADMIN_TOKEN : storedToken
+  })
+  const [tokenInput, setTokenInput] = useState(token || DEMO_ADMIN_TOKEN)
   const [authStatus, setAuthStatus] = useState<AuthStatus>(token ? "checking" : "signed-out")
   const [accessError, setAccessError] = useState("")
   const requestedTab = searchParams.get("tab") || "conversations"
-  const activeTab = ["conversations", "knowledge"].includes(requestedTab)
+  const activeTab = ["conversations", "knowledge", "widget"].includes(requestedTab)
     ? requestedTab
     : "conversations"
+
+  const pageTitle = activeTab === "knowledge"
+    ? t("admin.knowledgeTitle")
+    : activeTab === "widget"
+      ? t("admin.widgetTitle")
+      : t("admin.conversationsTitle")
+  const pageSubtitle = activeTab === "knowledge"
+    ? t("admin.knowledgeSubtitle")
+    : activeTab === "widget"
+      ? t("admin.widgetSubtitle")
+      : t("admin.conversationsSubtitle")
 
   useEffect(() => {
     if (!token) {
@@ -41,7 +58,7 @@ export default function AdminDashboard() {
         if (cancelled) return
         localStorage.removeItem("chatio_admin_token")
         setToken("")
-        setTokenInput("")
+        setTokenInput(DEMO_ADMIN_TOKEN)
         setAccessError("管理员令牌无效，或服务暂时不可用")
         setAuthStatus("signed-out")
       })
@@ -83,7 +100,9 @@ export default function AdminDashboard() {
             </div>
           </div>
           <Input
-            type="password"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
             placeholder={t("admin.tokenPlaceholder")}
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
@@ -130,6 +149,10 @@ export default function AdminDashboard() {
             <BookOpen className="h-4 w-4" />
             {t("nav.knowledge")}
           </TabsTrigger>
+          <TabsTrigger value="widget" className="h-9 flex-1 justify-center gap-2 rounded-md px-3 data-[state=active]:bg-slate-100 lg:flex-none lg:justify-start lg:data-[state=active]:border-l-2 lg:data-[state=active]:border-l-slate-950">
+            <MessageCircle className="h-4 w-4" />
+            {t("nav.widget")}
+          </TabsTrigger>
         </TabsList>
 
         <div className="mt-4 flex items-center justify-end border-t border-slate-200 pt-4 lg:mt-auto lg:justify-start">
@@ -153,10 +176,10 @@ export default function AdminDashboard() {
         <header className="border-b border-slate-200 bg-white px-5 py-4 lg:px-8">
           <div>
             <h2 className="text-base font-semibold leading-6 text-slate-900">
-              {activeTab === "knowledge" ? t("admin.knowledgeTitle") : t("admin.conversationsTitle")}
+              {pageTitle}
             </h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-              {activeTab === "knowledge" ? t("admin.knowledgeSubtitle") : t("admin.conversationsSubtitle")}
+              {pageSubtitle}
             </p>
           </div>
         </header>
@@ -167,6 +190,9 @@ export default function AdminDashboard() {
           </TabsContent>
           <TabsContent value="knowledge" className="mt-0">
             <Knowledge token={token} />
+          </TabsContent>
+          <TabsContent value="widget" className="mt-0">
+            <WidgetExperience />
           </TabsContent>
         </div>
       </section>

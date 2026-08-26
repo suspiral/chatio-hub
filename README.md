@@ -93,7 +93,7 @@ docker compose up -d --build
 - 管理后台：<http://localhost:5173>（自动进入 `/admin`）
 - 健康检查：<http://localhost:8080/api/system/health>
 
-开发环境默认管理员 Token 为 `dev-admin-token`，仅用于本地运行。生产环境必须在 `.env` 中更换 `ADMIN_TOKEN`、`ENCRYPTION_KEY`、数据库密码并限制 `CORS_ALLOWED_ORIGINS`。
+开发环境默认管理员 Token 为 `2026`，仅用于本地演示。生产环境必须在 `.env` 中更换 `ADMIN_TOKEN`、`ENCRYPTION_KEY`、数据库密码并限制 `CORS_ALLOWED_ORIGINS`。
 
 ### 3. 配置模型
 

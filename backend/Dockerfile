@@ -16,7 +16,10 @@ FROM alpine:3.21
 
 WORKDIR /app
 
-RUN addgroup -S app && adduser -S app -G app
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S app \
+    && adduser -S app -G app
+ENV TZ=Asia/Shanghai
 COPY --from=builder /out/server /app/server
 COPY --from=builder /out/worker /app/worker
 

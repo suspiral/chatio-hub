@@ -76,7 +76,7 @@ docker-compose up -d --build backend worker
 ### 方式 1: 上传新文档(推荐)
 
 1. 浏览器打开: http://localhost:5173
-2. 后台登录(Admin Token: `dev-admin-token`)
+2. 后台登录（Admin Token：`2026`）
 3. 知识库管理 → 上传文档
 4. 上传文件: `d:\mycode\chatio-hub\test_document.txt`
 5. 标题: "产品价格说明"

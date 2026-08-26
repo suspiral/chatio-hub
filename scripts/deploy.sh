@@ -32,7 +32,7 @@ set +a
 if [ "${APP_ENV:-}" = "production" ]; then
   [ -n "${POSTGRES_PASSWORD:-}" ] || fail "生产环境缺少 POSTGRES_PASSWORD"
   [ -n "${ADMIN_TOKEN:-}" ] || fail "生产环境缺少 ADMIN_TOKEN"
-  [ "${ADMIN_TOKEN}" != "dev-admin-token" ] || fail "生产环境不能使用默认 ADMIN_TOKEN"
+  [ "${ADMIN_TOKEN}" != "2026" ] || fail "生产环境不能使用默认 ADMIN_TOKEN"
   [ -n "${ENCRYPTION_KEY:-}" ] || fail "生产环境缺少 ENCRYPTION_KEY"
   [ "${#ENCRYPTION_KEY}" -eq 32 ] || fail "生产环境 ENCRYPTION_KEY 必须为 32 字节"
   [ "${ENCRYPTION_KEY}" != "0123456789abcdef0123456789abcdef" ] || fail "生产环境不能使用默认 ENCRYPTION_KEY"

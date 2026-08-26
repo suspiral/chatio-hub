@@ -8,12 +8,10 @@ import (
 	"time"
 )
 
-// These are the insecure development defaults. They exist purely so the project
-// runs out of the box with `docker-compose up` for local demos. Validate() rejects
-// them when APP_ENV=production so a misconfigured deploy fails fast instead of
-// silently using publicly-known secrets.
+// 这些是不安全的开发环境默认值，只用于让本地演示开箱即用。
+// 生产环境会通过 Validate 拒绝这些公开默认值，避免误用演示配置。
 const (
-	defaultAdminToken    = "dev-admin-token"
+	defaultAdminToken    = "2026"
 	defaultEncryptionKey = "0123456789abcdef0123456789abcdef"
 )
 

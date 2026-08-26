@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"context"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -9,23 +11,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// SiteOriginValidator validates widget requests against configured allowed_origins
+// SiteOriginValidator 根据站点的 allowed_origins 校验 Widget 请求来源。
 type SiteOriginValidator struct {
 	getSiteSettings func(ctx context.Context, siteKey string) (allowedOrigins []string, err error)
 }
 
-// NewSiteOriginValidator creates a validator that checks Origin header against site's allowed_origins
+// NewSiteOriginValidator 创建站点来源校验器。
 func NewSiteOriginValidator(getSiteSettings func(ctx context.Context, siteKey string) ([]string, error)) *SiteOriginValidator {
 	return &SiteOriginValidator{
 		getSiteSettings: getSiteSettings,
 	}
 }
 
-// ValidateOrigin checks if the request Origin is allowed for the given site
+// ValidateOrigin 校验当前请求的 Origin 是否属于指定站点。
 func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Extract site_key from header first (preferred), then query/body. The
-		// JSON helper restores the body before downstream validation and binding.
+		// 优先从请求头读取 site_key，再依次尝试查询参数和 JSON 请求体。
+		// JSON 辅助函数会恢复请求体，避免影响后续参数绑定。
 		siteKey := c.GetHeader("X-Chatio-Site-Key")
 		if siteKey == "" {
 			siteKey = c.Query("site_key")
@@ -46,7 +48,7 @@ func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 			return
 		}
 
-		// Get site settings
+		// 读取站点配置。
 		allowedOrigins, err := v.getSiteSettings(c.Request.Context(), siteKey)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{
@@ -60,13 +62,13 @@ func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 			return
 		}
 
-		// If allowed_origins is empty, allow all origins (backward compatibility)
+		// 空白名单沿用旧行为，允许所有来源。
 		if len(allowedOrigins) == 0 {
 			c.Next()
 			return
 		}
 
-		// Get request origin
+		// 优先读取 Origin，缺失时使用 Referer 兜底。
 		origin := c.GetHeader("Origin")
 		if origin == "" {
 			// Also check Referer as fallback
@@ -79,6 +81,7 @@ func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 		}
 
 		if origin == "" {
+			slog.Warn("Widget 请求缺少来源", "site_key", siteKey, "path", c.Request.URL.Path)
 			c.JSON(http.StatusForbidden, gin.H{
 				"success": false,
 				"error": map[string]string{
@@ -90,29 +93,17 @@ func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 			return
 		}
 
-		// Normalize origin (remove trailing slash)
+		// 统一移除末尾斜杠。
 		origin = strings.TrimSuffix(origin, "/")
 
-		// Check if origin is allowed
-		allowed := false
-		for _, allowedOrigin := range allowedOrigins {
-			// Normalize allowed origin
-			allowedOrigin = strings.TrimSuffix(allowedOrigin, "/")
-
-			// Support wildcard subdomains (e.g., "*.example.com")
-			if strings.HasPrefix(allowedOrigin, "*.") {
-				domain := allowedOrigin[2:] // Remove "*."
-				if matchesWildcardDomain(origin, domain) {
-					allowed = true
-					break
-				}
-			} else if origin == allowedOrigin {
-				allowed = true
-				break
-			}
-		}
-
-		if !allowed {
+		if !isSiteOriginAllowed(origin, allowedOrigins) {
+			slog.Warn(
+				"Widget 请求来源未授权",
+				"site_key", siteKey,
+				"origin", origin,
+				"allowed_origin_count", len(allowedOrigins),
+				"path", c.Request.URL.Path,
+			)
 			c.JSON(http.StatusForbidden, gin.H{
 				"success": false,
 				"error": map[string]string{
@@ -132,20 +123,70 @@ func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 	}
 }
 
-// matchesWildcardDomain checks if origin matches a wildcard domain pattern
-// e.g., "https://app.example.com" matches "example.com"
+func isSiteOriginAllowed(origin string, allowedOrigins []string) bool {
+	for _, allowedOrigin := range allowedOrigins {
+		allowedOrigin = strings.TrimSuffix(strings.TrimSpace(allowedOrigin), "/")
+		if allowedOrigin == "" {
+			continue
+		}
+
+		// 支持形如 *.example.com 的子域名通配规则。
+		if strings.HasPrefix(allowedOrigin, "*.") {
+			if matchesWildcardDomain(origin, allowedOrigin[2:]) {
+				return true
+			}
+			continue
+		}
+
+		if origin == allowedOrigin || equivalentLoopbackOrigins(origin, allowedOrigin) {
+			return true
+		}
+	}
+	return false
+}
+
+// equivalentLoopbackOrigins 仅在协议和端口相同的情况下，
+// 将 localhost、127.0.0.1 和 ::1 视为同一个本机演示来源。
+func equivalentLoopbackOrigins(origin, allowedOrigin string) bool {
+	requested, requestedErr := url.Parse(origin)
+	configured, configuredErr := url.Parse(allowedOrigin)
+	if requestedErr != nil || configuredErr != nil {
+		return false
+	}
+	if !isLoopbackHost(requested.Hostname()) || !isLoopbackHost(configured.Hostname()) {
+		return false
+	}
+	return strings.EqualFold(requested.Scheme, configured.Scheme) && effectivePort(requested) == effectivePort(configured)
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func effectivePort(parsed *url.URL) string {
+	if port := parsed.Port(); port != "" {
+		return port
+	}
+	if strings.EqualFold(parsed.Scheme, "https") {
+		return "443"
+	}
+	if strings.EqualFold(parsed.Scheme, "http") {
+		return "80"
+	}
+	return ""
+}
+
+// matchesWildcardDomain 检查来源是否匹配通配域名。
 func matchesWildcardDomain(origin, domain string) bool {
 	parsed, err := url.Parse(origin)
 	if err != nil {
 		return false
 	}
 
-	host := parsed.Host
-	// Remove port if present
-	if colonIdx := strings.LastIndex(host, ":"); colonIdx != -1 {
-		host = host[:colonIdx]
-	}
-
-	// Check if host ends with domain
+	host := parsed.Hostname()
 	return strings.HasSuffix(host, "."+domain) || host == domain
 }

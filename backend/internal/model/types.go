@@ -66,18 +66,19 @@ type ReasoningStep struct {
 	Duration  int64                  `json:"duration_ms"`
 }
 
-// PublicProcessingTrace is the sanitized version for widget/visitor consumption
+// PublicProcessingTrace 是提供给 Widget 访客的脱敏执行轨迹。
 type PublicProcessingTrace struct {
 	Steps     []PublicProcessingStep `json:"steps"`
 	TotalTime int64                  `json:"total_time_ms"`
 }
 
-// PublicProcessingStep represents a single processing step safe for public viewing
+// PublicProcessingStep 是可以安全公开给访客的单个处理步骤。
 type PublicProcessingStep struct {
 	Type     string `json:"type"` // "understanding" | "search" | "tool" | "generating"
 	Title    string `json:"title"`
-	Status   string `json:"status"`  // "success" | "failed" | "skipped"
-	Summary  string `json:"summary"` // User-friendly summary, no internal data
+	ToolName string `json:"tool_name,omitempty"` // 仅公开白名单中的工具名，不包含参数和结果
+	Status   string `json:"status"`              // "success" | "failed" | "skipped"
+	Summary  string `json:"summary"`             // 面向访客的摘要，不包含内部数据
 	Duration int64  `json:"duration_ms"`
 }
 

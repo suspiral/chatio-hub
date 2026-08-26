@@ -1,6 +1,8 @@
 package service
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,7 +243,28 @@ func TestSanitizeTrace_UtilityTools(t *testing.T) {
 			if step.Title != tt.wantTitle || step.Summary != tt.wantSummary {
 				t.Fatalf("step = %+v", step)
 			}
+			if step.ToolName != tt.toolName {
+				t.Fatalf("tool_name = %q, want %q", step.ToolName, tt.toolName)
+			}
 		})
+	}
+}
+
+func TestSanitizeTrace_UnknownToolNameIsHidden(t *testing.T) {
+	trace := &model.ReasoningTrace{Steps: []model.ReasoningStep{{
+		Type: "tool",
+		Data: map[string]interface{}{
+			"tool_name": "internal_account_lookup",
+			"status":    "success",
+		},
+	}}}
+
+	step := SanitizeTrace(trace).Steps[0]
+	if step.ToolName != "" {
+		t.Fatalf("未知工具名不应公开，实际为 %q", step.ToolName)
+	}
+	if step.Title != "执行操作" || step.Summary != "工具调用完成" {
+		t.Fatalf("未知工具应使用通用文案，实际为 %+v", step)
 	}
 }
 
@@ -384,5 +407,19 @@ func TestSanitizeTrace_NoSensitiveDataLeaked(t *testing.T) {
 	// Summary should only contain safe info
 	if step.Summary != "找到 3 条相关资料" {
 		t.Errorf("Unexpected summary (may leak data): %s", step.Summary)
+	}
+
+	payload, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("序列化公开轨迹失败: %v", err)
+	}
+	serialized := string(payload)
+	for _, sensitive := range []string{"secret_key", "internal_params", "xyz123", "user_id"} {
+		if strings.Contains(serialized, sensitive) {
+			t.Fatalf("公开轨迹泄露敏感字段 %q: %s", sensitive, serialized)
+		}
+	}
+	if !strings.Contains(serialized, `"tool_name":"knowledge_search"`) {
+		t.Fatalf("公开轨迹缺少安全工具名: %s", serialized)
 	}
 }

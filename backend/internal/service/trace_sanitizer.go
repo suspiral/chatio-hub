@@ -6,9 +6,8 @@ import (
 	"chatio-hub/backend/internal/model"
 )
 
-// SanitizeTrace converts an admin-level ReasoningTrace to a PublicProcessingTrace
-// suitable for widget/visitor consumption. It removes sensitive data, simplifies
-// step types, and provides user-friendly summaries.
+// SanitizeTrace 将管理员执行轨迹转换为 Widget 可以安全展示的公开轨迹。
+// 转换过程会删除内部参数和原始结果，只保留面向访客的步骤摘要。
 func SanitizeTrace(trace *model.ReasoningTrace) *model.PublicProcessingTrace {
 	if trace == nil {
 		return nil
@@ -73,13 +72,13 @@ func sanitizeStep(step model.ReasoningStep) *model.PublicProcessingStep {
 		}
 
 	default:
-		// Skip unknown step types
+		// 未知步骤不对访客公开。
 		return nil
 	}
 }
 
 func sanitizeToolStep(step model.ReasoningStep) *model.PublicProcessingStep {
-	// Extract tool name from data
+	// 工具名只用于白名单映射，不直接透传任意内部名称。
 	toolName := "未知工具"
 	if step.Data != nil {
 		if name, ok := step.Data["tool_name"].(string); ok {
@@ -93,9 +92,21 @@ func sanitizeToolStep(step model.ReasoningStep) *model.PublicProcessingStep {
 	return &model.PublicProcessingStep{
 		Type:     "tool",
 		Title:    title,
+		ToolName: publicToolName(toolName),
 		Status:   status,
 		Summary:  summary,
 		Duration: step.Duration,
+	}
+}
+
+// publicToolName 只公开产品允许访客识别的工具标识。
+// 新增工具时必须在这里显式登记，避免意外暴露内部能力名称。
+func publicToolName(toolName string) string {
+	switch toolName {
+	case "knowledge_search", "get_current_time", "calculator", "validate_json_syntax", "request_human_handoff":
+		return toolName
+	default:
+		return ""
 	}
 }
 
@@ -202,12 +213,12 @@ func extractKnowledgeCount(step model.ReasoningStep) int {
 		return 0
 	}
 
-	// Check for results array
+	// 兼容旧轨迹中的结果数组。
 	if results, ok := step.Data["results"].([]interface{}); ok {
 		return len(results)
 	}
 
-	// Check for result_count field
+	// 优先读取当前轨迹使用的结果数量字段。
 	if count, ok := numericCount(step.Data["result_count"]); ok {
 		return count
 	}

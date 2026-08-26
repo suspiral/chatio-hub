@@ -23,7 +23,8 @@ export interface PublicProcessingTrace {
 export interface PublicProcessingStep {
   type: 'understanding' | 'search' | 'tool' | 'generating';
   title: string;
-  status: 'success' | 'failed';
+  tool_name?: string;
+  status: 'success' | 'failed' | 'skipped';
   summary: string;
   duration_ms: number;
 }

@@ -12,14 +12,17 @@
   },
   "nav": {
     "conversations": "会话",
-    "knowledge": "知识库"
+    "knowledge": "知识库",
+    "widget": "组件体验"
   },
   "admin": {
     "accessTitle": "管理员访问",
-    "accessSubtitle": "输入你的管理员令牌",
-    "tokenPlaceholder": "管理员令牌",
+    "accessSubtitle": "输入演示管理员令牌",
+    "tokenPlaceholder": "2026",
     "knowledgeTitle": "知识库",
     "knowledgeSubtitle": "管理用于知识检索的文档和切片",
+    "widgetTitle": "组件体验",
+    "widgetSubtitle": "使用真实 Widget 验证对话、工具调用和实时推送",
     "addDocument": "添加文档",
     "documentList": "文档列表",
     "noDocuments": "暂无文档",

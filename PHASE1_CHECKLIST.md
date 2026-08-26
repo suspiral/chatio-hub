@@ -9,7 +9,7 @@
 - Docker：所有服务正常运行 `docker-compose up -d --build`
 - 数据库：PostgreSQL 干净状态
 - Redis：正常运行
-- Admin Token: `dev-admin-token`
+- Admin Token: `2026`
 
 ## 核心流程验收
 
@@ -43,7 +43,7 @@
 
 | 测试项 | 操作步骤 | 预期结果 | 实际结果 | 备注 |
 |-------|---------|---------|---------|------|
-| 后台登录 | 访问 http://localhost:5173，输入 token `dev-admin-token` | 成功登录，显示 Dashboard | | |
+| 后台登录 | 访问 http://localhost:5173，输入 token `2026` | 成功登录，显示 Dashboard | | |
 | 会话列表 | 进入 Conversations 页面 | 显示所有会话，每个会话有 title、visitor_id、status、时间 | | |
 | 选择会话 | 点击任意会话 | 右侧显示完整消息历史 | | |
 | 状态筛选 | 依次点击 All / Needs Human / Active | 列表正确筛选 | | |

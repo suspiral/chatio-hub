@@ -133,6 +133,22 @@
     ".bubble.visitor{margin-left:auto;background:var(--chatio-color);color:#fff;border-bottom-right-radius:4px}",
     ".bubble.assistant,.bubble.system,.bubble.admin{margin-right:auto;background:#fff;color:#111827;border:1px solid #e5e7eb;border-bottom-left-radius:4px}",
     ".meta{display:block;margin-bottom:4px;font-size:11px;font-weight:700;opacity:.64;text-transform:uppercase;letter-spacing:.04em}",
+    ".processing-trace{margin-top:9px;padding:9px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;white-space:normal}",
+    ".processing-header{font-weight:700;color:#475569;margin-bottom:7px}",
+    ".processing-steps{display:flex;flex-direction:column;gap:5px}",
+    ".processing-step{padding:7px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;color:#64748b}",
+    ".processing-step[data-type='tool']{border-color:#bfdbfe;background:#eff6ff}",
+    ".processing-step-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}",
+    ".processing-step-title{min-width:0;font-weight:700;color:#334155}",
+    ".processing-duration{flex:none;color:#94a3b8;font-size:10px;line-height:1.5}",
+    ".processing-summary{margin-top:2px;font-size:11px;color:#64748b;line-height:1.45}",
+    ".processing-tool{display:flex;align-items:center;gap:5px;margin-bottom:5px;min-width:0}",
+    ".processing-tool-label{flex:none;padding:1px 5px;border-radius:4px;background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700}",
+    ".processing-tool-name{min-width:0;overflow:hidden;text-overflow:ellipsis;color:#1e40af;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:nowrap}",
+    ".processing-status{display:inline-flex;margin-top:5px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:700}",
+    ".processing-status[data-status='success']{background:#dcfce7;color:#166534}",
+    ".processing-status[data-status='failed']{background:#fee2e2;color:#991b1b}",
+    ".processing-status[data-status='skipped']{background:#f1f5f9;color:#475569}",
     ".error{display:none;margin:0;padding:8px 12px;background:#fef2f2;color:#991b1b;font-size:12px;border-top:1px solid #fecaca}",
     ".error[data-show='true']{display:block}",
     ".composer{display:flex;gap:8px;padding:12px;border-top:1px solid #e5e7eb;background:#fff}",
@@ -144,6 +160,14 @@
     ":host([data-theme='dark']) .panel{background:#111827;border-color:#334155}",
     ":host([data-theme='dark']) .messages{background:#0f172a}",
     ":host([data-theme='dark']) .empty,:host([data-theme='dark']) .bubble.assistant,:host([data-theme='dark']) .bubble.system,:host([data-theme='dark']) .bubble.admin{background:#1e293b;border-color:#334155;color:#e5e7eb}",
+    ":host([data-theme='dark']) .processing-trace{background:#0f172a;border-color:#334155}",
+    ":host([data-theme='dark']) .processing-header{color:#cbd5e1}",
+    ":host([data-theme='dark']) .processing-step{background:#1e293b;border-color:#334155}",
+    ":host([data-theme='dark']) .processing-step[data-type='tool']{background:#172554;border-color:#1e40af}",
+    ":host([data-theme='dark']) .processing-step-title{color:#e2e8f0}",
+    ":host([data-theme='dark']) .processing-summary{color:#94a3b8}",
+    ":host([data-theme='dark']) .processing-tool-label{background:#1e3a8a;color:#bfdbfe}",
+    ":host([data-theme='dark']) .processing-tool-name{color:#bfdbfe}",
     ":host([data-theme='dark']) .composer{background:#111827;border-color:#334155}",
     ":host([data-theme='dark']) .input{background:#0f172a;border-color:#475569;color:#f8fafc}",
     "@media (prefers-reduced-motion:reduce){.launcher,.launcher.circle-with-text .icon{transition:none;animation:none!important}.launcher.circle-with-text>svg{animation:none!important;transform:none!important}}",
@@ -346,7 +370,8 @@
       svg.setAttribute("aria-hidden", "true");
       svg.style.color = primaryColor;
 
-      var radius = size * 0.4;
+      // 收紧外圈文字，中央图标仍沿用原来的尺寸。
+      var radius = size * 0.3;
       var center = size / 2;
       var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("id", "circlePath");
@@ -705,35 +730,82 @@
 
     var container = document.createElement("div");
     container.className = "processing-trace";
-    container.style.cssText = "margin-top:8px;padding:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;";
 
     var header = document.createElement("div");
-    header.style.cssText = "font-weight:500;color:#475569;margin-bottom:6px;";
+    header.className = "processing-header";
     header.textContent = "处理过程";
     container.appendChild(header);
 
     var stepsList = document.createElement("div");
-    stepsList.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+    stepsList.className = "processing-steps";
 
-    trace.steps.forEach(function(step, index) {
+    trace.steps.forEach(function(step) {
       var stepEl = document.createElement("div");
-      stepEl.style.cssText = "padding:6px;background:white;border-radius:4px;color:#64748b;";
+      stepEl.className = "processing-step";
+      stepEl.dataset.type = step.type || "";
+
+      if (step.type === "tool" && step.tool_name) {
+        var tool = document.createElement("div");
+        tool.className = "processing-tool";
+
+        var toolLabel = document.createElement("span");
+        toolLabel.className = "processing-tool-label";
+        toolLabel.textContent = "工具";
+
+        var toolName = document.createElement("span");
+        toolName.className = "processing-tool-name";
+        toolName.textContent = step.tool_name;
+
+        tool.appendChild(toolLabel);
+        tool.appendChild(toolName);
+        stepEl.appendChild(tool);
+      }
+
+      var head = document.createElement("div");
+      head.className = "processing-step-head";
 
       var title = document.createElement("div");
-      title.style.cssText = "font-weight:500;color:#334155;margin-bottom:2px;";
-      title.textContent = (index + 1) + ". " + step.title;
+      title.className = "processing-step-title";
+      title.textContent = step.title;
+
+      var duration = document.createElement("span");
+      duration.className = "processing-duration";
+      duration.textContent = formatProcessingDuration(step.duration_ms);
+
+      head.appendChild(title);
+      head.appendChild(duration);
 
       var summary = document.createElement("div");
-      summary.style.cssText = "font-size:11px;color:#64748b;";
+      summary.className = "processing-summary";
       summary.textContent = step.summary;
 
-      stepEl.appendChild(title);
+      stepEl.appendChild(head);
       stepEl.appendChild(summary);
+
+      if (step.type === "tool") {
+        var status = document.createElement("span");
+        status.className = "processing-status";
+        status.dataset.status = step.status || "failed";
+        status.textContent = getProcessingStatusLabel(step.status);
+        stepEl.appendChild(status);
+      }
+
       stepsList.appendChild(stepEl);
     });
 
     container.appendChild(stepsList);
     return container;
+  }
+
+  function formatProcessingDuration(duration) {
+    var milliseconds = Number(duration) || 0;
+    return milliseconds < 1000 ? milliseconds + " 毫秒" : (milliseconds / 1000).toFixed(2) + " 秒";
+  }
+
+  function getProcessingStatusLabel(status) {
+    if (status === "success") return "成功";
+    if (status === "skipped") return "已跳过";
+    return "失败";
   }
 
   function isNearBottom() {

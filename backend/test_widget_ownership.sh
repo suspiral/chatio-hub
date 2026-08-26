@@ -4,7 +4,7 @@ set -e
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 SITE_KEY="${SITE_KEY:-site_demo}"
 SITE_KEY_OTHER="${SITE_KEY_OTHER:-site_other}"
-ADMIN_TOKEN="${ADMIN_TOKEN:-dev-admin-token}"
+ADMIN_TOKEN="${ADMIN_TOKEN:-2026}"
 
 echo "=== Widget Ownership & Site Key Validation Tests ==="
 echo
