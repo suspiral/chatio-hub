@@ -14,7 +14,7 @@ Admin console ──HTTP/SSE──┘      │
                                  └── Redis Pub/Sub ── SSE subscribers
 ```
 
-- **Frontend**: React admin console, landing page, Widget Lab, and RAG Playground.
+- **Frontend**: a Chinese React admin console for conversations, execution traces, and knowledge documents.
 - **Widget**: framework-free `widget.js` isolated in a Shadow DOM.
 - **API**: Gin HTTP handlers, validation, authentication, and conversation-scoped SSE subscriptions.
 - **Worker**: consumes AI-reply tasks, runs the agent loop, and persists assistant messages.
@@ -95,7 +95,7 @@ score(chunk) = sum(1 / (k + rank + 1)), k = 60
 
 Results are limited to two chunks per document before the final top-k selection. If no embedder is configured, or query embedding fails, retrieval degrades to keyword-only search. No learned reranker is currently used.
 
-The authenticated `/api/admin/knowledge/search` endpoint exposes this Retriever to the RAG Playground.
+The authenticated `/api/admin/knowledge/search` endpoint exposes this Retriever for direct retrieval verification.
 
 ## Conversation Ownership
 

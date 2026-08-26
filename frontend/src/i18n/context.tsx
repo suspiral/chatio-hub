@@ -1,17 +1,9 @@
 import type { ReactNode } from "react"
-import { createContext, useCallback, useContext, useEffect, useState } from "react"
-import type { Locale, TranslationDict } from "./types"
-import en from "./locales/en.json"
+import { createContext, useCallback, useContext } from "react"
+import type { TranslationDict } from "./types"
 import zhCN from "./locales/zh-CN.json"
 
-const locales: Record<Locale, TranslationDict> = {
-  en,
-  "zh-CN": zhCN,
-}
-
 interface I18nContextValue {
-  locale: Locale
-  setLocale: (locale: Locale) => void
   t: (key: string, vars?: Record<string, string | number>) => string
 }
 
@@ -36,25 +28,15 @@ function interpolate(text: string, vars?: Record<string, string | number>): stri
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => {
-    const stored = localStorage.getItem("chatio_locale")
-    return (stored === "en" || stored === "zh-CN" ? stored : "en") as Locale
-  })
-
-  const setLocale = useCallback((newLocale: Locale) => {
-    setLocaleState(newLocale)
-    localStorage.setItem("chatio_locale", newLocale)
-  }, [])
-
   const t = useCallback(
     (key: string, vars?: Record<string, string | number>) => {
-      const translation = getNestedValue(locales[locale], key)
+      const translation = getNestedValue(zhCN, key)
       return interpolate(translation, vars)
     },
-    [locale]
+    []
   )
 
-  return <I18nContext.Provider value={{ locale, setLocale, t }}>{children}</I18nContext.Provider>
+  return <I18nContext.Provider value={{ t }}>{children}</I18nContext.Provider>
 }
 
 export function useTranslation() {

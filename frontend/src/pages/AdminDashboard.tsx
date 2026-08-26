@@ -1,4 +1,4 @@
-import { Bot, MessageSquare, BookOpen, Palette, Zap, Key } from "lucide-react"
+import { BookOpen, Bot, Key, LogOut, MessageSquare } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useSearchParams } from "react-router-dom"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -6,31 +6,72 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Conversations } from "@/pages/conversations"
 import { Knowledge } from "@/pages/knowledge"
-import { WidgetSettings } from "@/pages/widget-settings"
-import { AIProviders } from "@/pages/ai-providers"
 import { useTranslation } from "@/i18n"
+import { api } from "@/api"
+
+type AuthStatus = "checking" | "signed-out" | "signed-in"
 
 export default function AdminDashboard() {
-  const { locale, setLocale, t } = useTranslation()
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [token, setToken] = useState(() => localStorage.getItem("chatio_admin_token") || "")
   const [tokenInput, setTokenInput] = useState(token)
-  const [showTokenInput, setShowTokenInput] = useState(!token)
+  const [authStatus, setAuthStatus] = useState<AuthStatus>(token ? "checking" : "signed-out")
+  const [accessError, setAccessError] = useState("")
   const requestedTab = searchParams.get("tab") || "conversations"
-  const activeTab = ["conversations", "knowledge", "widget", "ai-providers"].includes(requestedTab)
+  const activeTab = ["conversations", "knowledge"].includes(requestedTab)
     ? requestedTab
     : "conversations"
 
   useEffect(() => {
-    if (token) {
-      localStorage.setItem("chatio_admin_token", token)
-      setShowTokenInput(false)
+    if (!token) {
+      setAuthStatus("signed-out")
+      return
+    }
+
+    let cancelled = false
+    setAuthStatus("checking")
+    void api.listConversations(token, { page_size: 1 })
+      .then(() => {
+        if (cancelled) return
+        localStorage.setItem("chatio_admin_token", token)
+        setAuthStatus("signed-in")
+      })
+      .catch(() => {
+        if (cancelled) return
+        localStorage.removeItem("chatio_admin_token")
+        setToken("")
+        setTokenInput("")
+        setAccessError("管理员令牌无效，或服务暂时不可用")
+        setAuthStatus("signed-out")
+      })
+
+    return () => {
+      cancelled = true
     }
   }, [token])
 
-  if (showTokenInput) {
+  function submitToken() {
+    const nextToken = tokenInput.trim()
+    if (!nextToken) return
+    setAccessError("")
+    setToken(nextToken)
+  }
+
+  if (authStatus === "checking") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-slate-100 to-slate-50">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-slate-100 px-4">
+        <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <Key className="mx-auto h-6 w-6 text-slate-500" />
+          <p className="mt-3 text-sm text-slate-600">正在验证管理员令牌...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (authStatus === "signed-out") {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-slate-100 px-4">
         <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex items-center gap-3 mb-6">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-950 text-white">
@@ -46,10 +87,16 @@ export default function AdminDashboard() {
             placeholder={t("admin.tokenPlaceholder")}
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && tokenInput && setToken(tokenInput)}
+            onKeyDown={(e) => e.key === "Enter" && submitToken()}
             className="mb-3"
+            aria-invalid={Boolean(accessError)}
           />
-          <Button onClick={() => tokenInput && setToken(tokenInput)} className="w-full" disabled={!tokenInput}>
+          {accessError && (
+            <p className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+              {accessError}
+            </p>
+          )}
+          <Button onClick={submitToken} className="w-full" disabled={!tokenInput.trim()}>
             {t("common.continue")}
           </Button>
         </div>
@@ -61,9 +108,9 @@ export default function AdminDashboard() {
     <Tabs
       value={activeTab}
       onValueChange={(tab) => setSearchParams(tab === "conversations" ? {} : { tab })}
-      className="min-h-screen bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[264px_minmax(0,1fr)]"
+      className="min-h-[100dvh] bg-[#f7f8fa] text-slate-950 lg:grid lg:grid-cols-[248px_minmax(0,1fr)]"
     >
-      <aside className="border-b border-slate-200 bg-white/80 px-4 py-4 backdrop-blur lg:min-h-screen lg:border-b-0 lg:border-r">
+      <aside className="border-b border-slate-200 bg-white px-4 py-4 lg:flex lg:min-h-[100dvh] lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-950 text-white">
             <Bot className="h-5 w-5" />
@@ -74,77 +121,52 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        <TabsList className="mt-6 h-auto w-full flex-col items-stretch gap-1 border-0 bg-transparent p-0 shadow-none">
-          <TabsTrigger value="conversations" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
+        <TabsList className="mt-4 h-auto w-full items-stretch gap-1 border-0 bg-transparent p-0 shadow-none lg:mt-6 lg:flex-col">
+          <TabsTrigger value="conversations" className="h-9 flex-1 justify-center gap-2 rounded-md px-3 data-[state=active]:bg-slate-100 lg:flex-none lg:justify-start lg:data-[state=active]:border-l-2 lg:data-[state=active]:border-l-slate-950">
             <MessageSquare className="h-4 w-4" />
             {t("nav.conversations")}
           </TabsTrigger>
-          <TabsTrigger value="knowledge" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
+          <TabsTrigger value="knowledge" className="h-9 flex-1 justify-center gap-2 rounded-md px-3 data-[state=active]:bg-slate-100 lg:flex-none lg:justify-start lg:data-[state=active]:border-l-2 lg:data-[state=active]:border-l-slate-950">
             <BookOpen className="h-4 w-4" />
             {t("nav.knowledge")}
           </TabsTrigger>
-          <TabsTrigger value="widget" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
-            <Palette className="h-4 w-4" />
-            {t("nav.widget")}
-          </TabsTrigger>
-          <TabsTrigger value="ai-providers" className="h-9 justify-start gap-2 rounded-md px-3 data-[state=active]:border-l-2 data-[state=active]:border-l-slate-950 data-[state=active]:bg-slate-50">
-            <Zap className="h-4 w-4" />
-            {t("nav.aiProviders")}
-          </TabsTrigger>
         </TabsList>
 
-        <div className="mt-auto flex items-center justify-between border-t border-slate-200 pt-4 mt-6">
-          <select
-            value={locale}
-            onChange={(e) => setLocale(e.target.value as "en" | "zh-CN")}
-            className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-300"
-          >
-            <option value="zh-CN">🇨🇳 中文</option>
-            <option value="en">🇬🇧 English</option>
-          </select>
+        <div className="mt-4 flex items-center justify-end border-t border-slate-200 pt-4 lg:mt-auto lg:justify-start">
           <button
             onClick={() => {
               localStorage.removeItem("chatio_admin_token")
               setToken("")
-              setShowTokenInput(true)
+              setTokenInput("")
+              setAccessError("")
+              setAuthStatus("signed-out")
             }}
-            className="text-xs text-slate-500 hover:text-slate-700"
+            className="inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
           >
+            <LogOut className="h-3.5 w-3.5" />
             {t("common.logout")}
           </button>
         </div>
       </aside>
 
-      <section className="flex min-h-screen flex-col">
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white/80 px-5 py-4 backdrop-blur lg:px-8">
+      <section className="flex min-h-0 min-w-0 flex-col">
+        <header className="border-b border-slate-200 bg-white px-5 py-4 lg:px-8">
           <div>
             <h2 className="text-base font-semibold leading-6 text-slate-900">
-              {t("app.consoleTitle")}
+              {activeTab === "knowledge" ? t("admin.knowledgeTitle") : t("admin.conversationsTitle")}
             </h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-              {t("app.consoleDesc")}
+              {activeTab === "knowledge" ? t("admin.knowledgeSubtitle") : t("admin.conversationsSubtitle")}
             </p>
           </div>
-          <a
-            className="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
-            href="/lab/widget"
-          >
-            {t("app.openTestPage")}
-          </a>
         </header>
 
-        <div className="px-5 py-6 lg:px-8">
+        <div className="min-w-0 flex-1 px-4 py-5 sm:px-5 lg:px-8 lg:py-6">
           <TabsContent value="conversations" className="mt-0">
-            <Conversations />
+            <Conversations token={token} />
           </TabsContent>
           <TabsContent value="knowledge" className="mt-0">
-            <Knowledge />
-          </TabsContent>
-          <TabsContent value="widget" className="mt-0">
-            <WidgetSettings />
-          </TabsContent>
-          <TabsContent value="ai-providers" className="mt-0">
-            <AIProviders />
+            <Knowledge token={token} />
           </TabsContent>
         </div>
       </section>

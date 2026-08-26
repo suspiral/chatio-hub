@@ -3,28 +3,23 @@
     "loading": "加载中",
     "save": "保存",
     "saving": "保存中...",
-    "enabled": "已启用",
     "continue": "继续",
     "logout": "退出"
   },
   "app": {
     "title": "ChatioHub",
-    "consoleTitle": "管理控制台",
-    "consoleDesc": "管理组件配置、会话、知识库和 AI 供应商",
-    "openTestPage": "测试组件"
+    "consoleTitle": "管理控制台"
   },
   "nav": {
     "conversations": "会话",
-    "knowledge": "知识库",
-    "widget": "组件",
-    "aiProviders": "AI 供应商"
+    "knowledge": "知识库"
   },
   "admin": {
     "accessTitle": "管理员访问",
     "accessSubtitle": "输入你的管理员令牌",
     "tokenPlaceholder": "管理员令牌",
     "knowledgeTitle": "知识库",
-    "knowledgeSubtitle": "管理用于 RAG 检索的文档和切片",
+    "knowledgeSubtitle": "管理用于知识检索的文档和切片",
     "addDocument": "添加文档",
     "documentList": "文档列表",
     "noDocuments": "暂无文档",
@@ -42,29 +37,7 @@
     "selectConversation": "选择一个会话查看消息",
     "noMessages": "暂无消息",
     "replyPlaceholder": "输入回复...（回车发送，Shift+回车换行）",
-    "lastMessage": "最后消息",
-    "aiProvidersTitle": "AI 供应商",
-    "aiProvidersSubtitle": "配置 AI 服务连接",
-    "addProvider": "添加供应商",
-    "providerType": "供应商类型",
-    "providerName": "供应商名称",
-    "baseURL": "Base URL",
-    "apiKey": "API 密钥",
-    "model": "模型",
-    "timeoutSeconds": "超时时间（秒）",
-    "providerEnabled": "已启用",
-    "providerMock": "Mock（无需密钥）",
-    "providerOpenAI": "OpenAI 兼容",
-    "providerAnthropic": "Claude（Anthropic）",
-    "providerGemini": "Google Gemini",
-    "setAsDefault": "设为默认",
-    "default": "默认",
-    "testing": "测试中...",
-    "testConnection": "测试连接",
-    "configuredProviders": "已配置供应商",
-    "noProviders": "暂无配置的供应商",
-    "providerNameModelRequired": "供应商名称、类型和模型不能为空",
-    "providerModelKeyRequired": "测试连接需要供应商类型、模型和 API 密钥"
+    "lastMessage": "最后消息"
   },
   "errors": {
     "loadFailed": "加载管理数据失败。",

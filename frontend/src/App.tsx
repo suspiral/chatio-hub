@@ -1,18 +1,13 @@
-import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
-import LandingPage from "./pages/LandingPage";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AdminDashboard from "./pages/AdminDashboard";
-import WidgetLab from "./pages/WidgetLab";
-import RAGPlayground from "./pages/RAGPlayground";
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<Navigate to="/admin" replace />} />
         <Route path="/admin" element={<AdminDashboard />} />
-        <Route path="/lab" element={<Navigate to="/lab/widget" replace />} />
-        <Route path="/lab/widget" element={<WidgetLab />} />
-        <Route path="/lab/rag" element={<RAGPlayground />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
     </BrowserRouter>
   );

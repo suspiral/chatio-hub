@@ -1,25 +1,25 @@
 import { useEffect, useRef, useState } from "react"
 
-// Connection state of the SSE connection
+// SSE 连接状态
 export type SSEStatus = "idle" | "connecting" | "open" | "closed"
 
-// Authorization for SSE connections
+// SSE 连接鉴权信息
 export type SSEAuth =
   | { kind: "visitor"; visitorId: string; siteKey: string }
   | { kind: "admin"; token: string }
 
 interface UseConversationSSEOptions {
-  // undefined when no conversation is open yet → stays idle
+  // 未选择会话时保持空闲状态
   conversationId?: string
-  // The HTTP API base for building SSE URL
+  // 用于构建 SSE 地址的接口根路径
   apiBase: string
-  // Credentials for the connection
+  // 连接凭据
   auth: SSEAuth
-  // Called whenever the server pushes a message event
+  // 服务端推送消息事件时调用
   onMessage: (event?: MessageEvent) => void
 }
 
-// Server-Sent Event message structure from backend
+// 后端推送的消息事件结构
 interface MessageEvent {
   conversation_id: string
   message_id: string
@@ -33,7 +33,7 @@ interface MessageEvent {
   processing_trace?: any
 }
 
-// buildSSEUrl constructs the SSE endpoint URL based on auth type
+// 根据鉴权类型构建 SSE 地址
 function buildSSEUrl(apiBase: string, conversationId: string, auth: SSEAuth): string {
   if (auth.kind === "visitor") {
     return `${apiBase}/api/widget/conversations/${conversationId}/events`
@@ -41,7 +41,7 @@ function buildSSEUrl(apiBase: string, conversationId: string, auth: SSEAuth): st
   return `${apiBase}/api/admin/conversations/${conversationId}/events`
 }
 
-// useConversationSSE opens an SSE connection to receive real-time message updates
+// 建立 SSE 连接并接收实时消息
 export function useConversationSSE({
   conversationId,
   apiBase,
@@ -50,7 +50,7 @@ export function useConversationSSE({
 }: UseConversationSSEOptions): SSEStatus {
   const [status, setStatus] = useState<SSEStatus>("idle")
 
-  // Keep the latest onMessage without retriggering the effect
+  // 保存最新回调，同时避免回调变化导致连接重建
   const onMessageRef = useRef(onMessage)
   onMessageRef.current = onMessage
 
@@ -72,10 +72,10 @@ export function useConversationSSE({
       if (disposed) return
       setStatus("connecting")
 
-      // Create abort controller for this connection
+      // 为本次连接创建中止控制器
       abortController = new AbortController()
 
-      // Build headers for fetch-based SSE (we need custom headers)
+      // 使用 fetch 建立 SSE，以便携带自定义鉴权请求头
       const headers: Record<string, string> = {}
       if (auth.kind === "visitor") {
         headers["X-Chatio-Visitor-ID"] = auth.visitorId
@@ -96,10 +96,10 @@ export function useConversationSSE({
       })
         .then(async (response) => {
           if (!response.ok) {
-            throw new Error(`SSE connection failed: ${response.status}`)
+            throw new Error(`SSE 连接失败（状态码 ${response.status}）`)
           }
           if (!response.body) {
-            throw new Error("No response body")
+            throw new Error("SSE 响应内容为空")
           }
 
           setStatus("open")
@@ -117,16 +117,14 @@ export function useConversationSSE({
             buffer += decoder.decode(value, { stream: true })
             const lines = buffer.split("\n")
             buffer = lines.pop() || ""
-
-
             for (const line of lines) {
               if (line.startsWith(":")) {
-                // Comment line (keep-alive ping)
+                // 忽略保活注释行
                 continue
               }
 
               if (line === "") {
-                // Empty line = end of event
+                // 空行表示一个事件结束
                 if (currentEvent.data) {
                   if (currentEvent.event === "message") {
                     try {
@@ -136,7 +134,7 @@ export function useConversationSSE({
                       }
                       onMessageRef.current(parsed)
                     } catch (err) {
-                      console.error("Failed to parse SSE message:", err)
+                      console.error("解析 SSE 消息失败：", err)
                     }
                   }
                 }
@@ -160,7 +158,7 @@ export function useConversationSSE({
             }
           }
 
-          // Stream ended
+          // 流结束后按退避时间重新连接
           if (!disposed) {
             setStatus("closed")
             scheduleReconnect()
@@ -168,7 +166,7 @@ export function useConversationSSE({
         })
         .catch((err) => {
           if (disposed) return
-          console.error("SSE connection error:", err)
+          console.error("SSE 连接错误：", err)
           setStatus("closed")
           scheduleReconnect()
         })

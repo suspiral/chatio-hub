@@ -26,7 +26,7 @@ const stepColors: Record<string, string> = {
 export function ExecutionTrace({ trace, defaultExpanded = false }: ExecutionTraceProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
-  const formatDuration = (ms: number) => ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(2)}s`;
+  const formatDuration = (ms: number) => ms < 1000 ? `${ms} 毫秒` : `${(ms / 1000).toFixed(2)} 秒`;
 
   return (
     <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 shadow-sm">
@@ -96,7 +96,7 @@ export function ExecutionTrace({ trace, defaultExpanded = false }: ExecutionTrac
           {trace.token_usage && (
             <div className="rounded border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
               <div className="flex items-center justify-between">
-                <span>Token 使用:</span>
+                <span>词元使用：</span>
                 <span className="font-mono">
                   输入 {trace.token_usage.prompt_tokens} + 输出 {trace.token_usage.completion_tokens} = 总计 {trace.token_usage.total_tokens}
                 </span>

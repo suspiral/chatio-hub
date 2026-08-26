@@ -4,57 +4,27 @@
 
   var initialConfig = window.ChatioHub || {};
 
-  function detectLanguage() {
-    var lang = initialConfig.language || navigator.language || navigator.userLanguage || "en";
-    return lang.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
-  }
-
-  var language = detectLanguage();
-  var i18n = {
-    en: {
-      launcherLabel: "Chat",
-      launcherFallback: "CHATIOHUB",
-      sendButton: "Send",
-      sending: "...",
-      welcomeMessage: "Hi, ask us anything.",
-      placeholder: "Type your question...",
-      ariaLabel: "Open chat",
-      ariaClose: "Close chat",
-      statusConnecting: "Connecting...",
-      statusOffline: "Offline",
-      statusOnline: "Online",
-      errorConnect: "Cannot connect to ChatioHub backend.",
-      errorResponse: "Invalid response from ChatioHub backend.",
-      errorRequest: "Request failed: ",
-      errorLoad: "Failed to load widget.",
-      senderVisitor: "You",
-      senderAdmin: "Admin",
-      senderAssistant: "AI",
-      senderSystem: "System"
-    },
-    zh: {
-      launcherLabel: "开始对话",
-      launcherFallback: "CHATIOHUB",
-      sendButton: "发送",
-      sending: "...",
-      welcomeMessage: "你好，有什么可以帮助你？",
-      placeholder: "输入你的问题...",
-      ariaLabel: "打开对话",
-      ariaClose: "关闭对话",
-      statusConnecting: "连接中...",
-      statusOffline: "离线",
-      statusOnline: "在线",
-      errorConnect: "无法连接到 ChatioHub 服务",
-      errorResponse: "服务响应格式错误",
-      errorRequest: "请求失败: ",
-      errorLoad: "加载失败",
-      senderVisitor: "访客",
-      senderAdmin: "客服",
-      senderAssistant: "AI",
-      senderSystem: "系统"
-    }
+  var t = {
+    launcherLabel: "开始对话",
+    launcherFallback: "CHATIOHUB",
+    sendButton: "发送",
+    sending: "...",
+    welcomeMessage: "你好，有什么可以帮助你？",
+    placeholder: "输入你的问题...",
+    ariaLabel: "打开对话",
+    ariaClose: "关闭对话",
+    statusConnecting: "连接中...",
+    statusOffline: "离线",
+    statusOnline: "在线",
+    errorConnect: "无法连接到 ChatioHub 服务",
+    errorResponse: "服务响应格式错误",
+    errorRequest: "请求失败：",
+    errorLoad: "加载失败",
+    senderVisitor: "访客",
+    senderAdmin: "客服",
+    senderAssistant: "AI",
+    senderSystem: "系统"
   };
-  var t = i18n[language];
 
   function detectApiBase() {
     var pageIsLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
@@ -127,7 +97,7 @@
   var shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = [
     "<style>",
-    ":host{--chatio-color:" + escapeCss(config.primaryColor) + ";font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827}",
+    ":host{--chatio-color:" + escapeCss(config.primaryColor) + ";font-family:'Microsoft YaHei UI','PingFang SC','Noto Sans CJK SC',ui-sans-serif,system-ui,sans-serif;color:#111827}",
     ".wrap{position:fixed;z-index:2147483000;right:20px;bottom:20px}",
     ".wrap[data-side='left']{left:20px;right:auto}",
     ".wrap[data-open='true'] .launcher{display:none}",
@@ -146,7 +116,7 @@
     ".launcher.circle-with-text:hover .icon{background:#fff;box-shadow:0 14px 34px rgba(15,23,42,.16)}",
     ".launcher.circle-with-text:hover .icon[data-clear='true']{background:transparent!important;box-shadow:none!important}",
     ".launcher.circle-with-text>svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;will-change:transform;transition:opacity .3s}",
-    ".launcher.circle-with-text text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-transform:uppercase}",
+    ".launcher.circle-with-text text{font-family:'Microsoft YaHei UI','PingFang SC','Noto Sans CJK SC',ui-sans-serif,system-ui,sans-serif;text-transform:uppercase}",
     ".chatio-icon{display:block;position:static;width:1.25em;height:1.25em;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}",
     ".launcher.circle-with-text .icon .chatio-icon{width:58%;height:58%}",
     ".panel{display:none;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 96px);background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.24);overflow:hidden}",
@@ -181,11 +151,11 @@
     "</style>",
     "<div class='wrap' data-side='right'>",
     "<button class='launcher' type='button' ></button>",
-    "<section class='panel' data-open='false' role='dialog' aria-label='Chat support' aria-hidden='true'>",
+    "<section class='panel' data-open='false' role='dialog' aria-label='客服对话' aria-hidden='true'>",
     "<header class='header'><div><p class='title'></p><p class='status'></p></div><button class='close' type='button' >x</button></header>",
     "<div class='messages' role='log' aria-live='polite'></div>",
     "<p class='error'></p>",
-    "<form class='composer'><input class='input' autocomplete='off' maxlength='1000' /><button class='send' type='submit'>Send</button></form>",
+    "<form class='composer'><input class='input' autocomplete='off' maxlength='1000' /><button class='send' type='submit'>发送</button></form>",
     "</section>",
     "</div>",
   ].join("");
@@ -739,7 +709,7 @@
 
     var header = document.createElement("div");
     header.style.cssText = "font-weight:500;color:#475569;margin-bottom:6px;";
-    header.textContent = language === "zh" ? "处理过程" : "Processing";
+    header.textContent = "处理过程";
     container.appendChild(header);
 
     var stepsList = document.createElement("div");
@@ -913,7 +883,7 @@
         // Remember this attempt so a retry with the same text reuses the id.
         state.lastFailedSend = { text: text, clientMessageId: clientMessageId };
       }
-      state.error = error.message || "Failed to send message.";
+      state.error = error.message || "消息发送失败";
     } finally {
       state.sending = false;
       renderShell();
@@ -933,7 +903,7 @@
       state.error = "";
       renderShell();
     } catch (error) {
-      state.error = error.message || "Failed to refresh messages.";
+      state.error = error.message || "消息刷新失败";
       renderShell();
     }
   }
@@ -1322,4 +1292,3 @@
     return String(value).replace(/[<>"']/g, "");
   }
 })();
-

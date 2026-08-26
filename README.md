@@ -90,17 +90,14 @@ docker compose up -d --build
 
 启动后可访问：
 
-- 首页：<http://localhost:5173>
-- 管理后台：<http://localhost:5173/admin>
-- Widget Lab：<http://localhost:5173/lab/widget>
-- RAG Playground：<http://localhost:5173/lab/rag>
+- 管理后台：<http://localhost:5173>（自动进入 `/admin`）
 - 健康检查：<http://localhost:8080/api/system/health>
 
 开发环境默认管理员 Token 为 `dev-admin-token`，仅用于本地运行。生产环境必须在 `.env` 中更换 `ADMIN_TOKEN`、`ENCRYPTION_KEY`、数据库密码并限制 `CORS_ALLOWED_ORIGINS`。
 
 ### 3. 配置模型
 
-进入“管理后台 → AI Providers”，添加模型配置并设为默认 Provider。项目自带 Mock Provider，可在没有真实 API Key 时验证完整消息链路。
+为保持管理端聚焦，前端不再提供模型连接配置页面。模型配置仍由后端接口 `/api/admin/ai-provider-settings` 管理，项目自带 Mock Provider，可在没有真实 API Key 时验证完整消息链路。
 
 知识库向量化通过 `.env` 配置：
 
@@ -119,7 +116,7 @@ docker compose up -d --build
 
 ### 4. 导入知识库
 
-进入“管理后台 → Knowledge”上传 Markdown 文档。系统会完成结构化切分、Embedding 和 pgvector 索引，可在 RAG Playground 中直接测试检索结果。
+进入“管理后台 → 知识库”上传 Markdown 文档。系统会完成结构化切分、Embedding 和 pgvector 索引；检索验证可调用 `/api/admin/knowledge/search` 接口。
 
 ## 关键设计
 
