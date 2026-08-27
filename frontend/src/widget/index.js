@@ -725,9 +725,11 @@ import { renderMarkdown } from "./markdown.js";
 
       var content = document.createElement("div");
       content.className = "message-content";
-      if (message.sender_type === "assistant") {
+      if (message.sender_type === "assistant" && !message.streaming) {
         content.classList.add("markdown-content");
         content.appendChild(renderMarkdown(message.content));
+      } else if (message.sender_type === "assistant" && message.streaming) {
+        content.textContent = message.content || "正在生成…";
       } else {
         content.textContent = message.content;
       }
@@ -999,7 +1001,17 @@ import { renderMarkdown } from "./markdown.js";
         "&visitor_id=" + encodeURIComponent(state.visitorId) +
         "&limit=50"
       );
-      state.messages = result.items || [];
+      var persisted = result.items || [];
+      var transient = state.messages.filter(function (message) {
+        if (!message.streaming) return false;
+        var startedAt = Date.parse(message.created_at || "");
+        var hasCompletedReply = persisted.some(function (item) {
+          return item.sender_type === "assistant" &&
+            Date.parse(item.created_at || "") >= startedAt;
+        });
+        return !hasCompletedReply;
+      });
+      state.messages = persisted.concat(transient);
       state.error = "";
       renderShell();
     } catch (error) {
@@ -1173,32 +1185,90 @@ import { renderMarkdown } from "./markdown.js";
   }
 
   function handleSSEEvent(event) {
-    if (event.event === "message" || event.event === "new_message") {
-      try {
-        var data = JSON.parse(event.data);
-        var msg = data.message;
-        if (msg) {
-          var exists = state.messages.some(function (m) {
-            return m.id === msg.id;
-          });
-          if (!exists) {
-            state.messages = state.messages.concat({
-              id: msg.id,
-              sender_type: msg.sender_type,
-              content: msg.content,
-              created_at: msg.created_at,
-              processing_trace: data.processing_trace || msg.processing_trace,
-            });
-            renderShell();
-          }
-          // Update last event ID for reconnection
-          if (event.id) {
-            state.sseLastEventId = event.id;
-          }
-        }
-      } catch (error) {
-        console.error("SSE message parse error:", error);
+    if (!event.event || (event.event !== "new_message" && event.event.indexOf("message") !== 0)) return;
+
+    try {
+      var data = JSON.parse(event.data);
+      var streamId = data.stream_id;
+
+      if (event.event === "message.started" && streamId) {
+        state.messages = state.messages.filter(function (message) {
+          return message.stream_id !== streamId;
+        });
+        state.messages = state.messages.concat({
+          id: "stream:" + streamId,
+          stream_id: streamId,
+          streaming: true,
+          sender_type: "assistant",
+          content: "",
+          created_at: new Date().toISOString(),
+        });
+        renderShell();
+        return;
       }
+
+      if (event.event === "message.delta" && streamId && data.delta) {
+        var foundStream = false;
+        state.messages = state.messages.map(function (message) {
+          if (message.stream_id !== streamId) return message;
+          foundStream = true;
+          return Object.assign({}, message, {
+            content: (message.content || "") + data.delta,
+          });
+        });
+        if (!foundStream) {
+          state.messages = state.messages.concat({
+            id: "stream:" + streamId,
+            stream_id: streamId,
+            streaming: true,
+            sender_type: "assistant",
+            content: data.delta,
+            created_at: new Date().toISOString(),
+          });
+        }
+        renderShell();
+        return;
+      }
+
+      if (event.event === "message.reset" && streamId) {
+        state.messages = state.messages.map(function (message) {
+          return message.stream_id === streamId
+            ? Object.assign({}, message, { content: "" })
+            : message;
+        });
+        renderShell();
+        return;
+      }
+
+      if (event.event === "message.failed" && streamId) {
+        state.messages = state.messages.filter(function (message) {
+          return message.stream_id !== streamId;
+        });
+        renderShell();
+        return;
+      }
+
+      if (event.event === "message" || event.event === "new_message" || event.event === "message.completed") {
+        var msg = data.message;
+        if (!msg) return;
+
+        state.messages = state.messages.filter(function (message) {
+          return message.stream_id !== streamId && message.id !== msg.id;
+        });
+        state.messages = state.messages.concat({
+          id: msg.id,
+          sender_type: msg.sender_type,
+          content: msg.content,
+          created_at: msg.created_at,
+          processing_trace: data.processing_trace || msg.processing_trace,
+        });
+        if (event.id) {
+          state.sseLastEventId = event.id;
+        }
+        renderShell();
+      }
+    } catch (error) {
+      console.error("SSE message parse error:", error);
     }
   }
 

@@ -4,7 +4,7 @@ import { API_BASE, api, Conversation } from "@/api"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { useConversationSSE } from "@/hooks/useConversationSSE"
+import { ConversationSSEEvent, useConversationSSE } from "@/hooks/useConversationSSE"
 import { useTranslation } from "@/i18n"
 import { ReasoningTrace, type Message } from "@/types/reasoning"
 import { ExecutionTrace } from "@/components/ExecutionTrace"
@@ -57,18 +57,76 @@ export function Conversations({ token }: { token: string }) {
     conversationId: selectedId ?? undefined,
     apiBase: API_BASE,
     auth: { kind: "admin", token },
-    onMessage: (event) => {
-      // 如果事件包含执行轨迹，则先缓存轨迹
-      if (event?.reasoning_trace && event?.message_id) {
-        setReasoningTraces(prev => ({
-          ...prev,
-          [event.message_id]: event.reasoning_trace
+    onEvent: handleRealtimeEvent,
+  })
+
+  function handleRealtimeEvent(event: ConversationSSEEvent) {
+    if (event.conversation_id !== selectedId) return
+
+    if (event.type === "message.started" && event.stream_id) {
+      const streamMessage: Message = {
+        id: `stream:${event.stream_id}`,
+        conversation_id: event.conversation_id,
+        sender_type: "assistant",
+        content: "",
+        created_at: new Date().toISOString(),
+        streaming: true,
+        stream_id: event.stream_id,
+      }
+      setMessages((current) => [
+        ...current.filter((message) => message.stream_id !== event.stream_id),
+        streamMessage,
+      ])
+      setTimeout(scrollToBottom, 0)
+      return
+    }
+
+    if (event.type === "message.delta" && event.stream_id && event.delta) {
+      setMessages((current) => current.map((message) =>
+        message.stream_id === event.stream_id
+          ? { ...message, content: message.content + event.delta }
+          : message
+      ))
+      setTimeout(scrollToBottom, 0)
+      return
+    }
+
+    if (event.type === "message.reset" && event.stream_id) {
+      setMessages((current) => current.map((message) =>
+        message.stream_id === event.stream_id ? { ...message, content: "" } : message
+      ))
+      return
+    }
+
+    if (event.type === "message.failed" && event.stream_id) {
+      setMessages((current) => current.filter((message) => message.stream_id !== event.stream_id))
+      return
+    }
+
+    if ((event.type === "message" || event.type === "message.completed") && event.message) {
+      if (event.reasoning_trace && event.message_id) {
+        setReasoningTraces((current) => ({
+          ...current,
+          [event.message_id!]: event.reasoning_trace,
         }))
       }
-      // 随后刷新当前会话消息
-      if (selectedId) void loadMessages(selectedId, "", false, true)
-    },
-  })
+
+      const persisted: Message = {
+        ...event.message,
+        conversation_id: event.conversation_id,
+        sender_type: event.message.sender_type as Message["sender_type"],
+        reasoning_trace: event.reasoning_trace,
+      }
+      setMessages((current) => {
+        const withoutTransient = current.filter((message) =>
+          message.stream_id !== event.stream_id && message.id !== persisted.id
+        )
+        return [...withoutTransient, persisted]
+      })
+      setTimeout(scrollToBottom, 0)
+      void loadConversations(false)
+    }
+  }
 
   // 选择会话后立即加载消息
   useEffect(() => {
@@ -76,10 +134,12 @@ export function Conversations({ token }: { token: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
 
-  // SSE 未连接时每 3 秒轮询一次，避免重连期间遗漏消息
+  // SSE 未连接时快速轮询；连接正常时仍低频对账一次，避免 best-effort
+  // Pub/Sub 恰好丢失 completed 事件后，临时流式气泡长期停留。
   useEffect(() => {
-    if (sseStatus === "open" || !selectedId) return
-    const interval = setInterval(() => loadMessages(selectedId, "", false, false), 3000)
+    if (!selectedId) return
+    const intervalMs = sseStatus === "open" ? 15000 : 3000
+    const interval = setInterval(() => loadMessages(selectedId, "", false, false), intervalMs)
     return () => clearInterval(interval)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sseStatus, selectedId])
@@ -124,7 +184,21 @@ export function Conversations({ token }: { token: string }) {
           return [...result.items.filter((message) => !known.has(message.id)), ...current]
         })
       } else {
-        setMessages(result.items)
+        setMessages((current) => {
+          const transient = current.filter((message) => {
+            if (!message.streaming) return false
+            const startedAt = Date.parse(message.created_at)
+            return !result.items.some((persisted) =>
+              persisted.sender_type === "assistant" &&
+              Date.parse(persisted.created_at) >= startedAt
+            )
+          })
+          const persistedIDs = new Set(result.items.map((message) => message.id))
+          return [
+            ...result.items,
+            ...transient.filter((message) => !persistedIDs.has(message.id)),
+          ]
+        })
         if (scrollAfterLoad) setTimeout(() => scrollToBottom(), 100)
       }
       setHasMoreMessages(result.has_more)
@@ -374,7 +448,13 @@ export function Conversations({ token }: { token: string }) {
                       }`}
                     >
                       {msg.sender_type === "assistant" ? (
-                        <MarkdownMessage content={msg.content} />
+                        msg.streaming ? (
+                          <p className="text-sm whitespace-pre-wrap break-words">
+                            {msg.content || "正在生成…"}
+                          </p>
+                        ) : (
+                          <MarkdownMessage content={msg.content} />
+                        )
                       ) : (
                         <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
                       )}

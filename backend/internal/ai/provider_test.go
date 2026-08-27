@@ -113,3 +113,70 @@ func TestOpenAICompatibleSerializesToolArgumentsAsString(t *testing.T) {
 		t.Fatalf("call provider: %v", err)
 	}
 }
+
+func TestOpenAICompatibleStreamParsesContentAndUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Stream        bool `json:"stream"`
+			StreamOptions struct {
+				IncludeUsage bool `json:"include_usage"`
+			} `json:"stream_options"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode stream request: %v", err)
+		}
+		if !payload.Stream || !payload.StreamOptions.IncludeUsage {
+			t.Fatalf("unexpected stream options: %+v", payload)
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"内部思考\",\"content\":\"你好\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"，世界\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":4}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	var deltas []string
+	resp, err := callOpenAICompatibleStream(context.Background(), GenerateReplyRequest{
+		ProviderSettings: model.AIProviderSettings{
+			ProviderType: "openai_compatible",
+			BaseURL:      server.URL,
+			Model:        "test-model",
+		},
+	}, func(delta string) error {
+		deltas = append(deltas, delta)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("call stream provider: %v", err)
+	}
+	if got := strings.Join(deltas, ""); got != "你好，世界" {
+		t.Fatalf("streamed content = %q", got)
+	}
+	if strings.Contains(strings.Join(deltas, ""), "内部思考") {
+		t.Fatal("reasoning_content must not be forwarded")
+	}
+	if resp.Content != "你好，世界" || resp.InputTokens != 12 || resp.OutputTokens != 4 {
+		t.Fatalf("unexpected stream response: %+v", resp)
+	}
+}
+
+func TestOpenAICompatibleStreamRejectsMalformedChunk(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {not-json}\n\n")
+	}))
+	defer server.Close()
+
+	_, err := callOpenAICompatibleStream(context.Background(), GenerateReplyRequest{
+		ProviderSettings: model.AIProviderSettings{
+			ProviderType: "openai_compatible",
+			BaseURL:      server.URL,
+			Model:        "test-model",
+		},
+	}, nil)
+	if err == nil || !strings.Contains(err.Error(), "parse openai_compatible stream chunk") {
+		t.Fatalf("expected malformed chunk error, got %v", err)
+	}
+}

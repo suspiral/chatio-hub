@@ -42,6 +42,7 @@ type RunRequest struct {
 	CurrentMessage     model.Message            // 当前消息完整对象
 	RecentMessages     []model.Message          // 历史消息（不包含当前消息）
 	AIProviderSettings model.AIProviderSettings // AI 模型配置
+	StreamObserver     ReplyStreamObserver      // 可选：接收最终回答的安全文本增量
 }
 
 type RunResult struct {

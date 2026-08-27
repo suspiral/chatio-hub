@@ -68,7 +68,7 @@ The runtime builds a prompt from recent messages and available long-term memorie
 
 Duplicate tool calls are skipped, knowledge searches have a bounded budget, and the total tool loop is capped to prevent infinite execution.
 
-Supported provider adapters include OpenAI-compatible endpoints, Anthropic, Gemini, DeepSeek through OpenAI-compatible configuration, and a local mock provider. A provider is selected from the active settings at runtime. Network-level transient failures are retried once by the HTTP helper; the project does not currently perform automatic cross-provider failover or token streaming.
+Supported provider adapters include OpenAI-compatible endpoints, Anthropic, Gemini, DeepSeek through OpenAI-compatible configuration, and a local mock provider. A provider is selected from the active settings at runtime. Network-level transient failures are retried once by the HTTP helper. OpenAI-compatible providers support streamed finalization after tool execution; other provider paths keep the completed-message fallback. The project does not perform automatic cross-provider failover.
 
 ## RAG Retrieval
 
@@ -123,11 +123,11 @@ The two client surfaces receive different DTOs:
 
 ## SSE Broker
 
-Each API process owns an in-memory map of SSE subscribers grouped by conversation. Redis Pub/Sub delivers completed message events to every API process, which ignores conversations with no local subscribers.
+Each API process owns an in-memory map of SSE subscribers grouped by conversation. Redis Pub/Sub delivers completed messages and best-effort streamed-finalization events to every API process, which ignores conversations with no local subscribers. Worker-side batching prevents one Redis publication per model token.
 
 When broadcasting, the broker copies the relevant subscriber pointers while holding a read lock, then releases the lock before writing to client channels. Widget and admin payloads are serialized separately. Slow subscribers whose send buffer is full are removed.
 
-The server sends keep-alive comments, clients reconnect with exponential backoff, and `Last-Event-ID` replays missed messages from PostgreSQL. Authenticated polling remains as a fallback.
+The server sends keep-alive comments, clients reconnect with exponential backoff, and `Last-Event-ID` replays missed persisted messages from PostgreSQL. Transient deltas are intentionally not replayed; `message.completed` and authenticated polling reconcile the client with the final stored message.
 
 ## Security Controls
 
@@ -202,7 +202,7 @@ The integration scripts cover widget ownership and the public/admin trace bounda
 - Shared admin token; no user accounts or RBAC.
 - No automatic cross-provider failover.
 - No learned RAG reranker.
-- No server-side token streaming to clients.
+- Token streaming currently applies to final answers after tool execution on OpenAI-compatible providers; direct no-tool answers and other provider adapters use completed-message delivery.
 - No request-rate limiting in the checked-in Nginx configuration.
 - No distributed SSE subscriber registry; Redis only distributes events between API processes.
 - Legacy multi-site conversations require manual `site_key` backfill.

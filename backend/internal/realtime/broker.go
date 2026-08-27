@@ -101,10 +101,12 @@ func (b *Broker) Subscribe(conversationID, clientType, lastEventID string) *Subs
 		ID:             fmt.Sprintf("%s-%d", clientType, time.Now().UnixNano()),
 		ConversationID: conversationID,
 		ClientType:     clientType,
-		Events:         make(chan Event, 16),
-		LastEventID:    lastEventID,
-		ctx:            ctx,
-		cancel:         cancel,
+		// Worker 已对增量做 80ms/字符数合批；这里保留更大的短时缓冲，
+		// 吸收浏览器主线程短暂繁忙造成的消费抖动。
+		Events:      make(chan Event, 64),
+		LastEventID: lastEventID,
+		ctx:         ctx,
+		cancel:      cancel,
 	}
 	b.register <- sub
 	return sub
@@ -141,6 +143,34 @@ func (b *Broker) broadcastToConversation(event messaging.MessageEvent) {
 	}
 	b.mu.RUnlock()
 
+	eventType := event.Type
+	if eventType == "" {
+		// 兼容升级期间 Redis 中可能出现的旧格式消息。
+		eventType = messaging.MessageEventCreated
+	}
+
+	if eventType == messaging.MessageEventStarted ||
+		eventType == messaging.MessageEventDelta ||
+		eventType == messaging.MessageEventReset ||
+		eventType == messaging.MessageEventFailed {
+		payload, err := json.Marshal(map[string]any{
+			"conversation_id": event.ConversationID,
+			"stream_id":       event.StreamID,
+			"sequence":        event.Sequence,
+			"delta":           event.Delta,
+			"error_code":      event.ErrorCode,
+		})
+		if err != nil {
+			slog.Error("sse broker: marshal stream payload", "err", err)
+			return
+		}
+		b.sendToSubscribers(subList, Event{
+			Event: string(eventType),
+			Data:  string(payload),
+		})
+		return
+	}
+
 	// 为 Widget 和 Admin 分别准备数据
 	var widgetPayload, adminPayload []byte
 	var err error
@@ -154,6 +184,7 @@ func (b *Broker) broadcastToConversation(event messaging.MessageEvent) {
 				publicTrace := service.SanitizeTrace(event.ReasoningTrace)
 				data := map[string]any{
 					"conversation_id": event.ConversationID,
+					"stream_id":       event.StreamID,
 					"message_id":      event.MessageID,
 					"message": map[string]any{
 						"id":          event.MessageID,
@@ -175,6 +206,7 @@ func (b *Broker) broadcastToConversation(event messaging.MessageEvent) {
 			if adminPayload == nil {
 				data := map[string]any{
 					"conversation_id": event.ConversationID,
+					"stream_id":       event.StreamID,
 					"message_id":      event.MessageID,
 					"message": map[string]any{
 						"id":          event.MessageID,
@@ -195,7 +227,7 @@ func (b *Broker) broadcastToConversation(event messaging.MessageEvent) {
 
 		sseEvent := Event{
 			ID:    event.MessageID,
-			Event: "message",
+			Event: string(eventType),
 			Data:  string(payload),
 		}
 
@@ -205,6 +237,18 @@ func (b *Broker) broadcastToConversation(event messaging.MessageEvent) {
 			// 订阅者已取消
 		default:
 			// Channel 已满，移除慢客户端
+			slog.Warn("sse broker: dropping slow subscriber", "subscriber_id", sub.ID)
+			b.Unsubscribe(sub)
+		}
+	}
+}
+
+func (b *Broker) sendToSubscribers(subscribers []*Subscriber, event Event) {
+	for _, sub := range subscribers {
+		select {
+		case sub.Events <- event:
+		case <-sub.ctx.Done():
+		default:
 			slog.Warn("sse broker: dropping slow subscriber", "subscriber_id", sub.ID)
 			b.Unsubscribe(sub)
 		}

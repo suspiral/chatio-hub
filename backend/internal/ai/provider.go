@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -76,6 +77,20 @@ type Provider interface {
 	GenerateReply(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error)
 }
 
+// StreamDeltaHandler 接收模型最终回答的一段文本增量。
+// reasoning_content 和工具调用由 Provider 内部解析，不会传给该回调。
+type StreamDeltaHandler func(delta string) error
+
+// StreamingProvider 是支持流式生成的可选能力。
+// Runtime 会通过类型断言使用它，不支持流式的 Provider 仍可继续使用 GenerateReply。
+type StreamingProvider interface {
+	GenerateReplyStream(
+		ctx context.Context,
+		req GenerateReplyRequest,
+		onDelta StreamDeltaHandler,
+	) (*GenerateReplyResponse, error)
+}
+
 type ProviderFunc func(context.Context, GenerateReplyRequest) (*GenerateReplyResponse, error)
 
 type ProviderMetadata struct {
@@ -148,6 +163,24 @@ func (r *Router) GenerateReply(ctx context.Context, req GenerateReplyRequest) (*
 	return fn(ctx, req)
 }
 
+// GenerateReplyStream 使用供应商的流式接口生成最终回答。
+// 第一阶段只实现当前实际使用的 OpenAI Compatible 协议；其他供应商由 Runtime
+// 自动回退到非流式调用，不改变原有行为。
+func (r *Router) GenerateReplyStream(
+	ctx context.Context,
+	req GenerateReplyRequest,
+	onDelta StreamDeltaHandler,
+) (*GenerateReplyResponse, error) {
+	providerType := req.ProviderSettings.ProviderType
+	if providerType == "" {
+		providerType = "mock"
+	}
+	if providerType != "openai_compatible" {
+		return nil, fmt.Errorf("provider %q does not support streaming", providerType)
+	}
+	return callOpenAICompatibleStream(ctx, req, onDelta)
+}
+
 func GetProviderMetadata(providerType string) (ProviderMetadata, bool) {
 	meta, ok := providerMetadata[providerType]
 	return meta, ok
@@ -188,25 +221,7 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		return nil, fmt.Errorf("model is required")
 	}
 
-	// OpenAI-compatible gateways expect the system instruction
-	// to be sent as a normal chat message list.
-	messages := []Message{{Role: "system", Content: buildSystemPrompt(req)}}
-	messages = append(messages, req.History...)
-	// When the runtime drives a multi-turn tool loop it puts the user message
-	// (plus assistant tool_calls and tool results) into History and leaves
-	// CurrentMessage empty. Only append a fresh user turn when one is supplied.
-	if req.CurrentMessage != "" {
-		messages = append(messages, Message{Role: "user", Content: req.CurrentMessage})
-	}
-
-	body := map[string]any{
-		"model":    settings.Model,
-		"messages": messages,
-	}
-	if len(req.Tools) > 0 {
-		body["tools"] = req.Tools
-		body["tool_choice"] = "auto"
-	}
+	body := buildOpenAICompatibleBody(req, false)
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -279,6 +294,143 @@ func callOpenAICompatible(ctx context.Context, req GenerateReplyRequest) (*Gener
 		OutputTokens: parsed.Usage.CompletionTokens,
 		ToolCalls:    toolCalls,
 	}, nil
+}
+
+// callOpenAICompatibleStream 解析 OpenAI Compatible 的 SSE 增量响应。
+// 这里只向上层转发 delta.content；思考内容和工具协议始终留在后端。
+func callOpenAICompatibleStream(
+	ctx context.Context,
+	req GenerateReplyRequest,
+	onDelta StreamDeltaHandler,
+) (*GenerateReplyResponse, error) {
+	start := time.Now()
+	settings := req.ProviderSettings
+	if settings.BaseURL == "" {
+		return nil, fmt.Errorf("base_url is required")
+	}
+	if settings.Model == "" {
+		return nil, fmt.Errorf("model is required")
+	}
+
+	bodyBytes, err := json.Marshal(buildOpenAICompatibleBody(req, true))
+	if err != nil {
+		return nil, err
+	}
+
+	endpoint := strings.TrimRight(settings.BaseURL, "/") + "/chat/completions"
+	client := http.Client{Timeout: providerTimeout(settings.TimeoutSeconds)}
+	resp, attempts, err := doProviderJSONRequest(ctx, &client, endpoint, bodyBytes, func(httpReq *http.Request) {
+		if settings.APIKey != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+settings.APIKey)
+		}
+		httpReq.Header.Set("Accept", "text/event-stream")
+	})
+	if err != nil {
+		return nil, fmt.Errorf("openai_compatible stream request failed after %d attempt(s): %w", attempts, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, providerHTTPError("openai_compatible", resp)
+	}
+
+	type streamChunk struct {
+		Choices []struct {
+			Delta struct {
+				Content string `json:"content"`
+				// reasoning_content 可能由思考模型返回，但不会向访客转发。
+				ReasoningContent string `json:"reasoning_content"`
+			} `json:"delta"`
+			FinishReason *string `json:"finish_reason"`
+		} `json:"choices"`
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	// 工具参数或网关附加字段可能让单行超过 Scanner 默认的 64 KiB。
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+
+	var content strings.Builder
+	inputTokens := 0
+	outputTokens := 0
+	receivedChunk := false
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, ":") {
+			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "[DONE]" {
+			break
+		}
+
+		var chunk streamChunk
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			return nil, fmt.Errorf("parse openai_compatible stream chunk: %w", err)
+		}
+		receivedChunk = true
+		if chunk.Usage.PromptTokens > 0 || chunk.Usage.CompletionTokens > 0 {
+			inputTokens = chunk.Usage.PromptTokens
+			outputTokens = chunk.Usage.CompletionTokens
+		}
+		for _, choice := range chunk.Choices {
+			if choice.Delta.Content == "" {
+				continue
+			}
+			content.WriteString(choice.Delta.Content)
+			if onDelta != nil {
+				if err := onDelta(choice.Delta.Content); err != nil {
+					return nil, fmt.Errorf("handle stream delta: %w", err)
+				}
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read openai_compatible stream: %w", err)
+	}
+	if !receivedChunk {
+		return nil, fmt.Errorf("model stream returned no chunks")
+	}
+
+	return &GenerateReplyResponse{
+		Content:      content.String(),
+		Provider:     settings.ProviderType,
+		Model:        settings.Model,
+		LatencyMS:    int(time.Since(start).Milliseconds()),
+		InputTokens:  inputTokens,
+		OutputTokens: outputTokens,
+	}, nil
+}
+
+// buildOpenAICompatibleBody 构造普通请求与流式请求共用的请求体。
+func buildOpenAICompatibleBody(req GenerateReplyRequest, stream bool) map[string]any {
+	messages := []Message{{Role: "system", Content: buildSystemPrompt(req)}}
+	messages = append(messages, req.History...)
+	// Agent 工具循环会把用户消息和工具结果写入 History；只有传入新的
+	// CurrentMessage 时才追加新的 user 消息，避免同一问题重复出现。
+	if req.CurrentMessage != "" {
+		messages = append(messages, Message{Role: "user", Content: req.CurrentMessage})
+	}
+
+	body := map[string]any{
+		"model":    req.ProviderSettings.Model,
+		"messages": messages,
+	}
+	if len(req.Tools) > 0 {
+		body["tools"] = req.Tools
+		body["tool_choice"] = "auto"
+	}
+	if stream {
+		body["stream"] = true
+		body["stream_options"] = map[string]any{"include_usage": true}
+	}
+	return body
 }
 
 func callAnthropic(ctx context.Context, req GenerateReplyRequest) (*GenerateReplyResponse, error) {

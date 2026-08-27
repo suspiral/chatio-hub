@@ -21,6 +21,11 @@ type replyTaskConsumer interface {
 // messagePublisher 用于发布新消息事件。
 type messagePublisher interface {
 	PublishMessage(context.Context, *model.Message) error
+	PublishMessageCompleted(context.Context, string, *model.Message) error
+	PublishStreamStarted(context.Context, string, string) error
+	PublishStreamDelta(context.Context, string, string, int, string) error
+	PublishStreamReset(context.Context, string, string) error
+	PublishStreamFailed(context.Context, string, string) error
 }
 
 // agentRunner 定义 Worker 调用 Agent 所需的最小能力。

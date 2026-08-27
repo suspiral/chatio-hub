@@ -118,6 +118,28 @@ func TestMessageEventJSONFormat(t *testing.T) {
 	assert.Equal(t, event.Content, decoded.Content)
 }
 
+func TestStreamDeltaEventJSONFormat(t *testing.T) {
+	event := MessageEvent{
+		Type:           MessageEventDelta,
+		ConversationID: "conv-stream",
+		StreamID:       "task-1",
+		Sequence:       3,
+		Delta:          "部分回答",
+	}
+
+	data, err := json.Marshal(event)
+	require.NoError(t, err)
+
+	var decoded MessageEvent
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	assert.Equal(t, MessageEventDelta, decoded.Type)
+	assert.Equal(t, "conv-stream", decoded.ConversationID)
+	assert.Equal(t, "task-1", decoded.StreamID)
+	assert.Equal(t, 3, decoded.Sequence)
+	assert.Equal(t, "部分回答", decoded.Delta)
+	assert.Empty(t, decoded.ReasoningTrace)
+}
+
 // TestPublishMessageWithoutTrace 测试发布不含执行轨迹的消息。
 func TestPublishMessageWithoutTrace(t *testing.T) {
 	redisClient := setupTestRedis(t)

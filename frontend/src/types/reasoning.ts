@@ -43,6 +43,8 @@ export interface Message {
   sender_type: 'visitor' | 'assistant' | 'admin' | 'system';
   created_at: string;
   reasoning_trace?: ReasoningTrace;
+  streaming?: boolean;
+  stream_id?: string;
 }
 
 // Widget message type with public processing trace

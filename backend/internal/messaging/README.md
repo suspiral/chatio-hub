@@ -16,7 +16,9 @@ Messaging 包提供两个抽象：
    - `ConsumeAIReplies()` - 消费任务，自动处理 Pending 回收和 ACK
 
 2. **消息事件总线**（Redis Pub/Sub）
-   - `PublishMessage()` - 发布消息事件
+   - `PublishMessage()` - 发布普通完整消息事件
+   - `PublishStreamStarted/Delta/Reset/Failed()` - 发布临时流式事件
+   - `PublishMessageCompleted()` - 用持久化消息结束一次流式回答
    - `SubscribeMessages()` - 订阅消息事件
 
 ## 测试

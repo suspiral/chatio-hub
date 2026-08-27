@@ -116,11 +116,13 @@ func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) er
 
 	// 调用 Agent 生成回复
 	// Runtime 不再查询数据库，所有数据由 Worker Service 加载并传入
+	stream := newStreamEmitter(s.publisher, task.ConversationID, task.TaskID)
 	result, runErr := s.agentRunner.Run(ctx, agent.RunRequest{
 		ConversationID:     task.ConversationID,
 		CurrentMessage:     *current,
 		RecentMessages:     recentMessages,
 		AIProviderSettings: *settings,
+		StreamObserver:     stream,
 	})
 
 	var latencyMS int
@@ -139,6 +141,8 @@ func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) er
 			"err", runErr,
 		)
 	} else {
+		// 先发布最后一批增量，再持久化最终消息并发送 completed 事件。
+		stream.Finish(ctx)
 		latencyMS = result.LatencyMS
 		inputTokens = result.InputTokens
 		outputTokens = result.OutputTokens
@@ -152,6 +156,7 @@ func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) er
 			ReasoningTrace:   convertAgentTrace(result.ReasoningTrace),
 		})
 		if errors.Is(createErr, repository.ErrConversationNotAIControlled) {
+			stream.Fail(ctx)
 			slog.Info("ai reply discarded because conversation left ai control",
 				"task_id", task.TaskID,
 				"conversation_id", task.ConversationID,
@@ -160,15 +165,22 @@ func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) er
 			return nil
 		}
 		if createErr != nil {
+			stream.Fail(ctx)
 			return createErr
 		}
 
 		// 尽力发布消息事件，失败不影响回复入库结果
-		if err := s.publisher.PublishMessage(ctx, assistantMsg); err != nil {
+		var publishErr error
+		if stream.started {
+			publishErr = s.publisher.PublishMessageCompleted(ctx, task.TaskID, assistantMsg)
+		} else {
+			publishErr = s.publisher.PublishMessage(ctx, assistantMsg)
+		}
+		if publishErr != nil {
 			slog.Warn("发布消息事件失败",
 				"conversation_id", task.ConversationID,
 				"message_id", assistantMsg.ID,
-				"err", err,
+				"err", publishErr,
 			)
 		}
 
@@ -187,6 +199,7 @@ func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) er
 	}
 
 	if runErr != nil {
+		stream.Fail(ctx)
 		// 鉴权、配置或模型名称错误无法通过重试恢复，
 		// 此时继续等待三轮退避只会无意义地推迟降级回复。
 		if !isRetryableRunErr(runErr) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"chatio-hub/backend/internal/ai"
+	"chatio-hub/backend/internal/model"
 )
 
 // Runtime 是 Agent 的核心编排器
@@ -115,9 +116,33 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	var finalReply string
 	var inputTokens, outputTokens int
 	protocolRepairAttempts := 0
+	hasExecutedTools := false
+	streamingProvider, streamSupported := r.aiProvider.(ai.StreamingProvider)
+	streamSupported = streamSupported && settings.ProviderType == "openai_compatible" && req.StreamObserver != nil
 
 	for iter := 0; ; iter++ {
 		stepStart := time.Now()
+
+		// 工具策略已经明确关闭全部工具时，可以直接进入安全的最终回答流式阶段。
+		if streamSupported && hasExecutedTools && len(availableTools) == 0 {
+			resp, streamErr := r.generateFinalReplyStream(
+				ctx,
+				streamingProvider,
+				*settings,
+				agentCtx.SystemPrompt,
+				history,
+				req.StreamObserver,
+			)
+			if streamErr != nil {
+				return nil, fmt.Errorf("ai stream final reply (round %d): %w", iter, streamErr)
+			}
+			inputTokens += resp.InputTokens
+			outputTokens += resp.OutputTokens
+			finalReply = resp.Content
+			trace.Steps = append(trace.Steps, generationTraceStep(stepStart, iter+1, settings, false, 0, true))
+			break
+		}
+
 		resp, err := r.aiProvider.GenerateReply(ctx, ai.GenerateReplyRequest{
 			ProviderSettings: *settings,
 			SystemPrompt:     agentCtx.SystemPrompt,
@@ -136,20 +161,14 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		outputTokens += resp.OutputTokens
 		finalReply = resp.Content
 
-		// Record AI generation step
-		trace.Steps = append(trace.Steps, ReasoningStep{
-			Type:      "generate",
-			Timestamp: stepStart,
-			Title:     fmt.Sprintf("AI 生成回复（第 %d 轮）", iter+1),
-			Content:   fmt.Sprintf("调用 %s 模型生成回复", settings.Model),
-			Data: map[string]interface{}{
-				"model":      settings.Model,
-				"provider":   settings.ProviderType,
-				"has_tools":  len(resp.ToolCalls) > 0,
-				"tool_count": len(resp.ToolCalls),
-			},
-			Duration: time.Since(stepStart).Milliseconds(),
-		})
+		trace.Steps = append(trace.Steps, generationTraceStep(
+			stepStart,
+			iter+1,
+			settings,
+			len(resp.ToolCalls) > 0,
+			len(resp.ToolCalls),
+			false,
+		))
 
 		// No structured tool calls normally means the model produced its final
 		// answer. Some compatible providers may instead leak an internal DSML tool
@@ -168,6 +187,35 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 					continue
 				}
 				finalReply = "抱歉，我暂时无法整理检索结果，请稍后再试。"
+			}
+
+			// 工具阶段已经产生结果，但模型在工具仍可用时选择直接回答。
+			// 为避免把工具决策轮的内部内容暴露给访客，再发起一次禁用工具的
+			// Finalize 请求，并且只流式输出该请求的安全文本增量。
+			if streamSupported && hasExecutedTools {
+				streamStart := time.Now()
+				streamResp, streamErr := r.generateFinalReplyStream(
+					ctx,
+					streamingProvider,
+					*settings,
+					agentCtx.SystemPrompt,
+					history,
+					req.StreamObserver,
+				)
+				if streamErr != nil {
+					return nil, fmt.Errorf("ai stream final reply (round %d): %w", iter+1, streamErr)
+				}
+				inputTokens += streamResp.InputTokens
+				outputTokens += streamResp.OutputTokens
+				finalReply = streamResp.Content
+				trace.Steps = append(trace.Steps, generationTraceStep(
+					streamStart,
+					iter+2,
+					settings,
+					false,
+					0,
+					true,
+				))
 			}
 			break
 		}
@@ -204,6 +252,7 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		})
 
 		// 执行每个工具调用并将结果作为 tool-role 消息追加
+		hasExecutedTools = true
 		forceAnswerNext := false
 		for i, tc := range resp.ToolCalls {
 			toolStart := time.Now()
@@ -342,6 +391,146 @@ func (r *Runtime) Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	}, nil
 }
 
+const protocolSafetyWindow = 64
+
+var internalProtocolMarkers = []string{
+	"DSML｜｜",
+	"<tool_call",
+	"<function_call",
+}
+
+// safeStreamForwarder 保留一小段尾部缓冲，用于识别被分割到多个增量中的
+// 内部工具协议标记。正常回答只增加几十字节延迟；检测到协议时会触发重置，
+// 避免 Widget 保留已经输出的异常内容。
+type safeStreamForwarder struct {
+	observer ReplyStreamObserver
+	ctx      context.Context
+	pending  string
+	blocked  bool
+}
+
+func (f *safeStreamForwarder) Push(delta string) error {
+	if f.blocked || delta == "" {
+		return nil
+	}
+	f.pending += delta
+	if containsInternalToolProtocol(f.pending) {
+		f.blocked = true
+		return nil
+	}
+	if len(f.pending) <= protocolSafetyWindow {
+		return nil
+	}
+
+	flushBytes := len(f.pending) - protocolSafetyWindow
+	// 不在 UTF-8 连续字节中间切断字符串。
+	for flushBytes > 0 && flushBytes < len(f.pending) && (f.pending[flushBytes]&0xC0) == 0x80 {
+		flushBytes--
+	}
+	if flushBytes > 0 {
+		f.observer.OnDelta(f.ctx, f.pending[:flushBytes])
+		f.pending = f.pending[flushBytes:]
+	}
+	return nil
+}
+
+func (f *safeStreamForwarder) Flush() {
+	if !f.blocked && f.pending != "" {
+		f.observer.OnDelta(f.ctx, f.pending)
+	}
+	f.pending = ""
+}
+
+// generateFinalReplyStream 只生成不可再调用工具的最终回答，并负责协议泄露保护。
+func (r *Runtime) generateFinalReplyStream(
+	ctx context.Context,
+	provider ai.StreamingProvider,
+	settings model.AIProviderSettings,
+	systemPrompt string,
+	history []ai.Message,
+	observer ReplyStreamObserver,
+) (*ai.GenerateReplyResponse, error) {
+	observer.OnStarted(ctx)
+
+	finalHistory := append([]ai.Message(nil), history...)
+	finalHistory = append(finalHistory, ai.Message{
+		Role: "system",
+		Content: "工具调用阶段已经结束。请根据当前对话和已有工具结果，直接生成面向用户的完整自然语言答案；" +
+			"不得输出思考过程、工具参数、tool_calls、DSML 或任何内部协议标签。",
+	})
+
+	var totalInputTokens, totalOutputTokens int
+	var totalLatency int
+	for attempt := 0; attempt < 2; attempt++ {
+		forwarder := &safeStreamForwarder{observer: observer, ctx: ctx}
+		resp, err := provider.GenerateReplyStream(ctx, ai.GenerateReplyRequest{
+			ProviderSettings: settings,
+			SystemPrompt:     systemPrompt,
+			History:          finalHistory,
+			CurrentMessage:   "",
+			Tools:            nil,
+		}, forwarder.Push)
+		if err != nil {
+			return nil, err
+		}
+		totalInputTokens += resp.InputTokens
+		totalOutputTokens += resp.OutputTokens
+		totalLatency += resp.LatencyMS
+
+		if forwarder.blocked || containsInternalToolProtocol(resp.Content) {
+			observer.OnReset(ctx)
+			if attempt == 0 {
+				finalHistory = append(finalHistory, ai.Message{
+					Role: "system",
+					Content: "上一条输出仍包含内部工具协议，已被系统丢弃。" +
+						"请重新回答，只能输出最终自然语言答案。",
+				})
+				continue
+			}
+
+			fallback := "抱歉，我暂时无法整理工具结果，请稍后再试。"
+			observer.OnDelta(ctx, fallback)
+			resp.Content = fallback
+			resp.InputTokens = totalInputTokens
+			resp.OutputTokens = totalOutputTokens
+			resp.LatencyMS = totalLatency
+			return resp, nil
+		}
+
+		forwarder.Flush()
+		resp.InputTokens = totalInputTokens
+		resp.OutputTokens = totalOutputTokens
+		resp.LatencyMS = totalLatency
+		return resp, nil
+	}
+
+	return nil, fmt.Errorf("final stream exhausted repair attempts")
+}
+
+func generationTraceStep(
+	startedAt time.Time,
+	round int,
+	settings *model.AIProviderSettings,
+	hasTools bool,
+	toolCount int,
+	streamed bool,
+) ReasoningStep {
+	return ReasoningStep{
+		Type:      "generate",
+		Timestamp: startedAt,
+		Title:     fmt.Sprintf("AI 生成回复（第 %d 轮）", round),
+		Content:   fmt.Sprintf("调用 %s 模型生成回复", settings.Model),
+		Data: map[string]interface{}{
+			"model":      settings.Model,
+			"provider":   settings.ProviderType,
+			"has_tools":  hasTools,
+			"tool_count": toolCount,
+			"streamed":   streamed,
+		},
+		Duration: time.Since(startedAt).Milliseconds(),
+	}
+}
+
 func (r *Runtime) convertHistory(messages []Message) []ai.Message {
 	history := make([]ai.Message, len(messages))
 	for i, m := range messages {
@@ -364,9 +553,12 @@ func toolCallSignature(name string, arguments json.RawMessage) string {
 }
 
 func containsInternalToolProtocol(content string) bool {
-	return strings.Contains(content, "DSML｜｜") ||
-		strings.Contains(content, "<tool_call") ||
-		strings.Contains(content, "<function_call")
+	for _, marker := range internalProtocolMarkers {
+		if strings.Contains(content, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveToolStatus(current string, result *ToolResult, err error) string {

@@ -42,8 +42,8 @@ flowchart LR
 核心链路：
 
 1. API 将访客消息写入 PostgreSQL，并向 Redis Stream 提交 AI 任务。
-2. Worker 消费任务，执行 Agent、知识检索和模型调用，再保存回复。
-3. Worker 通过 Redis Pub/Sub 发布结果，API 仅向对应会话的本机订阅者发送 SSE 事件。
+2. Worker 消费任务，执行 Agent、知识检索和模型调用；工具阶段结束后，OpenAI Compatible Provider 可流式生成最终回答。
+3. Worker 将文本增量合批后通过 Redis Pub/Sub 发布，生成结束时保存完整回复；API 仅向对应会话的本机订阅者发送 SSE 事件。
 
 PostgreSQL 是消息和任务结果的最终数据源。Redis Stream 负责可靠的异步任务交付，Pub/Sub 只负责实时事件通知；客户端断线后可根据 `Last-Event-ID` 从数据库补拉遗漏消息。
 
@@ -132,7 +132,9 @@ docker compose up -d --build
 
 ### SSE 实时链路
 
-客户端通过普通 HTTP 发送消息，通过 SSE 单向接收回复和状态更新。Widget 使用 `site_key + visitor_id` 校验会话所有权，管理端使用 Admin Token；网络中断后采用指数退避重连，并可从 PostgreSQL 增量补拉消息。
+客户端通过普通 HTTP 发送消息，通过 SSE 单向接收回复和状态更新。工具或 RAG 执行后的最终回答支持 `message.started / delta / reset / completed / failed` 增量事件；Worker 对模型增量进行合批，Widget 和管理端使用临时气泡展示，完成后再替换为 PostgreSQL 中的正式消息。
+
+Widget 使用 `site_key + visitor_id` 校验会话所有权，管理端使用 Admin Token。增量事件是临时通知，不写入数据库；网络中断后采用指数退避重连，最终完整消息仍可通过 `Last-Event-ID` 或轮询从 PostgreSQL 补拉。
 
 ### 执行轨迹隔离
 

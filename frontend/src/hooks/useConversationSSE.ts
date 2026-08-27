@@ -15,15 +15,20 @@ interface UseConversationSSEOptions {
   apiBase: string
   // 连接凭据
   auth: SSEAuth
-  // 服务端推送消息事件时调用
-  onMessage: (event?: MessageEvent) => void
+  // 服务端推送会话事件时调用
+  onEvent: (event: ConversationSSEEvent) => void
 }
 
 // 后端推送的消息事件结构
-interface MessageEvent {
+export interface ConversationSSEEvent {
+  type: "message" | "message.started" | "message.delta" | "message.reset" | "message.completed" | "message.failed"
   conversation_id: string
-  message_id: string
-  message: {
+  stream_id?: string
+  sequence?: number
+  delta?: string
+  error_code?: string
+  message_id?: string
+  message?: {
     id: string
     content: string
     sender_type: string
@@ -46,13 +51,13 @@ export function useConversationSSE({
   conversationId,
   apiBase,
   auth,
-  onMessage,
+  onEvent,
 }: UseConversationSSEOptions): SSEStatus {
   const [status, setStatus] = useState<SSEStatus>("idle")
 
   // 保存最新回调，同时避免回调变化导致连接重建
-  const onMessageRef = useRef(onMessage)
-  onMessageRef.current = onMessage
+  const onEventRef = useRef(onEvent)
+  onEventRef.current = onEvent
 
   useEffect(() => {
     if (!conversationId) {
@@ -126,13 +131,16 @@ export function useConversationSSE({
               if (line === "") {
                 // 空行表示一个事件结束
                 if (currentEvent.data) {
-                  if (currentEvent.event === "message") {
+                  if (currentEvent.event?.startsWith("message")) {
                     try {
-                      const parsed = JSON.parse(currentEvent.data) as MessageEvent
+                      const parsed = JSON.parse(currentEvent.data) as Omit<ConversationSSEEvent, "type">
                       if (currentEvent.id) {
                         lastEventId = currentEvent.id
                       }
-                      onMessageRef.current(parsed)
+                      onEventRef.current({
+                        ...parsed,
+                        type: currentEvent.event as ConversationSSEEvent["type"],
+                      })
                     } catch (err) {
                       console.error("解析 SSE 消息失败：", err)
                     }

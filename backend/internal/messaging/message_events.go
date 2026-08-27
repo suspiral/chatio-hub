@@ -27,13 +27,81 @@ type MessageHandler func(MessageEvent)
 // PostgreSQL 是最终数据源，SSE 只是实时通知机制
 // 客户端断线重连后会通过 HTTP 轮询或 Last-Event-ID 补拉消息
 func (c *Client) PublishMessage(ctx context.Context, message *model.Message) error {
+	return c.publishStoredMessage(ctx, MessageEventCreated, "", message)
+}
+
+// PublishMessageCompleted 发布一次流式回答的最终持久化消息。
+// 该事件携带 stream_id，前端可用正式消息替换临时流式气泡。
+func (c *Client) PublishMessageCompleted(ctx context.Context, streamID string, message *model.Message) error {
+	if streamID == "" {
+		return fmt.Errorf("stream_id 不能为空")
+	}
+	return c.publishStoredMessage(ctx, MessageEventCompleted, streamID, message)
+}
+
+// PublishStreamStarted 通知客户端创建一个临时的 AI 回复气泡。
+func (c *Client) PublishStreamStarted(ctx context.Context, conversationID, streamID string) error {
+	return c.publishEvent(ctx, MessageEvent{
+		Type:           MessageEventStarted,
+		ConversationID: conversationID,
+		StreamID:       streamID,
+	})
+}
+
+// PublishStreamDelta 发布经过合批的最终回答文本增量。
+func (c *Client) PublishStreamDelta(
+	ctx context.Context,
+	conversationID, streamID string,
+	sequence int,
+	delta string,
+) error {
+	if delta == "" {
+		return nil
+	}
+	return c.publishEvent(ctx, MessageEvent{
+		Type:           MessageEventDelta,
+		ConversationID: conversationID,
+		StreamID:       streamID,
+		Sequence:       sequence,
+		Delta:          delta,
+	})
+}
+
+// PublishStreamReset 要求客户端清空当前临时内容。
+// 当流式安全检查发现内部协议文本时，Runtime 会重新生成最终回答。
+func (c *Client) PublishStreamReset(ctx context.Context, conversationID, streamID string) error {
+	return c.publishEvent(ctx, MessageEvent{
+		Type:           MessageEventReset,
+		ConversationID: conversationID,
+		StreamID:       streamID,
+	})
+}
+
+// PublishStreamFailed 通知客户端本次流式尝试中断。错误详情只记录在后端，
+// 前端只收到稳定错误码，避免泄露供应商响应和内部配置。
+func (c *Client) PublishStreamFailed(ctx context.Context, conversationID, streamID string) error {
+	return c.publishEvent(ctx, MessageEvent{
+		Type:           MessageEventFailed,
+		ConversationID: conversationID,
+		StreamID:       streamID,
+		ErrorCode:      "generation_failed",
+	})
+}
+
+func (c *Client) publishStoredMessage(
+	ctx context.Context,
+	eventType MessageEventType,
+	streamID string,
+	message *model.Message,
+) error {
 	if message == nil {
 		return fmt.Errorf("message 不能为空")
 	}
 
-	// 构造事件
 	event := MessageEvent{
+		Type:           eventType,
 		ConversationID: message.ConversationID,
+		StreamID:       streamID,
 		MessageID:      message.ID,
 		Content:        message.Content,
 		SenderType:     message.SenderType,
@@ -41,7 +109,17 @@ func (c *Client) PublishMessage(ctx context.Context, message *model.Message) err
 		ReasoningTrace: message.ReasoningTrace,
 	}
 
-	// 序列化为 JSON
+	return c.publishEvent(ctx, event)
+}
+
+func (c *Client) publishEvent(ctx context.Context, event MessageEvent) error {
+	if event.ConversationID == "" {
+		return fmt.Errorf("conversation_id 不能为空")
+	}
+	if event.Type != MessageEventCreated && event.StreamID == "" {
+		return fmt.Errorf("stream_id 不能为空")
+	}
+
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("序列化消息事件失败: %w", err)
@@ -55,8 +133,10 @@ func (c *Client) PublishMessage(ctx context.Context, message *model.Message) err
 
 	receivers := result.Val()
 	slog.Debug("消息事件已发布",
-		"conversation_id", message.ConversationID,
-		"message_id", message.ID,
+		"event_type", event.Type,
+		"conversation_id", event.ConversationID,
+		"message_id", event.MessageID,
+		"stream_id", event.StreamID,
 		"receivers", receivers,
 	)
 
