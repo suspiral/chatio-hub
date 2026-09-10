@@ -300,7 +300,10 @@ function createMockApi() {
         const keyword = params.keyword.toLowerCase();
         items = items.filter((item) => `${item.title} ${item.last_message}`.toLowerCase().includes(keyword));
       }
-      return { items, total: items.length };
+      const total = items.length;
+      const pageSize = params?.page_size || 20;
+      const start = ((params?.page || 1) - 1) * pageSize;
+      return { items: items.slice(start, start + pageSize), total };
     },
     listConversationMessages: async (_token: string, conversationId: string) => ({
       items: [...(mockMessages[conversationId] || [])],
@@ -367,6 +370,7 @@ function createMockApi() {
   };
 }
 
-export const api = import.meta.env.DEV && import.meta.env.VITE_MOCK_API === "true"
+export const IS_MOCK_API = import.meta.env.DEV && import.meta.env.VITE_MOCK_API === "true";
+export const api = IS_MOCK_API
   ? createMockApi()
   : realApi;

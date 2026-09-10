@@ -15,33 +15,25 @@ const stepIcons: Record<string, ComponentType<{ className?: string; strokeWidth?
   generate: Sparkles,
 };
 
-const stepColors: Record<string, string> = {
-  intent: "border-blue-200 bg-blue-50",
-  memory: "border-cyan-200 bg-cyan-50",
-  tool: "border-amber-200 bg-amber-50",
-  reasoning: "border-emerald-200 bg-emerald-50",
-  generate: "border-sky-200 bg-sky-50",
-};
-
 export function ExecutionTrace({ trace, defaultExpanded = false }: ExecutionTraceProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
   const formatDuration = (ms: number) => ms < 1000 ? `${ms} 毫秒` : `${(ms / 1000).toFixed(2)} 秒`;
 
   return (
-    <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 shadow-sm">
+    <div className="mt-2 rounded-md border bg-background">
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
-        className="group flex w-full items-center justify-between rounded-t-lg px-4 py-2.5 text-left transition-colors hover:bg-slate-100"
+        className="group flex w-full items-center justify-between rounded-t-lg px-4 py-2.5 text-left transition-colors hover:bg-accent"
       >
-        <span className="flex items-center gap-2 text-sm font-medium text-slate-700">
-          <BrainCircuit className="h-4 w-4 text-blue-600" strokeWidth={1.8} />
+        <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+          <BrainCircuit className="h-4 w-4 text-primary" strokeWidth={1.8} />
           <span>执行轨迹</span>
-          <span className="text-xs font-normal text-slate-500">{trace.steps.length} 步骤 · {formatDuration(trace.total_time_ms)}</span>
+          <span className="text-xs font-normal text-muted-foreground">{trace.steps.length} 步骤 · {formatDuration(trace.total_time_ms)}</span>
         </span>
-        <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform group-hover:text-slate-600 ${expanded ? "rotate-180" : ""}`} strokeWidth={2} />
+          <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform group-hover:text-foreground ${expanded ? "rotate-180" : ""}`} strokeWidth={2} />
       </button>
 
       {expanded && (
@@ -51,17 +43,17 @@ export function ExecutionTrace({ trace, defaultExpanded = false }: ExecutionTrac
               const StepIcon = stepIcons[step.type] || Circle;
               return (
                 <div key={`${step.type}-${index}`} className="relative">
-                  {index < trace.steps.length - 1 && <div className="absolute left-[-18px] top-8 h-full w-px bg-slate-200" />}
-                  <div className="absolute left-[-27px] top-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-slate-200 bg-white text-slate-600 shadow-sm">
+                  {index < trace.steps.length - 1 && <div className="absolute left-[-18px] top-8 h-full w-px bg-border" />}
+                  <div className="absolute left-[-27px] top-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-border bg-card text-muted-foreground shadow-sm">
                     <StepIcon className="h-3.5 w-3.5" strokeWidth={1.8} />
                   </div>
-                  <div className={`rounded-lg border p-3 ${stepColors[step.type] || "border-slate-200 bg-white"}`}>
+                  <div className="rounded-md border bg-card p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-slate-900">{step.title}</div>
-                        <div className="mt-1 break-words text-sm text-slate-600">{step.content}</div>
+                        <div className="text-sm font-medium text-foreground">{step.title}</div>
+                        <div className="mt-1 break-words text-sm text-muted-foreground">{step.content}</div>
                       </div>
-                      <div className="shrink-0 whitespace-nowrap text-xs text-slate-500">{formatDuration(step.duration_ms)}</div>
+                      <div className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{formatDuration(step.duration_ms)}</div>
                     </div>
 
                     {step.data?.memories && Array.isArray(step.data.memories) && step.data.memories.length > 0 && (
@@ -69,10 +61,10 @@ export function ExecutionTrace({ trace, defaultExpanded = false }: ExecutionTrac
                         {step.data.memories.slice(0, 3).map((mem: any, memoryIndex: number) => {
                           const MemoryIcon = mem.type === "fact" ? FileText : mem.type === "preference" ? Star : MessageSquare;
                           return (
-                            <div key={memoryIndex} className="flex items-start gap-2 rounded border border-cyan-100 bg-white/80 p-2 text-xs">
-                              <MemoryIcon className="h-3.5 w-3.5 shrink-0 text-cyan-700" strokeWidth={1.8} />
-                              <span className="line-clamp-2 flex-1 leading-relaxed text-slate-700">{mem.content}</span>
-                              <span className="shrink-0 font-medium text-slate-500">{(mem.importance * 100).toFixed(0)}%</span>
+                            <div key={memoryIndex} className="flex items-start gap-2 rounded border border-primary/20 bg-card/80 p-2 text-xs">
+                              <MemoryIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+                              <span className="line-clamp-2 flex-1 leading-relaxed text-foreground/80">{mem.content}</span>
+                              <span className="shrink-0 font-medium text-muted-foreground">{(mem.importance * 100).toFixed(0)}%</span>
                             </div>
                           );
                         })}
@@ -94,8 +86,8 @@ export function ExecutionTrace({ trace, defaultExpanded = false }: ExecutionTrac
           </div>
 
           {trace.token_usage && (
-            <div className="rounded border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-              <div className="flex items-center justify-between">
+            <div className="rounded border bg-card px-3 py-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>词元使用：</span>
                 <span className="font-mono">
                   输入 {trace.token_usage.prompt_tokens} + 输出 {trace.token_usage.completion_tokens} = 总计 {trace.token_usage.total_tokens}

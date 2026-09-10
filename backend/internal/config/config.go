@@ -72,8 +72,8 @@ func Load() Config {
 		CORS: CORSConfig{
 			AllowedOrigins: splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "*")),
 		},
-		AdminToken:      getEnv("ADMIN_TOKEN", defaultAdminToken),
-		EncryptionKey:   getEnv("ENCRYPTION_KEY", defaultEncryptionKey),
+		AdminToken:    getEnv("ADMIN_TOKEN", defaultAdminToken),
+		EncryptionKey: getEnv("ENCRYPTION_KEY", defaultEncryptionKey),
 		Embedding: EmbeddingConfig{
 			Provider:   getEnv("EMBEDDING_PROVIDER", "jina"),
 			Model:      getEnv("EMBEDDING_MODEL", ""),
@@ -153,19 +153,16 @@ func getEmbeddingAPIKey() string {
 	return getEnv("EMBEDDING_API_KEY", "")
 }
 
-// Validate enforces production-only constraints. In development it is a no-op so
-// the project keeps running with the bundled defaults. In production it refuses
-// to start when ADMIN_TOKEN or ENCRYPTION_KEY are missing or still set to the
-// insecure development defaults, and when ENCRYPTION_KEY is not the required
-// 32-byte length.
+// Validate 校验生产环境的必要安全配置。管理员令牌允许使用演示值，
+// 但仍不能为空；加密密钥和 CORS 继续执行严格的生产环境校验。
 func (c Config) Validate() error {
 	if c.App.Environment != "production" {
 		return nil
 	}
 
 	var problems []string
-	if c.AdminToken == "" || c.AdminToken == defaultAdminToken {
-		problems = append(problems, "ADMIN_TOKEN must be set to a non-default value")
+	if c.AdminToken == "" {
+		problems = append(problems, "ADMIN_TOKEN must be set")
 	}
 	if c.EncryptionKey == "" || c.EncryptionKey == defaultEncryptionKey {
 		problems = append(problems, "ENCRYPTION_KEY must be set to a non-default 32-byte value")

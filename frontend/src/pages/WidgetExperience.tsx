@@ -80,18 +80,18 @@ export function WidgetExperience() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl">
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div className="mx-auto w-full max-w-[1080px]">
+      <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
         <div className="grid lg:grid-cols-[minmax(0,1.1fr)_minmax(300px,0.9fr)]">
           <div className="px-6 py-8 sm:px-8 sm:py-10">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-accent text-accent-foreground">
               <MessageCircle className="h-5 w-5" strokeWidth={1.8} />
             </div>
 
-            <h3 className="mt-6 text-2xl font-semibold tracking-tight text-slate-950">
+            <h3 className="mt-6 text-2xl font-semibold tracking-tight text-foreground">
               与真实 Widget 对话
             </h3>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-slate-600">
+            <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
               这里使用与网站接入相同的 Widget、SSE 和 Agent 链路。发送消息后，可以到会话页面查看完整执行轨迹。
             </p>
 
@@ -104,7 +104,7 @@ export function WidgetExperience() {
               >
                 {status === "loading" ? "正在加载" : status === "error" ? "加载失败" : "打开在线客服"}
               </Button>
-              <div className="flex items-center gap-2 text-sm text-slate-500" role="status">
+              <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                 {status === "ready" && <CheckCircle2 className="h-4 w-4 text-emerald-600" strokeWidth={1.8} />}
                 <span>
                   {status === "loading" && "正在连接真实组件"}
@@ -115,25 +115,25 @@ export function WidgetExperience() {
             </div>
           </div>
 
-          <aside className="border-t border-slate-200 bg-slate-50 px-6 py-8 sm:px-8 lg:border-l lg:border-t-0">
-            <h4 className="text-sm font-semibold text-slate-900">建议测试问题</h4>
-            <p className="mt-1 text-xs leading-5 text-slate-500">打开客服后，可以直接输入下面的问题。</p>
+          <aside className="border-t bg-muted/30 px-6 py-8 sm:px-8 lg:border-l lg:border-t-0">
+            <h4 className="text-sm font-semibold text-foreground">建议测试问题</h4>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">打开客服后，可以直接输入下面的问题。</p>
 
             <div className="mt-5 space-y-3">
               {suggestedQuestions.map(({ icon: Icon, title, question }) => (
-                <div key={title} className="rounded-lg border border-slate-200 bg-white p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <Icon className="h-3.5 w-3.5 text-blue-600" strokeWidth={1.8} />
+                <div key={title} className="rounded-lg border bg-card p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Icon className="h-3.5 w-3.5 text-primary" strokeWidth={1.8} />
                     <span>{title}</span>
                   </div>
-                  <p className="mt-2 text-sm leading-5 text-slate-600">{question}</p>
+                  <p className="mt-2 text-sm leading-5 text-muted-foreground">{question}</p>
                 </div>
               ))}
             </div>
           </aside>
         </div>
 
-        <div className="border-t border-slate-200 bg-slate-50/70 px-6 py-3 text-xs leading-5 text-slate-500 sm:px-8">
+        <div className="border-t bg-muted/20 px-6 py-3 text-xs leading-5 text-muted-foreground sm:px-8">
           消息会进入 Redis Stream，由 Worker 调用 Agent 生成回复，再通过 SSE 推送回 Widget。
         </div>
       </section>

@@ -24,12 +24,19 @@ func TestValidate_DevelopmentIsNoOp(t *testing.T) {
 	}
 }
 
-func TestValidate_ProductionRejectsDefaults(t *testing.T) {
+func TestValidate_ProductionRejectsDefaultEncryptionKey(t *testing.T) {
 	cfg := prodConfig()
-	cfg.AdminToken = defaultAdminToken
 	cfg.EncryptionKey = defaultEncryptionKey
 	if err := cfg.Validate(); err == nil {
-		t.Fatal("production with default secrets must error")
+		t.Fatal("production with default encryption key must error")
+	}
+}
+
+func TestValidate_ProductionAcceptsDemoAdminToken(t *testing.T) {
+	cfg := prodConfig()
+	cfg.AdminToken = defaultAdminToken
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("production with demo admin token and otherwise secure settings must pass: %v", err)
 	}
 }
 
@@ -67,7 +74,7 @@ func TestValidate_ProductionAcceptsConcreteOrigins(t *testing.T) {
 
 func TestValidate_ProductionRejectsMultipleProblems(t *testing.T) {
 	cfg := prodConfig()
-	cfg.AdminToken = defaultAdminToken
+	cfg.AdminToken = ""
 	cfg.CORS.AllowedOrigins = []string{"*"}
 	err := cfg.Validate()
 	if err == nil {
