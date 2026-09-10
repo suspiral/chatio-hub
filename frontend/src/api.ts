@@ -101,7 +101,7 @@ export function adminHeaders(token: string) {
   return { "X-Admin-Token": token };
 }
 
-export const api = {
+const realApi = {
   // 会话
   listConversations: (token: string, params?: { status?: string; keyword?: string; page?: number; page_size?: number }) => {
     const query = new URLSearchParams();
@@ -165,3 +165,208 @@ export const api = {
       headers: adminHeaders(token),
     }),
 };
+
+// 开发环境的本地数据层只用于页面预览，不会在生产构建中启用。
+const mockConversations: Conversation[] = [
+  {
+    id: "conv_demo_001",
+    visitor_id: "visitor_demo_001",
+    channel: "web_widget",
+    status: "open",
+    title: "Function Calling 接入咨询",
+    last_message: "Function Calling 应该如何定义参数？",
+    last_message_at: "2026-09-10T09:42:00+08:00",
+  },
+  {
+    id: "conv_demo_002",
+    visitor_id: "visitor_demo_002",
+    channel: "web_widget",
+    status: "open",
+    title: "知识库检索效果",
+    last_message: "如何提高中文问题的召回准确率？",
+    last_message_at: "2026-09-10T09:18:00+08:00",
+  },
+  {
+    id: "conv_demo_003",
+    visitor_id: "visitor_demo_003",
+    channel: "web_widget",
+    status: "closed",
+    title: "429 限流排查",
+    last_message: "已经按照 QPS 限制调整完成。",
+    last_message_at: "2026-09-09T16:26:00+08:00",
+  },
+  {
+    id: "conv_demo_004",
+    visitor_id: "visitor_demo_004",
+    channel: "web_widget",
+    status: "open",
+    title: "模型调用失败",
+    last_message: "请求返回 401，应该从哪里检查？",
+    last_message_at: "2026-09-09T11:05:00+08:00",
+  },
+];
+
+const mockMessages: Record<string, Message[]> = {
+  conv_demo_001: [
+    {
+      id: "msg_demo_001_visitor",
+      conversation_id: "conv_demo_001",
+      sender_type: "visitor",
+      content: "Function Calling 应该如何定义参数？",
+      status: "sent",
+      created_at: "2026-09-10T09:40:00+08:00",
+    },
+    {
+      id: "msg_demo_001_assistant",
+      conversation_id: "conv_demo_001",
+      sender_type: "assistant",
+      content: "可以通过 JSON Schema 定义函数名称、描述和参数。模型会在需要时生成结构化调用参数。",
+      status: "sent",
+      created_at: "2026-09-10T09:42:00+08:00",
+    },
+  ],
+  conv_demo_002: [
+    {
+      id: "msg_demo_002_visitor",
+      conversation_id: "conv_demo_002",
+      sender_type: "visitor",
+      content: "如何提高中文问题的召回准确率？",
+      status: "sent",
+      created_at: "2026-09-10T09:16:00+08:00",
+    },
+    {
+      id: "msg_demo_002_assistant",
+      conversation_id: "conv_demo_002",
+      sender_type: "assistant",
+      content: "当前系统会同时进行向量召回和中文关键词召回，再通过 RRF 融合结果。",
+      status: "sent",
+      created_at: "2026-09-10T09:18:00+08:00",
+    },
+  ],
+};
+
+const mockDocuments: Document[] = [
+  {
+    id: "doc_demo_001",
+    title: "Function Calling（函数调用）",
+    source_type: "volcengine_ark",
+    source_url: "https://www.volcengine.com/docs/82379/1262342?lang=zh",
+    status: "indexed",
+    chunk_count: 18,
+    created_at: "2026-09-01T10:00:00+08:00",
+    updated_at: "2026-09-01T10:12:00+08:00",
+  },
+  {
+    id: "doc_demo_002",
+    title: "文档知识问答核心流程",
+    source_type: "volcengine_ark",
+    source_url: "https://www.volcengine.com/docs/82379/1261883?lang=zh",
+    status: "indexed",
+    chunk_count: 26,
+    created_at: "2026-09-01T10:00:00+08:00",
+    updated_at: "2026-09-01T10:16:00+08:00",
+  },
+  {
+    id: "doc_demo_003",
+    title: "限流与稳定性说明",
+    source_type: "volcengine_ark",
+    source_url: "https://www.volcengine.com/docs/82379/1510762?lang=zh",
+    status: "indexed",
+    chunk_count: 11,
+    created_at: "2026-09-01T10:00:00+08:00",
+    updated_at: "2026-09-01T10:08:00+08:00",
+  },
+];
+
+const mockChunks: Record<string, KnowledgeChunk[]> = {
+  doc_demo_001: [
+    { id: "chunk_demo_001_0", document_id: "doc_demo_001", content: "Function Calling 允许模型根据函数描述生成结构化调用参数。", chunk_index: 0, token_count: 34, created_at: "2026-09-01T10:01:00+08:00" },
+    { id: "chunk_demo_001_1", document_id: "doc_demo_001", content: "函数参数需要符合 JSON Schema，并在工具执行后将结果回传给模型。", chunk_index: 1, token_count: 38, created_at: "2026-09-01T10:01:00+08:00" },
+  ],
+  doc_demo_002: [
+    { id: "chunk_demo_002_0", document_id: "doc_demo_002", content: "知识库问答通常包括文档解析、切片、向量化、召回和生成几个阶段。", chunk_index: 0, token_count: 39, created_at: "2026-09-01T10:01:00+08:00" },
+  ],
+  doc_demo_003: [
+    { id: "chunk_demo_003_0", document_id: "doc_demo_003", content: "当请求超过 QPS、RPM 或 TPM 限制时，服务可能返回 429。", chunk_index: 0, token_count: 31, created_at: "2026-09-01T10:01:00+08:00" },
+  ],
+};
+
+function createMockApi() {
+  return {
+    listConversations: async (_token: string, params?: { status?: string; keyword?: string; page?: number; page_size?: number }) => {
+      let items = [...mockConversations];
+      if (params?.status) items = items.filter((item) => item.status === params.status);
+      if (params?.keyword) {
+        const keyword = params.keyword.toLowerCase();
+        items = items.filter((item) => `${item.title} ${item.last_message}`.toLowerCase().includes(keyword));
+      }
+      return { items, total: items.length };
+    },
+    listConversationMessages: async (_token: string, conversationId: string) => ({
+      items: [...(mockMessages[conversationId] || [])],
+      has_more: false,
+      next_cursor: "",
+    }),
+    updateConversationStatus: async (_token: string, conversationId: string, status: string) => {
+      const conversation = mockConversations.find((item) => item.id === conversationId);
+      if (!conversation) throw new ApiError("找不到会话", 404);
+      conversation.status = status;
+      return { ...conversation };
+    },
+    acceptHandoff: async () => ({ accepted: true }),
+    sendMessage: async (_token: string, conversationId: string, content: string) => {
+      const message: Message = {
+        id: `msg_demo_${Date.now()}`,
+        conversation_id: conversationId,
+        sender_type: "admin",
+        content,
+        status: "sent",
+        created_at: new Date().toISOString(),
+      };
+      mockMessages[conversationId] = [...(mockMessages[conversationId] || []), message];
+      return message;
+    },
+    listDocuments: async () => ({ items: [...mockDocuments] }),
+    createDocument: async (_token: string, payload: { title: string; content: string; source_type?: string; source_url?: string }) => {
+      const document: Document = {
+        id: `doc_demo_${Date.now()}`,
+        title: payload.title,
+        content: payload.content,
+        source_type: payload.source_type || "manual",
+        source_url: payload.source_url,
+        status: "indexed",
+        chunk_count: 1,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      mockDocuments.unshift(document);
+      mockChunks[document.id] = [{
+        id: `chunk_${document.id}`,
+        document_id: document.id,
+        content: payload.content.slice(0, 120),
+        chunk_index: 0,
+        token_count: payload.content.length,
+        created_at: document.created_at,
+      }];
+      return { ...document };
+    },
+    deleteDocument: async (_token: string, documentId: string) => {
+      const index = mockDocuments.findIndex((item) => item.id === documentId);
+      if (index >= 0) mockDocuments.splice(index, 1);
+      delete mockChunks[documentId];
+      return { deleted: index >= 0 };
+    },
+    reindexDocument: async (_token: string, documentId: string) => {
+      const document = mockDocuments.find((item) => item.id === documentId);
+      if (!document) throw new ApiError("找不到文档", 404);
+      document.status = "indexed";
+      document.updated_at = new Date().toISOString();
+      return { ...document };
+    },
+    listChunks: async (_token: string, documentId: string) => ({ items: [...(mockChunks[documentId] || [])] }),
+  };
+}
+
+export const api = import.meta.env.DEV && import.meta.env.VITE_MOCK_API === "true"
+  ? createMockApi()
+  : realApi;

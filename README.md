@@ -254,6 +254,15 @@ pnpm install
 pnpm run dev
 ```
 
+只做前端页面开发、暂时不启动后端时，可以开启本地 Mock 数据：
+
+```powershell
+$env:VITE_MOCK_API="true"
+pnpm run dev
+```
+
+Mock 模式只在 Vite 开发环境生效，生产构建仍会请求真实后端接口。
+
 ## 测试
 
 后端测试：
