@@ -185,7 +185,7 @@ Unit and build checks:
 
 ```bash
 cd backend && go test ./...
-cd frontend && npm run build
+cd frontend && pnpm run build
 ```
 
 With Docker services running:

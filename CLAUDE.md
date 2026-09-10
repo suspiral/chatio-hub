@@ -68,7 +68,7 @@ staticcheck ./...
 
 ```bash
 cd frontend
-npm run build
+pnpm run build
 ```
 
 完整链路：

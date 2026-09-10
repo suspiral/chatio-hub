@@ -1,10 +1,11 @@
 FROM node:22-alpine AS builder
 
 WORKDIR /app
-COPY frontend/package*.json ./
-RUN npm install
+RUN corepack enable
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
-RUN npm run build
+RUN pnpm run build
 
 FROM nginx:1.27-alpine
 RUN apk add --no-cache tzdata

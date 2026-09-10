@@ -250,8 +250,8 @@ go run ./cmd/worker
 
 ```bash
 cd frontend
-npm install
-npm run dev
+pnpm install
+pnpm run dev
 ```
 
 ## 测试
@@ -267,7 +267,7 @@ go test ./...
 
 ```bash
 cd frontend
-npm run build
+pnpm run build
 ```
 
 Docker 服务状态与日志：
