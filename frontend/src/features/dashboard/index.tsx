@@ -9,6 +9,7 @@ import {
   MessagesSquare,
   RefreshCw,
 } from 'lucide-react'
+import { useSession } from '@/lib/session'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -39,8 +40,13 @@ const duration = (value: number | null) =>
 
 export function Dashboard() {
   const [days, setDays] = useState<DashboardRange>(7)
-  const query = useQuery(dashboardQueryOptions(days))
-  const data = query.data?.source === 'demo' ? query.data.data : undefined
+  const preview = useSession() === 'preview'
+  const query = useQuery(dashboardQueryOptions(days, preview))
+  const data =
+    query.data && query.data.source !== 'unconfigured'
+      ? query.data.data
+      : undefined
+  const demo = query.data?.source === 'demo'
   const summary = data?.summary
   const completed = summary
     ? summary.repliesSucceeded + summary.repliesFailed
@@ -66,10 +72,10 @@ export function Dashboard() {
             : '暂无数据',
           description: completed
             ? number(completed) +
-              ' 次已结束任务 · ' +
+              ' 条已落库回复 · ' +
               number(summary.repliesFailed) +
               ' 次失败'
-            : '暂无已结束的回复任务',
+            : '暂无已落库的回复记录',
           icon: CheckCheck,
         },
         {
@@ -124,8 +130,14 @@ export function Dashboard() {
         {data && (
           <div className='flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground'>
             <div className='flex items-center gap-2'>
-              <Badge variant='secondary'>演示数据</Badge>
-              <span>以下为开发样本，不代表线上运行情况。</span>
+              <Badge variant='secondary'>
+                {demo ? '演示数据' : '真实数据'}
+              </Badge>
+              <span>
+                {demo
+                  ? '以下为开发样本，不代表线上运行情况。'
+                  : '来自当前后端；刷新后更新统计。'}
+              </span>
             </div>
             <span>
               北京时间 · 更新于{' '}
@@ -167,9 +179,9 @@ export function Dashboard() {
         {query.data?.source === 'unconfigured' && (
           <Card>
             <CardHeader>
-              <CardTitle>统计接口尚未接入</CardTitle>
+              <CardTitle>开发预览数据已关闭</CardTitle>
               <CardDescription>
-                当前不显示演示指标。接入后端统计接口后，这里会展示真实运行数据。
+                登录并连接后端后，可查看真实统计数据。
               </CardDescription>
             </CardHeader>
             <CardContent className='text-sm text-muted-foreground'>
@@ -216,10 +228,12 @@ export function Dashboard() {
                 <CardHeader>
                   <div className='flex items-center justify-between gap-2'>
                     <CardTitle>待人工接管</CardTitle>
-                    <Badge variant='secondary'>{data.pending.length} 个</Badge>
+                    <Badge variant='secondary'>
+                      展示 {data.pending.length} 个
+                    </Badge>
                   </div>
                   <CardDescription>
-                    当前待处理会话，按等待时长排列。
+                    展示等待最久的 3 个会话，不代表待接管总数。
                   </CardDescription>
                 </CardHeader>
                 <CardContent className='space-y-5'>
@@ -233,7 +247,8 @@ export function Dashboard() {
                           <div className='flex flex-wrap items-center justify-between gap-1'>
                             <p className='text-sm font-medium'>{item.title}</p>
                             <span className='text-xs whitespace-nowrap text-muted-foreground'>
-                              {item.waitingMinutes} 分钟
+                              {Math.max(0, Math.floor(item.waitingMinutes))}{' '}
+                              分钟
                             </span>
                           </div>
                           <p className='mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground'>
@@ -248,7 +263,12 @@ export function Dashboard() {
                     </p>
                   )}
                   <p className='border-t pt-4 text-xs leading-5 text-muted-foreground'>
-                    以上为演示会话，不对应真实记录。实际对话请前往会话中心。
+                    {demo
+                      ? '以上为演示会话，不对应真实记录。'
+                      : '请前往会话中心进行接管。'}
+                    <Link to='/conversations' className='ml-2 underline'>
+                      打开会话中心
+                    </Link>
                   </p>
                 </CardContent>
               </Card>
@@ -320,7 +340,9 @@ export function Dashboard() {
                     </div>
                   </dl>
                   <p className='mt-5 border-t pt-4 text-xs leading-5 text-muted-foreground'>
-                    起点为服务端接收访客消息，包含排队和工具处理；不等同于模型调用耗时。成功率只统计已结束的回复任务，重试不重复计数。
+                    耗时尚未采集时显示“暂无数据”，不以模型执行耗时替代。成功率按所选时间内落库的
+                    AI 回复统计：sent 为成功，failed
+                    为失败；未落库的任务不计入。
                   </p>
                 </CardContent>
               </Card>

@@ -11,6 +11,10 @@ import (
 // GetDashboardStats 获取仪表盘统计数据
 func (r *Repository) GetDashboardStats(ctx context.Context, days int) (*model.DashboardStats, error) {
 	now := time.Now()
+	start, end, err := dashboardWindow(now, days)
+	if err != nil {
+		return nil, err
+	}
 	stats := &model.DashboardStats{
 		GeneratedAt: now.Format(time.RFC3339),
 		Timezone:    "Asia/Shanghai",
@@ -22,7 +26,7 @@ func (r *Repository) GetDashboardStats(ctx context.Context, days int) (*model.Da
 	}
 
 	// 1. 获取每日趋势数据
-	trend, err := r.getDailyTrend(ctx, days)
+	trend, err := r.getDailyTrend(ctx, days, start, end)
 	if err != nil {
 		return nil, fmt.Errorf("get daily trend: %w", err)
 	}
@@ -35,7 +39,7 @@ func (r *Repository) GetDashboardStats(ctx context.Context, days int) (*model.Da
 	}
 
 	// 2. 获取 AI 回复统计
-	succeeded, failed, err := r.getReplyStats(ctx, days)
+	succeeded, failed, err := r.getReplyStats(ctx, start, end)
 	if err != nil {
 		return nil, fmt.Errorf("get reply stats: %w", err)
 	}
@@ -60,9 +64,7 @@ func (r *Repository) GetDashboardStats(ctx context.Context, days int) (*model.Da
 }
 
 // getDailyTrend 获取每日会话和消息趋势
-func (r *Repository) getDailyTrend(ctx context.Context, days int) ([]model.DailyTrend, error) {
-	endDate := time.Now().In(time.FixedZone("CST", 8*3600))
-	startDate := endDate.AddDate(0, 0, -days+1)
+func (r *Repository) getDailyTrend(ctx context.Context, days int, startDate, endDate time.Time) ([]model.DailyTrend, error) {
 
 	// 查询会话数据
 	conversationQuery := `
@@ -70,10 +72,10 @@ func (r *Repository) getDailyTrend(ctx context.Context, days int) ([]model.Daily
 			DATE(created_at AT TIME ZONE 'Asia/Shanghai') AS date,
 			COUNT(*) AS count
 		FROM conversations
-		WHERE created_at >= $1 AND deleted_at IS NULL
+		WHERE created_at >= $1 AND created_at < $2 AND deleted_at IS NULL
 		GROUP BY DATE(created_at AT TIME ZONE 'Asia/Shanghai')
 	`
-	conversationRows, err := r.db.Query(ctx, conversationQuery, startDate)
+	conversationRows, err := r.db.Query(ctx, conversationQuery, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("query conversations: %w", err)
 	}
@@ -88,6 +90,9 @@ func (r *Repository) getDailyTrend(ctx context.Context, days int) ([]model.Daily
 		}
 		conversationMap[date.Format("2006-01-02")] = count
 	}
+	if err := conversationRows.Err(); err != nil {
+		return nil, fmt.Errorf("读取会话趋势失败: %w", err)
+	}
 
 	// 查询访客消息数据
 	messageQuery := `
@@ -95,10 +100,10 @@ func (r *Repository) getDailyTrend(ctx context.Context, days int) ([]model.Daily
 			DATE(created_at AT TIME ZONE 'Asia/Shanghai') AS date,
 			COUNT(*) AS count
 		FROM messages
-		WHERE sender_type = 'visitor' AND created_at >= $1 AND deleted_at IS NULL
+		WHERE sender_type = 'visitor' AND created_at >= $1 AND created_at < $2 AND deleted_at IS NULL
 		GROUP BY DATE(created_at AT TIME ZONE 'Asia/Shanghai')
 	`
-	messageRows, err := r.db.Query(ctx, messageQuery, startDate)
+	messageRows, err := r.db.Query(ctx, messageQuery, startDate, endDate)
 	if err != nil {
 		return nil, fmt.Errorf("query messages: %w", err)
 	}
@@ -112,6 +117,9 @@ func (r *Repository) getDailyTrend(ctx context.Context, days int) ([]model.Daily
 			return nil, fmt.Errorf("scan message row: %w", err)
 		}
 		messageMap[date.Format("2006-01-02")] = count
+	}
+	if err := messageRows.Err(); err != nil {
+		return nil, fmt.Errorf("读取消息趋势失败: %w", err)
 	}
 
 	// 生成完整趋势（填充缺失日期为 0）
@@ -130,15 +138,14 @@ func (r *Repository) getDailyTrend(ctx context.Context, days int) ([]model.Daily
 }
 
 // getReplyStats 获取 AI 回复成功/失败统计
-func (r *Repository) getReplyStats(ctx context.Context, days int) (succeeded int, failed int, err error) {
-	startDate := time.Now().In(time.FixedZone("CST", 8*3600)).AddDate(0, 0, -days+1)
+func (r *Repository) getReplyStats(ctx context.Context, startDate, endDate time.Time) (succeeded int, failed int, err error) {
 	query := `
 		SELECT status, COUNT(*) AS count
 		FROM messages
-		WHERE sender_type = 'assistant' AND created_at >= $1 AND deleted_at IS NULL
+		WHERE sender_type = 'assistant' AND created_at >= $1 AND created_at < $2 AND deleted_at IS NULL
 		GROUP BY status
 	`
-	rows, err := r.db.Query(ctx, query, startDate)
+	rows, err := r.db.Query(ctx, query, startDate, endDate)
 	if err != nil {
 		return 0, 0, fmt.Errorf("query reply stats: %w", err)
 	}
@@ -157,17 +164,17 @@ func (r *Repository) getReplyStats(ctx context.Context, days int) (succeeded int
 		}
 	}
 
-	return succeeded, failed, nil
+	return succeeded, failed, rows.Err()
 }
 
 // getPendingHandoffs 获取待接管会话（前 3 个）
 func (r *Repository) getPendingHandoffs(ctx context.Context) ([]model.PendingHandoff, error) {
 	query := `
 		SELECT id, title, COALESCE(handoff_reason, '') AS preview,
-			EXTRACT(EPOCH FROM (NOW() - handoff_requested_at)) / 60 AS waiting_minutes
+			GREATEST(0, EXTRACT(EPOCH FROM (NOW() - handoff_requested_at)) / 60)::double precision AS waiting_minutes
 		FROM conversations
 		WHERE status = $1 AND handoff_requested_at IS NOT NULL AND deleted_at IS NULL
-		ORDER BY handoff_requested_at ASC
+		ORDER BY handoff_requested_at ASC, id ASC
 		LIMIT 3
 	`
 	rows, err := r.db.Query(ctx, query, model.ConversationStatusNeedsHuman)
@@ -189,15 +196,14 @@ func (r *Repository) getPendingHandoffs(ctx context.Context) ([]model.PendingHan
 		pending = []model.PendingHandoff{}
 	}
 
-	return pending, nil
+	return pending, rows.Err()
 }
 
 // getKnowledgeStats 获取知识库状态统计
 func (r *Repository) getKnowledgeStats(ctx context.Context) (*model.KnowledgeStats, error) {
 	query := `
 		SELECT status, COUNT(*) AS count
-		FROM knowledge_documents
-		WHERE deleted_at IS NULL
+		FROM documents
 		GROUP BY status
 	`
 	rows, err := r.db.Query(ctx, query)
@@ -224,5 +230,16 @@ func (r *Repository) getKnowledgeStats(ctx context.Context) (*model.KnowledgeSta
 		}
 	}
 
-	return stats, nil
+	return stats, rows.Err()
+}
+
+// dashboardWindow 按北京时间自然日取起点，所有区间统计共享同一截止时刻。
+// 使用固定 UTC+8，不依赖容器是否安装系统时区数据库。
+func dashboardWindow(now time.Time, days int) (time.Time, time.Time, error) {
+	if days != 7 && days != 30 {
+		return time.Time{}, time.Time{}, fmt.Errorf("统计范围只能为 7 或 30 天")
+	}
+	end := now.In(time.FixedZone("Asia/Shanghai", 8*3600))
+	start := time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, end.Location()).AddDate(0, 0, 1-days)
+	return start, end, nil
 }

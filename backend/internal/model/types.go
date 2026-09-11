@@ -107,20 +107,32 @@ type Document struct {
 
 // KnowledgeChunk is a chunk of a Document
 type KnowledgeChunk struct {
-	ID         string    `json:"id"`
-	DocumentID string    `json:"document_id"`
-	Content    string    `json:"content"`
-	ChunkIndex int       `json:"chunk_index"`
-	TokenCount int       `json:"token_count"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	DocumentID  string    `json:"document_id"`
+	Content     string    `json:"content"`
+	ChunkIndex  int       `json:"chunk_index"`
+	TokenCount  int       `json:"token_count"`
+	CreatedAt   time.Time `json:"created_at"`
+	HeadingPath []string  `json:"heading_path,omitempty"`
 }
 
 type WidgetAppearance struct {
-	WelcomeMessage string `json:"welcome_message"`
-	Placeholder    string `json:"placeholder"`
-	Avatar         string `json:"avatar"`
-	BotName        string `json:"bot_name"`
-	ThemeMode      string `json:"theme_mode"`
+	WelcomeMessage  string  `json:"welcome_message"`
+	Placeholder     string  `json:"placeholder"`
+	Avatar          string  `json:"avatar"`
+	BotName         string  `json:"bot_name"`
+	ThemeMode       string  `json:"theme_mode"`
+	LauncherType    string  `json:"launcher_type"`
+	PanelLayout     string  `json:"panel_layout"`
+	Size            int     `json:"size"`
+	Position        string  `json:"position"`
+	BackgroundStyle string  `json:"background_style"`
+	EnableRotation  bool    `json:"enable_rotation"`
+	RotationSpeed   float64 `json:"rotation_speed"`
+	RotationText    string  `json:"rotation_text"`
+	IconType        string  `json:"icon_type"`    // "text" | "preset"
+	IconContent     string  `json:"icon_content"` // text mark or preset icon key
+	PrimaryColor    string  `json:"primary_color"`
 }
 
 type WidgetSettings struct {
@@ -136,6 +148,7 @@ type WidgetSettings struct {
 	Appearance     *WidgetAppearance `json:"appearance,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
 	UpdatedAt      time.Time         `json:"updated_at"`
+	WelcomeMessage string            `json:"welcome_message"`
 }
 
 type HandoffEvent struct {
@@ -209,4 +222,15 @@ type KnowledgeStats struct {
 	Indexed  int `json:"indexed"`
 	Indexing int `json:"indexing"`
 	Failed   int `json:"failed"`
+}
+
+// SearchResult 保留原有知识检索返回契约。
+type SearchResult struct {
+	DocumentID    string   `json:"document_id"`
+	DocumentTitle string   `json:"document_title"`
+	HeadingPath   []string `json:"heading_path,omitempty"`
+	ChunkIndex    int      `json:"chunk_index"`
+	Content       string   `json:"content"`
+	Score         float64  `json:"score"`  // normalized 0-1, higher is better
+	Source        string   `json:"source"` // vector | keyword | hybrid
 }

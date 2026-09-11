@@ -29,5 +29,6 @@ export interface DashboardData {
 }
 
 export type DashboardResponse =
+  | { source: 'live'; data: DashboardData }
   | { source: 'demo'; data: DashboardData }
   | { source: 'unconfigured' }
