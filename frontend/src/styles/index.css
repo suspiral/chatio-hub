@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* 字体随应用发布，避免 Google Fonts 网络不可达导致加载失败。 */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/manrope';
 @import 'tw-animate-css';
 @import './theme.css';
 
@@ -14,6 +17,7 @@
     @apply overflow-x-hidden;
   }
   body {
+    font-family: var(--font-inter);
     @apply min-h-svh w-full bg-background text-foreground has-[div[data-variant='inset']]:bg-sidebar;
   }
 
