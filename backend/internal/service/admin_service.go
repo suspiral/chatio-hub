@@ -230,3 +230,8 @@ func (s *AdminService) SearchKnowledge(ctx context.Context, query string, topK i
 
 	return results, nil
 }
+
+// GetDashboardStats 获取仪表盘统计数据
+func (s *AdminService) GetDashboardStats(ctx context.Context, days int) (*model.DashboardStats, error) {
+	return s.repos.GetDashboardStats(ctx, days)
+}

@@ -144,6 +144,8 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			admin.POST("/ai-provider-settings/test", adminHandler.TestAIProvider)
 			admin.DELETE("/ai-provider-settings/:id", adminHandler.DeleteAIProviderSettings)
 
+			admin.GET("/stats", adminHandler.GetStats)
+
 			// 知识库：将文档拆分为块用于 RAG 检索
 			admin.GET("/knowledge/documents", knowledgeHandler.ListDocuments)
 			admin.POST("/knowledge/documents", knowledgeHandler.CreateDocument)

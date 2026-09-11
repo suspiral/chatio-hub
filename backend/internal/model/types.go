@@ -98,61 +98,35 @@ type Document struct {
 	SourceType string    `json:"source_type"` // manual | upload | api
 	SourceURL  string    `json:"source_url,omitempty"`
 	Content    string    `json:"content,omitempty"`
-	Status     string    `json:"status"` // indexing | indexed | failed
+	Status     string    `json:"status"` // pending | indexing | indexed | failed
 	ChunkCount int       `json:"chunk_count"`
 	Error      string    `json:"error,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-// KnowledgeChunk is one retrievable slice of a Document. The embedding vector
-// is not exposed over JSON; callers retrieve chunks via SearchResult which
-// carries provenance (which document, which slice) for citation.
+// KnowledgeChunk is a chunk of a Document
 type KnowledgeChunk struct {
-	ID          string    `json:"id"`
-	DocumentID  string    `json:"document_id"`
-	Content     string    `json:"content"`
-	HeadingPath []string  `json:"heading_path,omitempty"`
-	ChunkIndex  int       `json:"chunk_index"`
-	TokenCount  int       `json:"token_count"`
-	CreatedAt   time.Time `json:"created_at"`
-}
-
-// SearchResult is one hit from knowledge retrieval. It carries enough
-// provenance for the agent to cite the source document and slice in its reply.
-type SearchResult struct {
-	DocumentID    string   `json:"document_id"`
-	DocumentTitle string   `json:"document_title"`
-	HeadingPath   []string `json:"heading_path,omitempty"`
-	ChunkIndex    int      `json:"chunk_index"`
-	Content       string   `json:"content"`
-	Score         float64  `json:"score"`  // normalized 0-1, higher is better
-	Source        string   `json:"source"` // vector | keyword | hybrid
+	ID         string    `json:"id"`
+	DocumentID string    `json:"document_id"`
+	Content    string    `json:"content"`
+	ChunkIndex int       `json:"chunk_index"`
+	TokenCount int       `json:"token_count"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type WidgetAppearance struct {
-	LauncherType string `json:"launcher_type"`
-	// PanelLayout controls how the chat surface opens: popup (default floating
-	// panel), sidebar (docked right/left full height), fullscreen (mobile-style
-	// full viewport). Decoupled from LauncherType so a sidebar can be triggered
-	// by any launcher shape.
-	PanelLayout     string  `json:"panel_layout"`
-	Size            int     `json:"size"`
-	Position        string  `json:"position"`
-	BackgroundStyle string  `json:"background_style"`
-	EnableRotation  bool    `json:"enable_rotation"`
-	RotationSpeed   float64 `json:"rotation_speed"`
-	RotationText    string  `json:"rotation_text"`
-	IconType        string  `json:"icon_type"`    // "text" | "preset"
-	IconContent     string  `json:"icon_content"` // text mark or preset icon key
-	PrimaryColor    string  `json:"primary_color"`
+	WelcomeMessage string `json:"welcome_message"`
+	Placeholder    string `json:"placeholder"`
+	Avatar         string `json:"avatar"`
+	BotName        string `json:"bot_name"`
+	ThemeMode      string `json:"theme_mode"`
 }
 
 type WidgetSettings struct {
 	ID             string            `json:"id"`
 	SiteKey        string            `json:"site_key"`
 	SiteName       string            `json:"site_name"`
-	WelcomeMessage string            `json:"welcome_message"`
 	PrimaryColor   string            `json:"primary_color"`
 	Position       string            `json:"position"`
 	LauncherStyle  string            `json:"launcher_style"`
@@ -191,4 +165,48 @@ type AIProviderSettings struct {
 	IsDefault       bool              `json:"is_default"`
 	CreatedAt       time.Time         `json:"created_at"`
 	UpdatedAt       time.Time         `json:"updated_at"`
+}
+
+// DashboardStats 仪表盘统计数据
+type DashboardStats struct {
+	GeneratedAt string           `json:"generatedAt"`
+	Timezone    string           `json:"timezone"`
+	Days        int              `json:"days"`
+	Summary     DashboardSummary `json:"summary"`
+	Trend       []DailyTrend     `json:"trend"`
+	Pending     []PendingHandoff `json:"pending"`
+	Knowledge   KnowledgeStats   `json:"knowledge"`
+}
+
+// DashboardSummary 汇总指标
+type DashboardSummary struct {
+	Conversations      int  `json:"conversations"`
+	VisitorMessages    int  `json:"visitorMessages"`
+	RepliesSucceeded   int  `json:"repliesSucceeded"`
+	RepliesFailed      int  `json:"repliesFailed"`
+	FirstTokenMedianMs *int `json:"firstTokenMedianMs"`
+	CompletionMedianMs *int `json:"completionMedianMs"`
+}
+
+// DailyTrend 每日趋势
+type DailyTrend struct {
+	Date            string `json:"date"`
+	Conversations   int    `json:"conversations"`
+	VisitorMessages int    `json:"visitorMessages"`
+}
+
+// PendingHandoff 待接管会话
+type PendingHandoff struct {
+	ID             string  `json:"id"`
+	Title          string  `json:"title"`
+	Preview        string  `json:"preview"`
+	WaitingMinutes float64 `json:"waitingMinutes"`
+}
+
+// KnowledgeStats 知识库状态统计
+type KnowledgeStats struct {
+	Total    int `json:"total"`
+	Indexed  int `json:"indexed"`
+	Indexing int `json:"indexing"`
+	Failed   int `json:"failed"`
 }

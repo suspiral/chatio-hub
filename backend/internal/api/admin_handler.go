@@ -359,6 +359,23 @@ func (h *AdminHandler) SearchKnowledge(c *gin.Context) {
 	})
 }
 
+// GetStats 获取仪表盘统计数据
+func (h *AdminHandler) GetStats(c *gin.Context) {
+	daysStr := c.DefaultQuery("days", "7")
+	days, err := strconv.Atoi(daysStr)
+	if err != nil || (days != 7 && days != 30) {
+		days = 7
+	}
+
+	stats, err := h.admin.GetDashboardStats(c.Request.Context(), days)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	respondOK(c, stats)
+}
+
 func pagination(c *gin.Context) (int, int) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
