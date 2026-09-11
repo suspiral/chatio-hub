@@ -248,7 +248,7 @@ export function Dashboard() {
                     </p>
                   )}
                   <p className='border-t pt-4 text-xs leading-5 text-muted-foreground'>
-                    以上为演示会话。接入会话中心后，可从这里直接进入处理。
+                    以上为演示会话，不对应真实记录。实际对话请前往会话中心。
                   </p>
                 </CardContent>
               </Card>
@@ -288,7 +288,7 @@ export function Dashboard() {
                       className='h-auto p-0 text-sm'
                       asChild
                     >
-                      <Link to='/knowledge'>知识库接入进度 →</Link>
+                      <Link to='/knowledge'>管理知识库 →</Link>
                     </Button>
                   </div>
                 </CardContent>
