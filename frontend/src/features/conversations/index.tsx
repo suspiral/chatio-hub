@@ -5,7 +5,13 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ArrowLeft, MessageSquare, RefreshCw, Send } from 'lucide-react'
+import {
+  ArrowLeft,
+  MessageSquare,
+  RefreshCw,
+  Send,
+  UserRound,
+} from 'lucide-react'
 import {
   api,
   type Conversation,
@@ -164,7 +170,13 @@ function ConversationWorkspace() {
                 )}
               >
                 <Avatar className='size-9'>
-                  <AvatarFallback>访客</AvatarFallback>
+                  <AvatarFallback>
+                    <UserRound
+                      className='size-5 text-muted-foreground'
+                      aria-hidden='true'
+                    />
+                    <span className='sr-only'>访客头像</span>
+                  </AvatarFallback>
                 </Avatar>
                 <div className='min-w-0 flex-1'>
                   <div className='flex items-center gap-2'>
@@ -328,7 +340,13 @@ function ConversationThread({
           <ArrowLeft />
         </Button>
         <Avatar>
-          <AvatarFallback>访客</AvatarFallback>
+          <AvatarFallback>
+            <UserRound
+              className='size-5 text-muted-foreground'
+              aria-hidden='true'
+            />
+            <span className='sr-only'>访客头像</span>
+          </AvatarFallback>
         </Avatar>
         <div className='min-w-0 flex-1'>
           <h2 className='truncate text-sm font-semibold'>
