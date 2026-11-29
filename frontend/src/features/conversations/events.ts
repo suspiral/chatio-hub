@@ -1,16 +1,31 @@
 import { type Message, type Trace } from '@/lib/api'
 
+export type StreamStep = {
+  step_id: string
+  tool_name?: string
+  title: string
+  status: 'running' | 'success' | 'failed' | 'skipped' | string
+  summary?: string
+  duration_ms?: number
+}
+
 export type ConversationEvent = {
   type: string
   conversation_id: string
   stream_id?: string
   sequence?: number
   delta?: string
+  step?: StreamStep
   message?: Message
   reasoning_trace?: Trace
   error_code?: string
 }
-export type Draft = { content: string; sequence: number; failed?: boolean }
+export type Draft = {
+  content: string
+  sequence: number
+  failed?: boolean
+  steps?: StreamStep[]
+}
 export function updateDrafts(
   previous: Record<string, Draft>,
   event: ConversationEvent
@@ -23,7 +38,7 @@ export function updateDrafts(
     return next
   }
   const current = previous[id] ?? { content: '', sequence: -1 }
-  // 只有 delta 带有有效序号；后端的 reset / failed 序号固定为 0。
+  // 只有 delta 带有有效序号；后端的 reset / failed / step 序号固定为 0。
   if (
     event.type === 'message.delta' &&
     event.sequence !== undefined &&
@@ -35,7 +50,31 @@ export function updateDrafts(
     return next
   }
   if (event.type === 'message.started')
-    return { ...next, [id]: { content: '', sequence: event.sequence ?? 0 } }
+    return {
+      ...next,
+      [id]: {
+        ...current,
+        content: current.content || '',
+        sequence: Math.max(current.sequence, event.sequence ?? 0),
+      },
+    }
+  if (event.type === 'message.step' && event.step) {
+    const existing = current.steps ?? []
+    const index = existing.findIndex(
+      (item) => item.step_id === event.step?.step_id
+    )
+    const steps =
+      index >= 0
+        ? existing.map((item, i) => (i === index ? event.step! : item))
+        : [...existing, event.step]
+    return {
+      ...next,
+      [id]: {
+        ...current,
+        steps,
+      },
+    }
+  }
   if (event.type === 'message.delta')
     return {
       ...next,

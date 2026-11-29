@@ -3,6 +3,8 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -51,6 +53,11 @@ func (rl *RateLimiter) MessageRateLimit(source string) gin.HandlerFunc {
 		case "admin":
 			adminToken := c.GetHeader("X-Admin-Token")
 			if adminToken == "" {
+				if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+					adminToken = strings.TrimPrefix(auth, "Bearer ")
+				}
+			}
+			if adminToken == "" {
 				c.JSON(http.StatusUnauthorized, gin.H{
 					"success": false,
 					"error": map[string]string{
@@ -61,7 +68,8 @@ func (rl *RateLimiter) MessageRateLimit(source string) gin.HandlerFunc {
 				c.Abort()
 				return
 			}
-			key = fmt.Sprintf("ratelimit:message:admin:%s", adminToken)
+			// 对令牌做单向哈希后再写入 Redis Key，避免明文出现在 Redis 日志或监控中
+			key = fmt.Sprintf("ratelimit:message:admin:%s", hashRateLimitSubject(adminToken))
 		default:
 			c.Next()
 			return
@@ -232,16 +240,24 @@ func (rl *RateLimiter) SSEConcurrencyLimit(source string) gin.HandlerFunc {
 	}
 }
 
-// checkLimit uses Redis INCR with TTL for sliding window rate limiting
+// checkLimit 使用固定时间窗口限流：仅在窗口首次计数（或缺失 TTL 时）设置过期时间，
+// 避免每次请求都刷新 TTL 导致持续重试被无限延长封禁。
 func (rl *RateLimiter) checkLimit(ctx context.Context, key string, maxRequests int, window time.Duration) (bool, error) {
-	pipe := rl.redis.Pipeline()
-	incr := pipe.Incr(ctx, key)
-	pipe.Expire(ctx, key, window)
-	_, err := pipe.Exec(ctx)
+	count, err := rl.redis.Incr(ctx, key).Result()
 	if err != nil {
 		return false, err
 	}
+	if count == 1 {
+		_ = rl.redis.Expire(ctx, key, window).Err()
+	} else if ttl, ttlErr := rl.redis.TTL(ctx, key).Result(); ttlErr == nil && ttl < 0 {
+		// 防止首次 INCR 与 EXPIRE 之间进程异常导致永久无过期时间
+		_ = rl.redis.Expire(ctx, key, window).Err()
+	}
 
-	count := incr.Val()
 	return count <= int64(maxRequests), nil
+}
+
+func hashRateLimitSubject(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:8])
 }

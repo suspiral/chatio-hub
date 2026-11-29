@@ -23,6 +23,7 @@ type messagePublisher interface {
 	PublishMessage(context.Context, *model.Message) error
 	PublishMessageCompleted(context.Context, string, *model.Message) error
 	PublishStreamStarted(context.Context, string, string) error
+	PublishStreamStep(context.Context, string, string, messaging.StreamStep) error
 	PublishStreamDelta(context.Context, string, string, int, string) error
 	PublishStreamReset(context.Context, string, string) error
 	PublishStreamFailed(context.Context, string, string) error

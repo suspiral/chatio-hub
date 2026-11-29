@@ -54,6 +54,11 @@ export type Page<T> = {
 }
 export type Trace = {
   total_time_ms: number
+  token_usage?: {
+    prompt_tokens: number
+    completion_tokens: number
+    total_tokens: number
+  }
   steps: {
     type: string
     title: string

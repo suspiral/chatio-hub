@@ -110,10 +110,6 @@ func (v *SiteOriginValidator) ValidateOrigin() gin.HandlerFunc {
 					"code":    "ORIGIN_NOT_ALLOWED",
 					"message": "Origin is not allowed for this site",
 				},
-				"debug": gin.H{
-					"origin":          origin,
-					"allowed_origins": allowedOrigins,
-				},
 			})
 			c.Abort()
 			return

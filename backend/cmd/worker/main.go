@@ -56,11 +56,16 @@ func main() {
 	// 创建 Messaging Client，统一管理 Redis Stream 和 Pub/Sub
 	messagingClient := messaging.NewClient(redisClient)
 
-	// Worker 进程显式组装 AI、RAG、工具与 Agent Runtime
-	aiRouter := ai.NewRouter()
+	// Worker 进程显式组装 Eino 模型工厂、RAG、工具与 Agent Runtime
+	modelFactory := ai.NewModelFactory()
 	retriever := rag.NewRetriever(repos, embedder)
-	toolFactory := tools.NewFactory(repos, retriever)
-	agentRuntime := agent.NewRuntime(aiRouter, toolFactory)
+	toolFactory := tools.NewFactory(
+		repos,
+		retriever,
+		tools.WithDocumentStore(repos),
+		tools.WithTitleStore(repos),
+	)
+	agentRuntime := agent.NewRuntime(modelFactory, toolFactory)
 	workerService := worker.NewService(
 		repos,
 		messagingClient, // taskEnqueuer

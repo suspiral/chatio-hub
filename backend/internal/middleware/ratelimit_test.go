@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -37,5 +38,32 @@ func TestReadJSONBodyStringRejectsNonString(t *testing.T) {
 
 	if value, ok := readJSONBodyString(c, "visitor_id"); ok || value != "" {
 		t.Fatalf("readJSONBodyString() = %q, %v; want empty, false", value, ok)
+	}
+}
+
+func TestBodySizeLimitBytesEnforcesCustomLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.POST("/small", BodySizeLimit(), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+	router.POST("/knowledge", BodySizeLimitBytes(MaxKnowledgeBodySize), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	payload := strings.Repeat("a", MaxBodySize+1024)
+
+	reqSmall := httptest.NewRequest("POST", "/small", strings.NewReader(payload))
+	respSmall := httptest.NewRecorder()
+	router.ServeHTTP(respSmall, reqSmall)
+	if respSmall.Code != 413 {
+		t.Fatalf("small endpoint status = %d, want 413", respSmall.Code)
+	}
+
+	reqKnowledge := httptest.NewRequest("POST", "/knowledge", strings.NewReader(payload))
+	respKnowledge := httptest.NewRecorder()
+	router.ServeHTTP(respKnowledge, reqKnowledge)
+	if respKnowledge.Code != 200 {
+		t.Fatalf("knowledge endpoint status = %d, want 200", respKnowledge.Code)
 	}
 }

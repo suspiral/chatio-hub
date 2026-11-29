@@ -13,7 +13,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { ConnectionNotice, DataState } from '@/components/data-state'
-import { Header } from '@/components/layout/header'
+import { Header } from '@/components/layout/Header'
 import { Main } from '@/components/layout/main'
 import { ThemeSwitch } from '@/components/theme-switch'
 

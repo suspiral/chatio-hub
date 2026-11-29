@@ -6,8 +6,12 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import {
+  AlertCircle,
   ArrowLeft,
+  CheckCircle2,
+  Loader2,
   MessageSquare,
+  MinusCircle,
   RefreshCw,
   Send,
   UserRound,
@@ -34,7 +38,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ConnectionNotice, DataState } from '@/components/data-state'
-import { Header } from '@/components/layout/header'
+import { Header } from '@/components/layout/Header'
 import { Main } from '@/components/layout/main'
 import { Markdown } from '@/components/markdown'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -44,6 +48,7 @@ import { useEvents } from './use-events'
 const statuses: Record<string, string> = {
   open: '进行中',
   pending: '待回复',
+  ai_active: 'AI 回复中',
   needs_human: '待接管',
   human_active: '人工处理中',
   closed: '已关闭',
@@ -321,12 +326,15 @@ function ConversationThread({
     live
   )
   const tail = messages[messages.length - 1]
-  const draftText = Object.values(drafts)
-    .map((draft) => draft.content)
+  const draftSignature = Object.values(drafts)
+    .map(
+      (draft) =>
+        `${draft.content}|${(draft.steps ?? []).map((s) => `${s.step_id}:${s.status}`).join(',')}`
+    )
     .join('')
   useEffect(() => {
     if (follow.current) bottom.current?.scrollIntoView({ block: 'end' })
-  }, [tail?.id, draftText])
+  }, [tail?.id, draftSignature])
   return (
     <div className='flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border'>
       <div className='flex flex-wrap items-center gap-3 border-b p-4'>
@@ -457,6 +465,9 @@ function ConversationThread({
                     执行轨迹 · {message.reasoning_trace.steps.length} 步 ·{' '}
                     {(message.reasoning_trace.total_time_ms / 1000).toFixed(1)}{' '}
                     秒
+                    {message.reasoning_trace.token_usage?.total_tokens
+                      ? ` · ${message.reasoning_trace.token_usage.total_tokens} tokens`
+                      : ''}
                   </summary>
                   <ol className='mt-3 space-y-3'>
                     {message.reasoning_trace.steps.map((step, index) => (
@@ -496,7 +507,49 @@ function ConversationThread({
             <Badge variant='secondary' className='mb-2'>
               {draft.failed ? '生成中断，等待恢复' : 'AI 正在回复'}
             </Badge>
-            <Markdown>{draft.content || '正在处理…'}</Markdown>
+            {draft.steps && draft.steps.length > 0 && (
+              <ul className='mb-3 space-y-1.5 rounded-md border bg-muted/40 p-2.5 text-xs'>
+                {draft.steps.map((step) => (
+                  <li
+                    key={step.step_id}
+                    className='flex items-center gap-2 text-muted-foreground'
+                  >
+                    {step.status === 'running' ? (
+                      <Loader2 className='size-3.5 shrink-0 animate-spin text-primary' />
+                    ) : step.status === 'success' ? (
+                      <CheckCircle2 className='size-3.5 shrink-0 text-emerald-600' />
+                    ) : step.status === 'skipped' ? (
+                      <MinusCircle className='size-3.5 shrink-0 text-muted-foreground' />
+                    ) : (
+                      <AlertCircle className='size-3.5 shrink-0 text-destructive' />
+                    )}
+                    <span className='font-medium text-foreground'>
+                      {step.title}
+                    </span>
+                    {step.tool_name && (
+                      <code className='rounded bg-muted px-1 py-0.5 text-[10px]'>
+                        {step.tool_name}
+                      </code>
+                    )}
+                    {step.summary && (
+                      <span className='truncate'>{step.summary}</span>
+                    )}
+                    {step.status !== 'running' &&
+                      typeof step.duration_ms === 'number' && (
+                        <span className='ml-auto shrink-0 text-[10px]'>
+                          {step.duration_ms} ms
+                        </span>
+                      )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Markdown streaming>
+              {draft.content ||
+                (draft.steps?.some((step) => step.status === 'running')
+                  ? '正在调用工具分析问题…'
+                  : '正在处理…')}
+            </Markdown>
           </article>
         ))}
         <div ref={bottom} />
@@ -519,10 +572,22 @@ function ConversationThread({
             placeholder={
               conversation.status === 'closed'
                 ? '重新打开会话后可回复'
-                : '以客服身份回复…'
+                : '以客服身份回复…（Cmd/Ctrl + Enter 发送）'
             }
             value={text}
             onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                (e.metaKey || e.ctrlKey) &&
+                text.trim() &&
+                !send.isPending &&
+                conversation.status !== 'closed'
+              ) {
+                e.preventDefault()
+                send.mutate(text.trim())
+              }
+            }}
             disabled={conversation.status === 'closed' || send.isPending}
             className='max-h-40 min-h-20 resize-y'
           />

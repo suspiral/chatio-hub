@@ -466,6 +466,20 @@ func (r *Repository) UpdateConversationStatus(ctx context.Context, conversationI
 	return scanConversation(row)
 }
 
+// UpdateConversationTitleIfDefault 仅在会话仍使用默认标题（空或“新会话”）时更新标题，
+// 避免覆盖管理员手动编辑过的会话名称。
+func (r *Repository) UpdateConversationTitleIfDefault(ctx context.Context, conversationID string, title string) (bool, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE conversations
+		SET title = $2, updated_at = now()
+		WHERE id = $1 AND deleted_at IS NULL AND (title = '' OR title = '新会话')
+	`, conversationID, title)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 func (r *Repository) CreateMessage(ctx context.Context, msg model.Message) (*model.Message, error) {
 	if msg.ID == "" {
 		msg.ID = NewID()

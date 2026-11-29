@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"unicode/utf8"
@@ -13,6 +14,9 @@ const (
 	// MaxBodySize limits the request body size to prevent memory exhaustion
 	MaxBodySize = 64 * 1024 // 64 KB
 
+	// MaxKnowledgeBodySize 允许上传较大的 Markdown 知识库文档
+	MaxKnowledgeBodySize = 2 * 1024 * 1024 // 2 MB
+
 	// MaxWidgetMessageLength limits widget message content length
 	MaxWidgetMessageLength = 4000 // characters
 
@@ -20,15 +24,24 @@ const (
 	MaxAdminMessageLength = 2000 // characters
 )
 
-// BodySizeLimit enforces maximum request body size
+// BodySizeLimit enforces the default 64KB maximum request body size
 func BodySizeLimit() gin.HandlerFunc {
+	return BodySizeLimitBytes(MaxBodySize)
+}
+
+// BodySizeLimitBytes 按指定字节上限限制请求体大小
+func BodySizeLimitBytes(maxBytes int64) gin.HandlerFunc {
+	if maxBytes <= 0 {
+		maxBytes = MaxBodySize
+	}
+	limitLabel := formatBodySizeLimit(maxBytes)
 	return func(c *gin.Context) {
-		if c.Request.ContentLength > MaxBodySize {
+		if c.Request.ContentLength > maxBytes {
 			c.JSON(http.StatusRequestEntityTooLarge, gin.H{
 				"success": false,
 				"error": map[string]string{
 					"code":    "PAYLOAD_TOO_LARGE",
-					"message": "Request body exceeds 64KB limit",
+					"message": fmt.Sprintf("Request body exceeds %s limit", limitLabel),
 				},
 			})
 			c.Abort()
@@ -36,9 +49,19 @@ func BodySizeLimit() gin.HandlerFunc {
 		}
 
 		// Wrap the request body with a limited reader
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxBodySize)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 		c.Next()
 	}
+}
+
+func formatBodySizeLimit(maxBytes int64) string {
+	if maxBytes >= 1024*1024 && maxBytes%(1024*1024) == 0 {
+		return fmt.Sprintf("%dMB", maxBytes/(1024*1024))
+	}
+	if maxBytes >= 1024 && maxBytes%1024 == 0 {
+		return fmt.Sprintf("%dKB", maxBytes/1024)
+	}
+	return fmt.Sprintf("%dB", maxBytes)
 }
 
 // MessageContentLimit validates message content length based on source
@@ -94,9 +117,9 @@ func MessageContentLimit(source string) gin.HandlerFunc {
 						"message": "Message content exceeds maximum length",
 					},
 					"details": gin.H{
-						"max_length":     maxLength,
-						"actual_length":  charCount,
-						"exceeded_by":    charCount - maxLength,
+						"max_length":    maxLength,
+						"actual_length": charCount,
+						"exceeded_by":   charCount - maxLength,
 					},
 				})
 				c.Abort()

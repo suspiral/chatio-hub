@@ -112,10 +112,10 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 			)
 		}
 
-		// Admin SSE 端点 - 需要 X-Admin-Token 请求头
+		// Admin SSE 端点 - 先校验管理员令牌，再计入并发连接限额
 		apiGroup.GET("/admin/conversations/:conversation_id/events",
-			rateLimiter.SSEConcurrencyLimit("admin"),
 			realtime.AdminSSEAuth(cfg.AdminToken),
+			rateLimiter.SSEConcurrencyLimit("admin"),
 			func(c *gin.Context) {
 				conversationID := c.Param("conversation_id")
 				lastEventID := c.GetHeader("Last-Event-ID")
@@ -126,34 +126,41 @@ func NewRouter(cfg RouterConfig) *gin.Engine {
 		// Admin 路由需要共享管理员令牌，直到添加真正的认证层
 		admin := apiGroup.Group("/admin")
 		admin.Use(middleware.AdminToken(cfg.AdminToken))
-		admin.Use(middleware.BodySizeLimit())
 		{
-			admin.GET("/conversations", adminHandler.ListConversations)
-			admin.GET("/conversations/:conversation_id/messages", adminHandler.ListConversationMessages)
-			admin.POST("/conversations/:conversation_id/messages",
-				middleware.MessageContentLimit("admin"),
-				rateLimiter.MessageRateLimit("admin"),
-				adminHandler.SendMessage)
-			admin.PATCH("/conversations/:conversation_id", adminHandler.UpdateConversation)
-			admin.POST("/conversations/:conversation_id/accept-handoff", adminHandler.AcceptHandoff)
+			// 知识库文档上传允许更大的 Markdown 内容，单独使用 2MB 上限
+			admin.POST("/knowledge/documents",
+				middleware.BodySizeLimitBytes(middleware.MaxKnowledgeBodySize),
+				knowledgeHandler.CreateDocument)
 
-			admin.GET("/widget-settings", adminHandler.GetWidgetSettings)
-			admin.PUT("/widget-settings", adminHandler.UpdateWidgetSettings)
-			admin.GET("/ai-provider-settings", adminHandler.GetAIProviderSettings)
-			admin.PUT("/ai-provider-settings", adminHandler.UpdateAIProviderSettings)
-			admin.POST("/ai-provider-settings/test", adminHandler.TestAIProvider)
-			admin.DELETE("/ai-provider-settings/:id", adminHandler.DeleteAIProviderSettings)
+			standardAdmin := admin.Group("")
+			standardAdmin.Use(middleware.BodySizeLimit())
+			{
+				standardAdmin.GET("/conversations", adminHandler.ListConversations)
+				standardAdmin.GET("/conversations/:conversation_id/messages", adminHandler.ListConversationMessages)
+				standardAdmin.POST("/conversations/:conversation_id/messages",
+					middleware.MessageContentLimit("admin"),
+					rateLimiter.MessageRateLimit("admin"),
+					adminHandler.SendMessage)
+				standardAdmin.PATCH("/conversations/:conversation_id", adminHandler.UpdateConversation)
+				standardAdmin.POST("/conversations/:conversation_id/accept-handoff", adminHandler.AcceptHandoff)
 
-			admin.GET("/stats", adminHandler.GetStats)
+				standardAdmin.GET("/widget-settings", adminHandler.GetWidgetSettings)
+				standardAdmin.PUT("/widget-settings", adminHandler.UpdateWidgetSettings)
+				standardAdmin.GET("/ai-provider-settings", adminHandler.GetAIProviderSettings)
+				standardAdmin.PUT("/ai-provider-settings", adminHandler.UpdateAIProviderSettings)
+				standardAdmin.POST("/ai-provider-settings/test", adminHandler.TestAIProvider)
+				standardAdmin.DELETE("/ai-provider-settings/:id", adminHandler.DeleteAIProviderSettings)
 
-			// 知识库：将文档拆分为块用于 RAG 检索
-			admin.GET("/knowledge/documents", knowledgeHandler.ListDocuments)
-			admin.POST("/knowledge/documents", knowledgeHandler.CreateDocument)
-			admin.GET("/knowledge/documents/:id", knowledgeHandler.GetDocument)
-			admin.DELETE("/knowledge/documents/:id", knowledgeHandler.DeleteDocument)
-			admin.POST("/knowledge/documents/:id/reindex", knowledgeHandler.ReindexDocument)
-			admin.GET("/knowledge/documents/:id/chunks", knowledgeHandler.ListChunks)
-			admin.GET("/knowledge/search", adminHandler.SearchKnowledge)
+				standardAdmin.GET("/stats", adminHandler.GetStats)
+
+				// 知识库：将文档拆分为块用于 RAG 检索
+				standardAdmin.GET("/knowledge/documents", knowledgeHandler.ListDocuments)
+				standardAdmin.GET("/knowledge/documents/:id", knowledgeHandler.GetDocument)
+				standardAdmin.DELETE("/knowledge/documents/:id", knowledgeHandler.DeleteDocument)
+				standardAdmin.POST("/knowledge/documents/:id/reindex", knowledgeHandler.ReindexDocument)
+				standardAdmin.GET("/knowledge/documents/:id/chunks", knowledgeHandler.ListChunks)
+				standardAdmin.GET("/knowledge/search", adminHandler.SearchKnowledge)
+			}
 		}
 	}
 

@@ -1,8 +1,7 @@
 name: Deploy to Production
 
+# 已关闭 push 自动同步服务器，仅允许在 GitHub Actions 页面手动触发。
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

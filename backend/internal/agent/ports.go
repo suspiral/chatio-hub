@@ -28,3 +28,18 @@ type ReplyStreamObserver interface {
 	OnDelta(context.Context, string)
 	OnReset(context.Context)
 }
+
+// StreamStepEvent 描述一条通过 Eino Callback 采集的实时工具进度事件。
+// 只包含工具名、执行状态、耗时和命中数量等结构化摘要，不包含原始参数或隐私内容。
+type StreamStepEvent struct {
+	StepID      string
+	ToolName    string
+	Status      string // "running" | "success" | "failed" | "skipped"
+	DurationMS  int64
+	ResultCount int // >= 0 时表示检索命中条数，-1 表示不适用
+}
+
+// StepStreamObserver 是 ReplyStreamObserver 的可选扩展接口，用于接收实时工具执行进度。
+type StepStreamObserver interface {
+	OnStep(context.Context, StreamStepEvent)
+}

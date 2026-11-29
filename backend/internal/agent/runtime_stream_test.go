@@ -2,66 +2,19 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
-	"chatio-hub/backend/internal/ai"
+	"github.com/cloudwego/eino/schema"
+
 	"chatio-hub/backend/internal/model"
 )
-
-type fakeStreamAttempt struct {
-	chunks []string
-	result string
-}
-
-type fakeStreamingProvider struct {
-	responses      []fakeResponse
-	responseIndex  int
-	streamAttempts []fakeStreamAttempt
-	streamIndex    int
-}
-
-func (f *fakeStreamingProvider) GenerateReply(
-	context.Context,
-	ai.GenerateReplyRequest,
-) (*ai.GenerateReplyResponse, error) {
-	if f.responseIndex >= len(f.responses) {
-		return &ai.GenerateReplyResponse{Content: "非流式草稿"}, nil
-	}
-	response := f.responses[f.responseIndex]
-	f.responseIndex++
-	return &ai.GenerateReplyResponse{
-		Content:      response.content,
-		ToolCalls:    response.toolCalls,
-		InputTokens:  10,
-		OutputTokens: 5,
-	}, nil
-}
-
-func (f *fakeStreamingProvider) GenerateReplyStream(
-	_ context.Context,
-	_ ai.GenerateReplyRequest,
-	onDelta ai.StreamDeltaHandler,
-) (*ai.GenerateReplyResponse, error) {
-	attempt := f.streamAttempts[f.streamIndex]
-	f.streamIndex++
-	for _, chunk := range attempt.chunks {
-		if err := onDelta(chunk); err != nil {
-			return nil, err
-		}
-	}
-	return &ai.GenerateReplyResponse{
-		Content:      attempt.result,
-		InputTokens:  20,
-		OutputTokens: 8,
-	}, nil
-}
 
 type recordingStreamObserver struct {
 	started int
 	resets  int
 	content string
+	steps   []StreamStepEvent
 }
 
 func (o *recordingStreamObserver) OnStarted(context.Context) {
@@ -77,40 +30,59 @@ func (o *recordingStreamObserver) OnReset(context.Context) {
 	o.content = ""
 }
 
-func TestRuntimeStreamsOnlyFinalAnswerAfterToolExecution(t *testing.T) {
-	toolCalls := 0
-	provider := &fakeStreamingProvider{
-		responses: []fakeResponse{
-			{
-				content: "内部工具决策",
-				toolCalls: []ai.ToolCall{{
-					ID:        "call-1",
-					Name:      "tool_a",
-					Arguments: json.RawMessage(`{}`),
-				}},
-			},
-			{content: "这是一段不应推送的非流式草稿"},
+func (o *recordingStreamObserver) OnStep(_ context.Context, step StreamStepEvent) {
+	o.steps = append(o.steps, step)
+}
+
+func TestRuntimeStreamsDirectAnswerWithoutTools(t *testing.T) {
+	cm := &fakeChatModel{
+		turns: []fakeTurn{
+			{chunks: []string{"你好，", "这里是", "实时流式回答"}},
 		},
-		streamAttempts: []fakeStreamAttempt{{
-			chunks: []string{"这是", "最终", "回答"},
-			result: "这是最终回答",
-		}},
+	}
+	observer := &recordingStreamObserver{}
+
+	result, err := NewRuntime(cm, &fakeToolFactory{}).Run(context.Background(), RunRequest{
+		ConversationID:     "conversation-direct",
+		CurrentMessage:     model.Message{ID: "message-1", Content: "你好"},
+		AIProviderSettings: model.AIProviderSettings{ProviderType: "anthropic", Model: "claude-test"},
+		StreamObserver:     observer,
+	})
+	if err != nil {
+		t.Fatalf("Runtime.Run failed: %v", err)
+	}
+	if result.Reply != "你好，这里是实时流式回答" || observer.content != result.Reply {
+		t.Fatalf("reply = %q, streamed = %q", result.Reply, observer.content)
+	}
+	if observer.started != 1 || cm.streamCalls != 1 || cm.generateCalls != 0 {
+		t.Fatalf("started=%d streamCalls=%d generateCalls=%d", observer.started, cm.streamCalls, cm.generateCalls)
+	}
+}
+
+func TestRuntimeStreamsFinalAnswerInSinglePassAfterToolExecution(t *testing.T) {
+	toolCalls := 0
+	cm := &fakeChatModel{
+		turns: []fakeTurn{
+			{
+				content:   "内部工具决策",
+				toolCalls: []schema.ToolCall{makeToolCall("call-1", "tool_a", `{}`)},
+			},
+			{
+				chunks: []string{"这是", "最终", "回答"},
+			},
+		},
 	}
 	factory := &fakeToolFactory{tools: []ToolRegistration{{
-		Tool:              &countingTool{name: "tool_a", callCount: &toolCalls},
-		MaxCalls:          2,
-		ForceFinalOnLimit: false,
+		Tool:     &countingTool{name: "tool_a", callCount: &toolCalls},
+		MaxCalls: 2,
 	}}}
 	observer := &recordingStreamObserver{}
 
-	result, err := NewRuntime(provider, factory).Run(context.Background(), RunRequest{
-		ConversationID: "conversation-1",
-		CurrentMessage: model.Message{ID: "message-1", Content: "测试工具流式回答"},
-		AIProviderSettings: model.AIProviderSettings{
-			ProviderType: "openai_compatible",
-			Model:        "test-model",
-		},
-		StreamObserver: observer,
+	result, err := NewRuntime(cm, factory).Run(context.Background(), RunRequest{
+		ConversationID:     "conversation-1",
+		CurrentMessage:     model.Message{ID: "message-1", Content: "测试工具流式回答"},
+		AIProviderSettings: model.AIProviderSettings{ProviderType: "openai_compatible", Model: "test-model"},
+		StreamObserver:     observer,
 	})
 	if err != nil {
 		t.Fatalf("Runtime.Run failed: %v", err)
@@ -118,46 +90,48 @@ func TestRuntimeStreamsOnlyFinalAnswerAfterToolExecution(t *testing.T) {
 	if result.Reply != "这是最终回答" || observer.content != result.Reply {
 		t.Fatalf("reply = %q, streamed = %q", result.Reply, observer.content)
 	}
-	if strings.Contains(observer.content, "内部工具决策") || strings.Contains(observer.content, "非流式草稿") {
+	if strings.Contains(observer.content, "内部工具决策") {
 		t.Fatalf("stream exposed an internal round: %q", observer.content)
 	}
-	if observer.started != 1 || provider.streamIndex != 1 || toolCalls != 1 {
-		t.Fatalf("started=%d streams=%d tool_calls=%d", observer.started, provider.streamIndex, toolCalls)
+	// 一轮工具决策 + 一轮最终流式回答，共 2 次模型流调用，不再额外重复调用第 3 次
+	if observer.started != 1 || cm.streamCalls != 2 || toolCalls != 1 {
+		t.Fatalf("started=%d streamCalls=%d toolCalls=%d", observer.started, cm.streamCalls, toolCalls)
+	}
+	// 验证 Eino Callback 触发了实时工具进度（开始 -> 完成）
+	if len(observer.steps) != 2 {
+		t.Fatalf("expected 2 live step events (running + success), got %+v", observer.steps)
+	}
+	if observer.steps[0].ToolName != "tool_a" || observer.steps[0].Status != "running" {
+		t.Fatalf("first live step = %+v", observer.steps[0])
+	}
+	if observer.steps[1].StepID != observer.steps[0].StepID || observer.steps[1].Status != "success" {
+		t.Fatalf("second live step = %+v", observer.steps[1])
 	}
 }
 
 func TestRuntimeResetsStreamWhenInternalProtocolAppears(t *testing.T) {
-	provider := &fakeStreamingProvider{
-		streamAttempts: []fakeStreamAttempt{
-			{
-				chunks: []string{"即将回答", "<tool_", "call>secret"},
-				result: "即将回答<tool_call>secret",
-			},
-			{
-				chunks: []string{"安全的", "最终回答"},
-				result: "安全的最终回答",
-			},
+	cm := &fakeChatModel{
+		turns: []fakeTurn{
+			{chunks: []string{"即将回答", "<tool_", "call>secret"}},
+			{chunks: []string{"安全的", "最终回答"}},
 		},
 	}
 	observer := &recordingStreamObserver{}
-	runtime := NewRuntime(provider, &fakeToolFactory{})
 
-	resp, err := runtime.generateFinalReplyStream(
-		context.Background(),
-		provider,
-		model.AIProviderSettings{ProviderType: "openai_compatible", Model: "test-model"},
-		"system",
-		nil,
-		observer,
-	)
+	result, err := NewRuntime(cm, &fakeToolFactory{}).Run(context.Background(), RunRequest{
+		ConversationID:     "conversation-leak",
+		CurrentMessage:     model.Message{ID: "message-1", Content: "测试协议过滤"},
+		AIProviderSettings: model.AIProviderSettings{ProviderType: "openai_compatible", Model: "test-model"},
+		StreamObserver:     observer,
+	})
 	if err != nil {
-		t.Fatalf("generate final stream: %v", err)
+		t.Fatalf("Runtime.Run failed: %v", err)
 	}
 	if observer.resets != 1 {
 		t.Fatalf("reset count = %d, want 1", observer.resets)
 	}
-	if observer.content != "安全的最终回答" || resp.Content != observer.content {
-		t.Fatalf("reply = %q, streamed = %q", resp.Content, observer.content)
+	if observer.content != "安全的最终回答" || result.Reply != observer.content {
+		t.Fatalf("reply = %q, streamed = %q", result.Reply, observer.content)
 	}
 	if strings.Contains(observer.content, "secret") || strings.Contains(observer.content, "tool_call") {
 		t.Fatalf("stream exposed internal protocol: %q", observer.content)

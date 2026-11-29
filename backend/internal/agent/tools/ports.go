@@ -21,3 +21,15 @@ type HandoffStore interface {
 	// RequestHandoff 同时更新会话状态并创建转人工事件。
 	RequestHandoff(ctx context.Context, conversationID, requestedBy, reason string) error
 }
+
+// KnowledgeDocumentStore 定义知识库文档目录与正文只读访问接口，
+// 支持两阶段 Agentic RAG（先看目录或搜片段，再按需精读全文）。
+type KnowledgeDocumentStore interface {
+	ListDocuments(ctx context.Context, page int, pageSize int, status string) ([]model.Document, int, error)
+	GetDocument(ctx context.Context, id string) (*model.Document, error)
+}
+
+// ConversationTitleStore 定义会话默认标题的受控更新接口。
+type ConversationTitleStore interface {
+	UpdateConversationTitleIfDefault(ctx context.Context, conversationID, title string) (bool, error)
+}

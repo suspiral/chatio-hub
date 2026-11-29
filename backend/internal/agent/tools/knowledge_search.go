@@ -82,8 +82,8 @@ func (t *KnowledgeSearchTool) Execute(ctx context.Context, input json.RawMessage
 		if len(r.HeadingPath) > 0 {
 			section = " | 章节：" + strings.Join(r.HeadingPath, " > ")
 		}
-		fmt.Fprintf(&b, "%d. [来源：《%s》%s | 第 %d 段 | 匹配方式：%s]\n%s\n\n",
-			i+1, r.DocumentTitle, section, r.ChunkIndex+1, r.Source, r.Content)
+		fmt.Fprintf(&b, "%d. [来源：《%s》| 文档ID：%s%s | 第 %d 段 | 匹配方式：%s]\n%s\n\n",
+			i+1, r.DocumentTitle, r.DocumentID, section, r.ChunkIndex+1, r.Source, r.Content)
 	}
 	b.WriteString("请在回复中基于以上片段作答,并在合适处引用来源。")
 

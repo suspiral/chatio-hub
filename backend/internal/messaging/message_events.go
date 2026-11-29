@@ -48,6 +48,19 @@ func (c *Client) PublishStreamStarted(ctx context.Context, conversationID, strea
 	})
 }
 
+// PublishStreamStep 发布 Agent 实时工具执行进度事件（由 Eino Callback 触发）。
+func (c *Client) PublishStreamStep(ctx context.Context, conversationID, streamID string, step StreamStep) error {
+	if step.StepID == "" {
+		return fmt.Errorf("step_id 不能为空")
+	}
+	return c.publishEvent(ctx, MessageEvent{
+		Type:           MessageEventStep,
+		ConversationID: conversationID,
+		StreamID:       streamID,
+		Step:           &step,
+	})
+}
+
 // PublishStreamDelta 发布经过合批的最终回答文本增量。
 func (c *Client) PublishStreamDelta(
 	ctx context.Context,

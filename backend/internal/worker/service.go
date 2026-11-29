@@ -57,16 +57,17 @@ func (s *Service) HandleTask(ctx context.Context, task messaging.AIReplyTask) er
 		"retry_count", retryCount,
 	)
 
-	// 管理员已接管会话时跳过 AI 处理
+	// 管理员已接管或会话已关闭时提前跳过 AI 处理，避免浪费模型调用
 	conv, err := s.repos.GetConversation(ctx, task.ConversationID)
 	if err != nil {
 		return fmt.Errorf("load conversation %s: %w", task.ConversationID, err)
 	}
-	if conv.Status == model.ConversationStatusHumanActive {
-		slog.Info("ai task skipped because conversation is in human_active state",
+	if conv.Status == model.ConversationStatusHumanActive || conv.Status == model.ConversationStatusClosed {
+		slog.Info("ai task skipped because conversation is not open for ai",
 			"task_id", task.TaskID,
 			"conversation_id", task.ConversationID,
 			"message_id", task.MessageID,
+			"status", conv.Status,
 		)
 		return nil
 	}

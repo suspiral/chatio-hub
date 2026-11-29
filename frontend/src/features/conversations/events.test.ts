@@ -37,6 +37,42 @@ describe('会话事件与历史合并', () => {
     )
     expect(updateDrafts(drafts, event('message.reset', 0))).toEqual({})
   })
+  it('实时工具进度按 step_id 新增并原地更新状态', () => {
+    const running = updateDrafts(
+      {},
+      {
+        type: 'message.step',
+        conversation_id: 'c1',
+        stream_id: 's1',
+        step: {
+          step_id: 'step-1',
+          tool_name: 'knowledge_search',
+          title: '搜索知识库',
+          status: 'running',
+          summary: '正在检索相关资料…',
+        },
+      }
+    )
+    expect(running.s1.steps).toHaveLength(1)
+    expect(running.s1.steps?.[0].status).toBe('running')
+
+    const finished = updateDrafts(running, {
+      type: 'message.step',
+      conversation_id: 'c1',
+      stream_id: 's1',
+      step: {
+        step_id: 'step-1',
+        tool_name: 'knowledge_search',
+        title: '搜索知识库',
+        status: 'success',
+        summary: '找到 3 条相关资料',
+        duration_ms: 85,
+      },
+    })
+    expect(finished.s1.steps).toHaveLength(1)
+    expect(finished.s1.steps?.[0].status).toBe('success')
+    expect(finished.s1.steps?.[0].duration_ms).toBe(85)
+  })
   it('REST 和 SSE 使用消息 ID 去重，同时保留更早的历史', () => {
     const message = (id: string, content: string): Message => ({
       id,

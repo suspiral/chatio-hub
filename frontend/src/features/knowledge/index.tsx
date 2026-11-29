@@ -40,7 +40,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ConnectionNotice, DataState } from '@/components/data-state'
-import { Header } from '@/components/layout/header'
+import { Header } from '@/components/layout/Header'
 import { Main } from '@/components/layout/main'
 import { Markdown } from '@/components/markdown'
 import { ThemeSwitch } from '@/components/theme-switch'

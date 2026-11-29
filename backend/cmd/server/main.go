@@ -110,6 +110,8 @@ func main() {
 	defer cancel()
 
 	log.Println("shutting down backend")
+	// 先关闭 SSE Broker 释放长连接，避免 server.Shutdown 卡满超时
+	sseBroker.Close()
 	if err := server.Shutdown(timeoutCtx); err != nil {
 		log.Fatalf("shutdown backend: %v", err)
 	}

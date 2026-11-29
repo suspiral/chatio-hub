@@ -99,11 +99,68 @@ func sanitizeToolStep(step model.ReasoningStep) *model.PublicProcessingStep {
 	}
 }
 
+// SanitizeStreamStep 将实时工具进度事件转换为面向客户端展示的安全结构。
+// includeInternalToolName 为 false 时（Widget 端）仅保留白名单工具名与脱敏中文文案。
+func SanitizeStreamStep(
+	toolName string,
+	status string,
+	resultCount int,
+	includeInternalToolName bool,
+) (safeToolName, title, summary string) {
+	safeToolName = publicToolName(toolName)
+	if includeInternalToolName && safeToolName == "" {
+		safeToolName = toolName
+	}
+
+	if status == "running" {
+		switch toolName {
+		case "knowledge_search":
+			return safeToolName, "搜索知识库", "正在检索相关资料…"
+		case "knowledge_list_documents":
+			return safeToolName, "查看知识库目录", "正在浏览文档清单…"
+		case "knowledge_read_document":
+			return safeToolName, "精读知识文档", "正在读取文档上下文…"
+		case "update_conversation_title":
+			return safeToolName, "整理会话主题", "正在提炼会话标题…"
+		case "get_current_time":
+			return safeToolName, "获取当前时间", "正在查询当前时间…"
+		case "calculator":
+			return safeToolName, "执行计算", "正在计算结果…"
+		case "validate_json_syntax":
+			return safeToolName, "校验 JSON", "正在检查语法…"
+		case "request_human_handoff":
+			return safeToolName, "请求人工客服", "正在转接人工客服…"
+		default:
+			return safeToolName, "执行操作", "正在处理中…"
+		}
+	}
+
+	step := model.ReasoningStep{
+		Type: "tool",
+		Data: map[string]any{
+			"tool_name": toolName,
+			"status":    status,
+		},
+	}
+	if resultCount >= 0 {
+		step.Data["result_count"] = resultCount
+	}
+	title, summary = mapToolToPublic(toolName, status, step)
+	return safeToolName, title, summary
+}
+
 // publicToolName 只公开产品允许访客识别的工具标识。
 // 新增工具时必须在这里显式登记，避免意外暴露内部能力名称。
 func publicToolName(toolName string) string {
 	switch toolName {
-	case "knowledge_search", "get_current_time", "calculator", "validate_json_syntax", "request_human_handoff":
+	case "knowledge_search",
+		"knowledge_list_documents",
+		"knowledge_read_document",
+		"update_conversation_title",
+		"get_current_time",
+		"calculator",
+		"validate_json_syntax",
+		"request_human_handoff":
 		return toolName
 	default:
 		return ""
@@ -133,6 +190,12 @@ func mapToolToPublic(toolName, status string, step model.ReasoningStep) (title, 
 		switch toolName {
 		case "knowledge_search":
 			return "搜索知识库", "已跳过重复搜索"
+		case "knowledge_list_documents":
+			return "查看知识库目录", "已跳过"
+		case "knowledge_read_document":
+			return "精读知识文档", "已跳过重复读取"
+		case "update_conversation_title":
+			return "整理会话主题", "已跳过"
 		case "get_current_time":
 			return "获取当前时间", "已跳过"
 		case "calculator":
@@ -157,6 +220,24 @@ func mapToolToPublic(toolName, status string, step model.ReasoningStep) (title, 
 			return "搜索知识库", fmt.Sprintf("找到 %d 条相关资料", count)
 		}
 		return "搜索知识库", "未找到相关资料"
+
+	case "knowledge_list_documents":
+		if status == "failed" {
+			return "查看知识库目录", "查询失败"
+		}
+		return "查看知识库目录", "已浏览文档清单"
+
+	case "knowledge_read_document":
+		if status == "failed" {
+			return "精读知识文档", "读取失败"
+		}
+		return "精读知识文档", "已读取文档上下文"
+
+	case "update_conversation_title":
+		if status == "failed" {
+			return "整理会话主题", "更新失败"
+		}
+		return "整理会话主题", "已提炼会话主题"
 
 	case "get_current_time":
 		if status == "failed" {

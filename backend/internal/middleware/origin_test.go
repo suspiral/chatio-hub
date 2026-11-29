@@ -59,6 +59,9 @@ func TestValidateOriginRejectsDisallowedOrigin(t *testing.T) {
 	if resp.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d", resp.Code, http.StatusForbidden)
 	}
+	if strings.Contains(resp.Body.String(), "allowed.example") || strings.Contains(resp.Body.String(), "allowed_origins") {
+		t.Fatalf("403 response leaked allowed_origins: %s", resp.Body.String())
+	}
 }
 
 func TestValidateOriginAllowsEquivalentLoopbackOrigin(t *testing.T) {
@@ -98,5 +101,8 @@ func TestValidateOriginRejectsLoopbackWithDifferentPort(t *testing.T) {
 
 	if resp.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d", resp.Code, http.StatusForbidden)
+	}
+	if strings.Contains(resp.Body.String(), "allowed.example") || strings.Contains(resp.Body.String(), "allowed_origins") {
+		t.Fatalf("403 response leaked allowed_origins: %s", resp.Body.String())
 	}
 }

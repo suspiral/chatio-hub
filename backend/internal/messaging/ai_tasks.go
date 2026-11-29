@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -131,7 +132,7 @@ func (c *Client) ConsumeAIReplies(ctx context.Context, consumer string, handler 
 // 如果 Group 已存在（BUSYGROUP 错误），则忽略错误
 func (c *Client) ensureGroup(ctx context.Context) error {
 	err := c.redis.XGroupCreateMkStream(ctx, aiReplyStream, aiWorkerGroup, "0").Err()
-	if err != nil && err.Error() != "BUSYGROUP Consumer Group name already exists" {
+	if err != nil && !strings.HasPrefix(err.Error(), "BUSYGROUP") {
 		return fmt.Errorf("创建 consumer group 失败: %w", err)
 	}
 	return nil
@@ -279,5 +280,5 @@ func isNoGroupError(err error) bool {
 	if err == nil {
 		return false
 	}
-	return err.Error() == "NOGROUP No such key 'ai.reply.requested' or consumer group 'ai-workers' in XREADGROUP with GROUP option"
+	return strings.HasPrefix(err.Error(), "NOGROUP")
 }

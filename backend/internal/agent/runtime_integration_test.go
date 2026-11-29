@@ -3,56 +3,135 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 
-	"chatio-hub/backend/internal/ai"
+	einomodel "github.com/cloudwego/eino/components/model"
+	"github.com/cloudwego/eino/schema"
+
 	"chatio-hub/backend/internal/model"
 )
 
-// fakeProvider 模拟 AI 供应商，用于测试
-type fakeProvider struct {
-	responses       []fakeResponse
-	callIndex       int
-	receivedTools   [][]string     // 记录每轮收到的工具名称列表
-	receivedHistory [][]ai.Message // 记录每轮收到的对话历史
-}
-
-type fakeResponse struct {
+type fakeTurn struct {
 	content   string
-	toolCalls []ai.ToolCall
+	chunks    []string
+	toolCalls []schema.ToolCall
 }
 
-func (f *fakeProvider) GenerateReply(ctx context.Context, req ai.GenerateReplyRequest) (*ai.GenerateReplyResponse, error) {
-	f.receivedHistory = append(f.receivedHistory, append([]ai.Message(nil), req.History...))
+// fakeChatModel 实现 Eino ToolCallingChatModel，用于无网络环境下验证 ReAct 编排、
+// 工具动态裁剪、流式输出与 Callback 轨迹统计。
+type fakeChatModel struct {
+	mu              sync.Mutex
+	turns           []fakeTurn
+	callIndex       int
+	boundTools      []*schema.ToolInfo
+	receivedTools   [][]string
+	receivedHistory [][]*schema.Message
+	streamCalls     int
+	generateCalls   int
+	parent          *fakeChatModel
+}
 
-	// 记录本轮可用工具
-	toolNames := make([]string, 0, len(req.Tools))
-	for _, tool := range req.Tools {
-		if fn, ok := tool["function"].(map[string]interface{}); ok {
-			if name, ok := fn["name"].(string); ok {
-				toolNames = append(toolNames, name)
-			}
+func (f *fakeChatModel) root() *fakeChatModel {
+	if f.parent != nil {
+		return f.parent
+	}
+	return f
+}
+
+func (f *fakeChatModel) NewChatModel(_ context.Context, _ model.AIProviderSettings) (einomodel.ToolCallingChatModel, error) {
+	return f, nil
+}
+
+func (f *fakeChatModel) WithTools(tools []*schema.ToolInfo) (einomodel.ToolCallingChatModel, error) {
+	copied := make([]*schema.ToolInfo, len(tools))
+	copy(copied, tools)
+	return &fakeChatModel{
+		boundTools: copied,
+		parent:     f.root(),
+	}, nil
+}
+
+func (f *fakeChatModel) nextTurn(input []*schema.Message, isStream bool) fakeTurn {
+	r := f.root()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if isStream {
+		r.streamCalls++
+	} else {
+		r.generateCalls++
+	}
+	copiedInput := make([]*schema.Message, len(input))
+	copy(copiedInput, input)
+	r.receivedHistory = append(r.receivedHistory, copiedInput)
+
+	names := make([]string, 0, len(f.boundTools))
+	for _, info := range f.boundTools {
+		if info != nil {
+			names = append(names, info.Name)
 		}
 	}
-	f.receivedTools = append(f.receivedTools, toolNames)
+	r.receivedTools = append(r.receivedTools, names)
 
-	if f.callIndex >= len(f.responses) {
-		return &ai.GenerateReplyResponse{
-			Content:      "最终回答",
-			InputTokens:  100,
-			OutputTokens: 50,
-		}, nil
+	if r.callIndex >= len(r.turns) {
+		return fakeTurn{content: "最终回答", chunks: []string{"最终", "回答"}}
 	}
+	turn := r.turns[r.callIndex]
+	r.callIndex++
+	return turn
+}
 
-	resp := f.responses[f.callIndex]
-	f.callIndex++
-
-	return &ai.GenerateReplyResponse{
-		Content:      resp.content,
-		ToolCalls:    resp.toolCalls,
-		InputTokens:  100,
-		OutputTokens: 50,
+func (f *fakeChatModel) Generate(_ context.Context, input []*schema.Message, _ ...einomodel.Option) (*schema.Message, error) {
+	turn := f.nextTurn(input, false)
+	return &schema.Message{
+		Role:      schema.Assistant,
+		Content:   turn.content,
+		ToolCalls: turn.toolCalls,
+		ResponseMeta: &schema.ResponseMeta{
+			FinishReason: "stop",
+			Usage: &schema.TokenUsage{
+				PromptTokens:     100,
+				CompletionTokens: 50,
+				TotalTokens:      150,
+			},
+		},
 	}, nil
+}
+
+func (f *fakeChatModel) Stream(_ context.Context, input []*schema.Message, _ ...einomodel.Option) (*schema.StreamReader[*schema.Message], error) {
+	turn := f.nextTurn(input, true)
+	var frames []*schema.Message
+	if len(turn.toolCalls) > 0 {
+		frames = append(frames, &schema.Message{
+			Role:      schema.Assistant,
+			Content:   turn.content,
+			ToolCalls: turn.toolCalls,
+		})
+	} else {
+		chunks := turn.chunks
+		if len(chunks) == 0 && turn.content != "" {
+			chunks = []string{turn.content}
+		}
+		for _, c := range chunks {
+			frames = append(frames, &schema.Message{
+				Role:    schema.Assistant,
+				Content: c,
+			})
+		}
+	}
+	frames = append(frames, &schema.Message{
+		Role: schema.Assistant,
+		ResponseMeta: &schema.ResponseMeta{
+			FinishReason: "stop",
+			Usage: &schema.TokenUsage{
+				PromptTokens:     20,
+				CompletionTokens: 10,
+				TotalTokens:      30,
+			},
+		},
+	})
+	return schema.StreamReaderFromArray(frames), nil
 }
 
 // failedTool 返回 ToolResult.Error，用于验证错误能传入模型和执行轨迹。
@@ -65,16 +144,14 @@ func (t *failedTool) Execute(context.Context, json.RawMessage) (*ToolResult, err
 	return &ToolResult{Success: false, Error: "工具业务失败"}, nil
 }
 
-// fakeToolFactory 模拟工具工厂
 type fakeToolFactory struct {
 	tools []ToolRegistration
 }
 
-func (f *fakeToolFactory) Build(ctx ToolContext) []ToolRegistration {
+func (f *fakeToolFactory) Build(ToolContext) []ToolRegistration {
 	return f.tools
 }
 
-// countingTool 记录调用次数的测试工具
 type countingTool struct {
 	name      string
 	callCount *int
@@ -83,10 +160,10 @@ type countingTool struct {
 func (c *countingTool) Name() string        { return c.name }
 func (c *countingTool) Description() string { return "test tool" }
 func (c *countingTool) Schema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{}}`)
+	return json.RawMessage(`{"type":"object","properties":{"x":{"type":"integer"}}}`)
 }
 
-func (c *countingTool) Execute(ctx context.Context, input json.RawMessage) (*ToolResult, error) {
+func (c *countingTool) Execute(context.Context, json.RawMessage) (*ToolResult, error) {
 	*c.callCount++
 	return &ToolResult{
 		Success: true,
@@ -94,98 +171,79 @@ func (c *countingTool) Execute(ctx context.Context, input json.RawMessage) (*Too
 	}, nil
 }
 
-func TestRuntimeWithFakeProviderAndFactory(t *testing.T) {
-	// 准备测试数据
+func makeToolCall(id, name, args string) schema.ToolCall {
+	return schema.ToolCall{
+		ID:   id,
+		Type: "function",
+		Function: schema.FunctionCall{
+			Name:      name,
+			Arguments: args,
+		},
+	}
+}
+
+func TestRuntimeWithEinoModelAndFactory(t *testing.T) {
 	toolACount := 0
 	toolBCount := 0
 
-	provider := &fakeProvider{
-		responses: []fakeResponse{
-			{
-				content: "",
-				toolCalls: []ai.ToolCall{
-					{ID: "call-1", Name: "tool_a", Arguments: json.RawMessage(`{}`)},
-				},
-			},
+	cm := &fakeChatModel{
+		turns: []fakeTurn{
+			{toolCalls: []schema.ToolCall{makeToolCall("call-1", "tool_a", `{}`)}},
 		},
 	}
 
 	factory := &fakeToolFactory{
 		tools: []ToolRegistration{
-			{
-				Tool:              &countingTool{name: "tool_a", callCount: &toolACount},
-				MaxCalls:          2,
-				ForceFinalOnLimit: false,
-			},
-			{
-				Tool:              &countingTool{name: "tool_b", callCount: &toolBCount},
-				MaxCalls:          1,
-				ForceFinalOnLimit: true,
-			},
+			{Tool: &countingTool{name: "tool_a", callCount: &toolACount}, MaxCalls: 2},
+			{Tool: &countingTool{name: "tool_b", callCount: &toolBCount}, MaxCalls: 1, ForceFinalOnLimit: true},
 		},
 	}
 
-	runtime := NewRuntime(provider, factory)
-
-	// 执行
-	result, err := runtime.Run(context.Background(), RunRequest{
-		ConversationID: "test-conv",
-		CurrentMessage: model.Message{
-			ID:      "test-msg",
-			Content: "测试问题",
-		},
-		RecentMessages: []model.Message{},
-		AIProviderSettings: model.AIProviderSettings{
-			ProviderType: "test",
-			Model:        "test-model",
-		},
+	result, err := NewRuntime(cm, factory).Run(context.Background(), RunRequest{
+		ConversationID:     "test-conv",
+		CurrentMessage:     model.Message{ID: "test-msg", Content: "测试问题"},
+		AIProviderSettings: model.AIProviderSettings{ProviderType: "test", Model: "test-model"},
 	})
-
-	// 验证
 	if err != nil {
 		t.Fatalf("Runtime.Run failed: %v", err)
 	}
 	if result.Reply != "最终回答" {
-		t.Errorf("unexpected reply: %s", result.Reply)
+		t.Fatalf("unexpected reply: %q", result.Reply)
 	}
-	if toolACount != 1 {
-		t.Errorf("tool_a called %d times, want 1", toolACount)
+	if toolACount != 1 || toolBCount != 0 {
+		t.Fatalf("tool_a=%d tool_b=%d, want 1 and 0", toolACount, toolBCount)
 	}
-	if toolBCount != 0 {
-		t.Errorf("tool_b called %d times, want 0", toolBCount)
+	if result.InputTokens != 200 || result.OutputTokens != 100 {
+		t.Fatalf("tokens = (%d, %d), want (200, 100)", result.InputTokens, result.OutputTokens)
 	}
 }
 
 func TestRuntimePassesToolResultErrorToModelAndTrace(t *testing.T) {
-	provider := &fakeProvider{
-		responses: []fakeResponse{
-			{toolCalls: []ai.ToolCall{{ID: "call-error", Name: "failed_tool", Arguments: json.RawMessage(`{}`)}}},
+	cm := &fakeChatModel{
+		turns: []fakeTurn{
+			{toolCalls: []schema.ToolCall{makeToolCall("call-error", "failed_tool", `{}`)}},
 		},
 	}
 	factory := &fakeToolFactory{
 		tools: []ToolRegistration{{Tool: &failedTool{}, MaxCalls: 1}},
 	}
-	runtime := NewRuntime(provider, factory)
 
-	result, err := runtime.Run(context.Background(), RunRequest{
-		ConversationID: "test-conv",
-		CurrentMessage: model.Message{ID: "test-msg", Content: "测试错误工具"},
-		AIProviderSettings: model.AIProviderSettings{
-			ProviderType: "test",
-			Model:        "test-model",
-		},
+	result, err := NewRuntime(cm, factory).Run(context.Background(), RunRequest{
+		ConversationID:     "test-conv",
+		CurrentMessage:     model.Message{ID: "test-msg", Content: "测试错误工具"},
+		AIProviderSettings: model.AIProviderSettings{ProviderType: "test", Model: "test-model"},
 	})
 	if err != nil {
 		t.Fatalf("Runtime.Run failed: %v", err)
 	}
-	if len(provider.receivedHistory) < 2 {
-		t.Fatalf("received history rounds = %d, want at least 2", len(provider.receivedHistory))
+	if len(cm.receivedHistory) < 2 {
+		t.Fatalf("received history rounds = %d, want at least 2", len(cm.receivedHistory))
 	}
 
 	var toolMessage string
-	for _, message := range provider.receivedHistory[1] {
-		if message.Role == "tool" {
-			toolMessage = message.Content
+	for _, msg := range cm.receivedHistory[1] {
+		if msg.Role == schema.Tool {
+			toolMessage = msg.Content
 			break
 		}
 	}
@@ -212,86 +270,46 @@ func TestMaxCallsOnlyDisablesCurrentTool(t *testing.T) {
 	toolACount := 0
 	toolBCount := 0
 
-	provider := &fakeProvider{
-		responses: []fakeResponse{
-			// 第一轮：调用 tool_a
-			{toolCalls: []ai.ToolCall{{ID: "1", Name: "tool_a", Arguments: json.RawMessage(`{}`)}}},
-			// 第二轮：再次调用 tool_a（达到上限）
-			{toolCalls: []ai.ToolCall{{ID: "2", Name: "tool_a", Arguments: json.RawMessage(`{"x":1}`)}}},
-			// 第三轮：tool_a 应该被移除，但 tool_b 仍可用
-			{toolCalls: []ai.ToolCall{{ID: "3", Name: "tool_b", Arguments: json.RawMessage(`{}`)}}},
+	cm := &fakeChatModel{
+		turns: []fakeTurn{
+			{toolCalls: []schema.ToolCall{makeToolCall("1", "tool_a", `{}`)}},
+			{toolCalls: []schema.ToolCall{makeToolCall("2", "tool_a", `{"x":1}`)}},
+			{toolCalls: []schema.ToolCall{makeToolCall("3", "tool_b", `{}`)}},
 		},
 	}
 
 	factory := &fakeToolFactory{
 		tools: []ToolRegistration{
-			{
-				Tool:              &countingTool{name: "tool_a", callCount: &toolACount},
-				MaxCalls:          2,
-				ForceFinalOnLimit: false, // 不强制结束
-			},
-			{
-				Tool:              &countingTool{name: "tool_b", callCount: &toolBCount},
-				MaxCalls:          0, // 无限制
-				ForceFinalOnLimit: false,
-			},
+			{Tool: &countingTool{name: "tool_a", callCount: &toolACount}, MaxCalls: 2},
+			{Tool: &countingTool{name: "tool_b", callCount: &toolBCount}, MaxCalls: 0},
 		},
 	}
 
-	runtime := NewRuntime(provider, factory)
-
-	result, err := runtime.Run(context.Background(), RunRequest{
-		ConversationID: "test-conv",
-		CurrentMessage: model.Message{ID: "test-msg", Content: "测试"},
-		RecentMessages: []model.Message{},
-		AIProviderSettings: model.AIProviderSettings{
-			ProviderType: "test",
-			Model:        "test-model",
-		},
+	result, err := NewRuntime(cm, factory).Run(context.Background(), RunRequest{
+		ConversationID:     "test-conv",
+		CurrentMessage:     model.Message{ID: "test-msg", Content: "测试"},
+		AIProviderSettings: model.AIProviderSettings{ProviderType: "test", Model: "test-model"},
 	})
-
 	if err != nil {
 		t.Fatalf("Runtime.Run failed: %v", err)
 	}
-
-	// tool_a 应该被调用 2 次（达到上限）
-	if toolACount != 2 {
-		t.Errorf("tool_a called %d times, want 2", toolACount)
+	if toolACount != 2 || toolBCount != 1 {
+		t.Fatalf("tool_a=%d tool_b=%d, want 2 and 1", toolACount, toolBCount)
 	}
-
-	// tool_b 应该在 tool_a 耗尽后仍然可以调用
-	if toolBCount != 1 {
-		t.Errorf("tool_b called %d times, want 1 (should still be available after tool_a exhausted)", toolBCount)
+	if len(cm.receivedTools) < 4 {
+		t.Fatalf("expected at least 4 rounds, got %d", len(cm.receivedTools))
 	}
-
-	// 验证工具列表变化
-	if len(provider.receivedTools) < 4 {
-		t.Fatalf("expected at least 4 rounds, got %d", len(provider.receivedTools))
+	if !contains(cm.receivedTools[0], "tool_a") || !contains(cm.receivedTools[0], "tool_b") {
+		t.Errorf("round 1 tools = %v", cm.receivedTools[0])
 	}
-
-	// 第一轮：应该包含 tool_a 和 tool_b
-	round1 := provider.receivedTools[0]
-	if !contains(round1, "tool_a") || !contains(round1, "tool_b") {
-		t.Errorf("round 1 tools = %v, want both tool_a and tool_b", round1)
+	if !contains(cm.receivedTools[1], "tool_a") || !contains(cm.receivedTools[1], "tool_b") {
+		t.Errorf("round 2 tools = %v", cm.receivedTools[1])
 	}
-
-	// 第二轮：tool_a 第一次调用后仍应可用
-	round2 := provider.receivedTools[1]
-	if !contains(round2, "tool_a") || !contains(round2, "tool_b") {
-		t.Errorf("round 2 tools = %v, want both tool_a and tool_b", round2)
+	if contains(cm.receivedTools[2], "tool_a") || !contains(cm.receivedTools[2], "tool_b") {
+		t.Errorf("round 3 tools = %v, want only tool_b", cm.receivedTools[2])
 	}
-
-	// 第三轮：tool_a 达到上限后应被移除，tool_b 仍可用
-	round3 := provider.receivedTools[2]
-	if contains(round3, "tool_a") {
-		t.Errorf("round 3 tools = %v, tool_a should be removed after reaching MaxCalls", round3)
-	}
-	if !contains(round3, "tool_b") {
-		t.Errorf("round 3 tools = %v, tool_b should still be available", round3)
-	}
-
 	if result.Reply != "最终回答" {
-		t.Errorf("unexpected reply: %s", result.Reply)
+		t.Errorf("unexpected reply: %q", result.Reply)
 	}
 }
 
@@ -299,78 +317,41 @@ func TestForceFinalOnLimitClosesAllTools(t *testing.T) {
 	toolACount := 0
 	toolBCount := 0
 
-	provider := &fakeProvider{
-		responses: []fakeResponse{
-			// 第一轮：调用 tool_a（设置了 ForceFinalOnLimit）
-			{toolCalls: []ai.ToolCall{{ID: "1", Name: "tool_a", Arguments: json.RawMessage(`{}`)}}},
-			// 第二轮：所有工具应该被关闭，不应再有工具调用
+	cm := &fakeChatModel{
+		turns: []fakeTurn{
+			{toolCalls: []schema.ToolCall{makeToolCall("1", "tool_a", `{}`)}},
 		},
 	}
 
 	factory := &fakeToolFactory{
 		tools: []ToolRegistration{
-			{
-				Tool:              &countingTool{name: "tool_a", callCount: &toolACount},
-				MaxCalls:          1,
-				ForceFinalOnLimit: true, // 达到上限后强制结束
-			},
-			{
-				Tool:              &countingTool{name: "tool_b", callCount: &toolBCount},
-				MaxCalls:          0,
-				ForceFinalOnLimit: false,
-			},
+			{Tool: &countingTool{name: "tool_a", callCount: &toolACount}, MaxCalls: 1, ForceFinalOnLimit: true},
+			{Tool: &countingTool{name: "tool_b", callCount: &toolBCount}, MaxCalls: 0},
 		},
 	}
 
-	runtime := NewRuntime(provider, factory)
-
-	result, err := runtime.Run(context.Background(), RunRequest{
-		ConversationID: "test-conv",
-		CurrentMessage: model.Message{ID: "test-msg", Content: "测试"},
-		RecentMessages: []model.Message{},
-		AIProviderSettings: model.AIProviderSettings{
-			ProviderType: "test",
-			Model:        "test-model",
-		},
+	result, err := NewRuntime(cm, factory).Run(context.Background(), RunRequest{
+		ConversationID:     "test-conv",
+		CurrentMessage:     model.Message{ID: "test-msg", Content: "测试"},
+		AIProviderSettings: model.AIProviderSettings{ProviderType: "test", Model: "test-model"},
 	})
-
 	if err != nil {
 		t.Fatalf("Runtime.Run failed: %v", err)
 	}
-
-	// tool_a 应该被调用 1 次
-	if toolACount != 1 {
-		t.Errorf("tool_a called %d times, want 1", toolACount)
+	if toolACount != 1 || toolBCount != 0 {
+		t.Fatalf("tool_a=%d tool_b=%d, want 1 and 0", toolACount, toolBCount)
 	}
-
-	// tool_b 不应该被调用（因为 tool_a 的 ForceFinalOnLimit 关闭了所有工具）
-	if toolBCount != 0 {
-		t.Errorf("tool_b called %d times, want 0 (all tools should be closed after tool_a)", toolBCount)
+	if len(cm.receivedTools) < 2 {
+		t.Fatalf("expected at least 2 rounds, got %d", len(cm.receivedTools))
 	}
-
-	// 验证工具列表变化
-	if len(provider.receivedTools) < 2 {
-		t.Fatalf("expected at least 2 rounds, got %d", len(provider.receivedTools))
+	if len(cm.receivedTools[1]) != 0 {
+		t.Fatalf("round 2 tools = %v, want empty", cm.receivedTools[1])
 	}
-
-	// 第一轮：应该包含两个工具
-	round1 := provider.receivedTools[0]
-	if !contains(round1, "tool_a") || !contains(round1, "tool_b") {
-		t.Errorf("round 1 tools = %v, want both tool_a and tool_b", round1)
-	}
-
-	// 第二轮：tool_a 达到上限且 ForceFinalOnLimit=true，工具列表应为空
-	round2 := provider.receivedTools[1]
-	if len(round2) != 0 {
-		t.Errorf("round 2 tools = %v, want empty (all tools should be closed)", round2)
-	}
-
 	if result.Reply != "最终回答" {
-		t.Errorf("unexpected reply: %s", result.Reply)
+		t.Errorf("unexpected reply: %q", result.Reply)
 	}
 }
 
-// contains 检查字符串切片是否包含指定元素
 func contains(slice []string, item string) bool {
 	for _, s := range slice {
 		if s == item {

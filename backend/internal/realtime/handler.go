@@ -2,9 +2,11 @@ package realtime
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -166,12 +168,17 @@ func AdminSSEAuth(adminToken string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := c.GetHeader("X-Admin-Token")
 		if token == "" {
+			if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+				token = strings.TrimPrefix(auth, "Bearer ")
+			}
+		}
+		if token == "" {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "missing admin token"})
 			c.Abort()
 			return
 		}
 
-		if token != adminToken {
+		if adminToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(adminToken)) != 1 {
 			c.JSON(http.StatusForbidden, gin.H{"error": "invalid admin token"})
 			c.Abort()
 			return

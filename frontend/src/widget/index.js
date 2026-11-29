@@ -1,4 +1,4 @@
-import { renderMarkdown } from "./markdown.js";
+import { renderMarkdown, renderStreamingBlocks } from "./markdown.js";
 
 (function () {
   if (window.__CHATIO_HUB_WIDGET_LOADED__) return;
@@ -88,6 +88,8 @@ import { renderMarkdown } from "./markdown.js";
     ringIntroTimer: null,
     ringIntroFrame: 0,
     ringIntroStartedAt: 0,
+    streamRenderFrame: 0,
+    pendingStreamIds: {},
     rotationSpeed: 0.5,
     launcherRotationBase: 0,
     launcherScrollOriginY: null,
@@ -137,6 +139,9 @@ import { renderMarkdown } from "./markdown.js";
     ".meta{display:block;margin-bottom:4px;font-size:11px;font-weight:700;opacity:.64;text-transform:uppercase;letter-spacing:.04em}",
     ".message-content{min-width:0}",
     ".markdown-content{white-space:normal;overflow-wrap:anywhere}",
+    ".markdown-content .md-block>:first-child{margin-top:0}",
+    ".markdown-content .md-block>:last-child{margin-bottom:0}",
+    ".markdown-content .md-block+.md-block{margin-top:8px}",
     ".markdown-content>:first-child{margin-top:0}",
     ".markdown-content>:last-child{margin-bottom:0}",
     ".markdown-content p{margin:0 0 8px}",
@@ -163,9 +168,13 @@ import { renderMarkdown } from "./markdown.js";
     ".processing-tool-label{flex:none;padding:1px 5px;border-radius:4px;background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700}",
     ".processing-tool-name{min-width:0;overflow:hidden;text-overflow:ellipsis;color:#1e40af;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:nowrap}",
     ".processing-status{display:inline-flex;margin-top:5px;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:700}",
+    ".processing-status[data-status='running']{background:#dbeafe;color:#1d4ed8}",
     ".processing-status[data-status='success']{background:#dcfce7;color:#166534}",
     ".processing-status[data-status='failed']{background:#fee2e2;color:#991b1b}",
     ".processing-status[data-status='skipped']{background:#f1f5f9;color:#475569}",
+    ".live-steps{margin:0 0 8px}",
+    ".live-step-dot{display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:#2563eb;animation:chatioStepPulse 1.2s ease-in-out infinite}",
+    "@keyframes chatioStepPulse{0%,100%{opacity:1}50%{opacity:.35}}",
     ".error{display:none;margin:0;padding:8px 12px;background:#fef2f2;color:#991b1b;font-size:12px;border-top:1px solid #fecaca}",
     ".error[data-show='true']{display:block}",
     ".composer{display:flex;gap:8px;padding:12px;border-top:1px solid #e5e7eb;background:#fff}",
@@ -201,7 +210,7 @@ import { renderMarkdown } from "./markdown.js";
     "<header class='header'><div><p class='title'></p><p class='status'></p></div><button class='close' type='button' >x</button></header>",
     "<div class='messages' role='log' aria-live='polite'></div>",
     "<p class='error'></p>",
-    "<form class='composer'><input class='input' autocomplete='off' maxlength='1000' /><button class='send' type='submit'>发送</button></form>",
+    "<form class='composer'><input class='input' autocomplete='off' maxlength='4000' /><button class='send' type='submit'>发送</button></form>",
     "</section>",
     "</div>",
   ].join("");
@@ -286,6 +295,11 @@ import { renderMarkdown } from "./markdown.js";
       window.cancelAnimationFrame(state.ringIntroFrame);
       state.ringIntroFrame = 0;
     }
+    if (state.streamRenderFrame) {
+      window.cancelAnimationFrame(state.streamRenderFrame);
+      state.streamRenderFrame = 0;
+    }
+    state.pendingStreamIds = {};
 
     if (host.parentNode) host.parentNode.removeChild(host);
     emitState("destroyed");
@@ -718,6 +732,9 @@ import { renderMarkdown } from "./markdown.js";
     state.messages.forEach(function (message) {
       var bubble = document.createElement("div");
       bubble.className = "bubble " + normalizeSender(message.sender_type);
+      if (message.streaming && message.stream_id) {
+        bubble.dataset.streamId = message.stream_id;
+      }
 
       var meta = document.createElement("span");
       meta.className = "meta";
@@ -729,12 +746,26 @@ import { renderMarkdown } from "./markdown.js";
         content.classList.add("markdown-content");
         content.appendChild(renderMarkdown(message.content));
       } else if (message.sender_type === "assistant" && message.streaming) {
-        content.textContent = message.content || "正在生成…";
+        var hasRunningStep = (message.live_steps || []).some(function (step) {
+          return step.status === "running";
+        });
+        content.classList.add("markdown-content");
+        renderStreamingBlocks(
+          content,
+          message.content,
+          hasRunningStep ? "正在分析并调用工具…" : "正在生成…"
+        );
       } else {
         content.textContent = message.content;
       }
 
       bubble.appendChild(meta);
+      if (message.sender_type === "assistant" && message.streaming) {
+        var stepsSlot = document.createElement("div");
+        stepsSlot.className = "live-steps-slot";
+        renderLiveStepsSlot(stepsSlot, message.live_steps);
+        bubble.appendChild(stepsSlot);
+      }
       bubble.appendChild(content);
 
       // Render processing trace for assistant messages
@@ -753,7 +784,86 @@ import { renderMarkdown } from "./markdown.js";
     }
   }
 
-  function renderProcessingTrace(trace) {
+  function renderLiveStepsSlot(slot, liveSteps) {
+    slot.textContent = "";
+    if (!liveSteps || !liveSteps.length) return;
+    var liveTrace = renderProcessingTrace({
+      steps: liveSteps.map(function (step) {
+        return {
+          type: "tool",
+          tool_name: step.tool_name,
+          title: step.title,
+          summary: step.summary,
+          status: step.status,
+          duration_ms: step.duration_ms || 0,
+        };
+      }),
+    }, true);
+    if (liveTrace) {
+      liveTrace.classList.add("live-steps");
+      slot.appendChild(liveTrace);
+    }
+  }
+
+  // 按 rAF 合并流式更新，原地只刷新对应的流式气泡 DOM，不清空其他历史消息
+  function scheduleStreamingUpdate(streamId) {
+    if (state.destroyed || !streamId) return;
+    state.pendingStreamIds[streamId] = true;
+    if (state.streamRenderFrame) return;
+    state.streamRenderFrame = window.requestAnimationFrame(function () {
+      state.streamRenderFrame = 0;
+      if (state.destroyed) return;
+      var ids = Object.keys(state.pendingStreamIds);
+      state.pendingStreamIds = {};
+      var needsFullRender = false;
+      var wasNearBottom = isNearBottom();
+
+      ids.forEach(function (id) {
+        var message = state.messages.find(function (item) {
+          return item.streaming && item.stream_id === id;
+        });
+        if (!message) return;
+
+        var bubbles = elements.messages.querySelectorAll(".bubble[data-stream-id]");
+        var targetBubble = null;
+        for (var i = 0; i < bubbles.length; i++) {
+          if (bubbles[i].dataset.streamId === id) {
+            targetBubble = bubbles[i];
+            break;
+          }
+        }
+        if (!targetBubble) {
+          needsFullRender = true;
+          return;
+        }
+
+        var stepsSlot = targetBubble.querySelector(".live-steps-slot");
+        if (stepsSlot) {
+          renderLiveStepsSlot(stepsSlot, message.live_steps);
+        }
+        var contentEl = targetBubble.querySelector(".message-content");
+        if (contentEl) {
+          var hasRunningStep = (message.live_steps || []).some(function (step) {
+            return step.status === "running";
+          });
+          contentEl.classList.add("markdown-content");
+          renderStreamingBlocks(
+            contentEl,
+            message.content,
+            hasRunningStep ? "正在分析并调用工具…" : "正在生成…"
+          );
+        }
+      });
+
+      if (needsFullRender) {
+        renderMessages();
+      } else if (wasNearBottom) {
+        elements.messages.scrollTop = elements.messages.scrollHeight;
+      }
+    });
+  }
+
+  function renderProcessingTrace(trace, isLive) {
     if (!trace || !trace.steps || !trace.steps.length) {
       return null;
     }
@@ -763,7 +873,7 @@ import { renderMarkdown } from "./markdown.js";
 
     var header = document.createElement("div");
     header.className = "processing-header";
-    header.textContent = "处理过程";
+    header.textContent = isLive ? "实时处理进度" : "处理过程";
     container.appendChild(header);
 
     var stepsList = document.createElement("div");
@@ -800,7 +910,7 @@ import { renderMarkdown } from "./markdown.js";
 
       var duration = document.createElement("span");
       duration.className = "processing-duration";
-      duration.textContent = formatProcessingDuration(step.duration_ms);
+      duration.textContent = step.status === "running" ? "执行中…" : formatProcessingDuration(step.duration_ms);
 
       head.appendChild(title);
       head.appendChild(duration);
@@ -816,7 +926,14 @@ import { renderMarkdown } from "./markdown.js";
         var status = document.createElement("span");
         status.className = "processing-status";
         status.dataset.status = step.status || "failed";
-        status.textContent = getProcessingStatusLabel(step.status);
+        if (step.status === "running") {
+          var dot = document.createElement("span");
+          dot.className = "live-step-dot";
+          status.appendChild(dot);
+          status.appendChild(document.createTextNode("进行中"));
+        } else {
+          status.textContent = getProcessingStatusLabel(step.status);
+        }
         stepEl.appendChild(status);
       }
 
@@ -1192,18 +1309,54 @@ import { renderMarkdown } from "./markdown.js";
       var streamId = data.stream_id;
 
       if (event.event === "message.started" && streamId) {
-        state.messages = state.messages.filter(function (message) {
-          return message.stream_id !== streamId;
+        var hasExisting = state.messages.some(function (message) {
+          return message.stream_id === streamId;
         });
-        state.messages = state.messages.concat({
-          id: "stream:" + streamId,
-          stream_id: streamId,
-          streaming: true,
-          sender_type: "assistant",
-          content: "",
-          created_at: new Date().toISOString(),
-        });
+        if (!hasExisting) {
+          state.messages = state.messages.concat({
+            id: "stream:" + streamId,
+            stream_id: streamId,
+            streaming: true,
+            sender_type: "assistant",
+            content: "",
+            live_steps: [],
+            created_at: new Date().toISOString(),
+          });
+        }
         renderShell();
+        return;
+      }
+
+      if (event.event === "message.step" && streamId && data.step) {
+        var foundStepStream = false;
+        state.messages = state.messages.map(function (message) {
+          if (message.stream_id !== streamId) return message;
+          foundStepStream = true;
+          var steps = (message.live_steps || []).slice();
+          var idx = steps.findIndex(function (item) {
+            return item.step_id === data.step.step_id;
+          });
+          if (idx >= 0) {
+            steps[idx] = data.step;
+          } else {
+            steps.push(data.step);
+          }
+          return Object.assign({}, message, { live_steps: steps });
+        });
+        if (!foundStepStream) {
+          state.messages = state.messages.concat({
+            id: "stream:" + streamId,
+            stream_id: streamId,
+            streaming: true,
+            sender_type: "assistant",
+            content: "",
+            live_steps: [data.step],
+            created_at: new Date().toISOString(),
+          });
+          renderMessages();
+        } else {
+          scheduleStreamingUpdate(streamId);
+        }
         return;
       }
 
@@ -1223,10 +1376,13 @@ import { renderMarkdown } from "./markdown.js";
             streaming: true,
             sender_type: "assistant",
             content: data.delta,
+            live_steps: [],
             created_at: new Date().toISOString(),
           });
+          renderMessages();
+        } else {
+          scheduleStreamingUpdate(streamId);
         }
-        renderShell();
         return;
       }
 
@@ -1236,7 +1392,7 @@ import { renderMarkdown } from "./markdown.js";
             ? Object.assign({}, message, { content: "" })
             : message;
         });
-        renderShell();
+        scheduleStreamingUpdate(streamId);
         return;
       }
 

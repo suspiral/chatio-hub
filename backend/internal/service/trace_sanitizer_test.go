@@ -224,6 +224,9 @@ func TestSanitizeTrace_UtilityTools(t *testing.T) {
 		{name: "计算失败", toolName: "calculator", status: "failed", wantTitle: "执行计算", wantSummary: "计算失败"},
 		{name: "JSON 校验成功", toolName: "validate_json_syntax", status: "success", wantTitle: "校验 JSON", wantSummary: "语法检查完成"},
 		{name: "JSON 校验跳过", toolName: "validate_json_syntax", status: "skipped", wantTitle: "校验 JSON", wantSummary: "已跳过"},
+		{name: "知识目录查询成功", toolName: "knowledge_list_documents", status: "success", wantTitle: "查看知识库目录", wantSummary: "已浏览文档清单"},
+		{name: "知识全文精读成功", toolName: "knowledge_read_document", status: "success", wantTitle: "精读知识文档", wantSummary: "已读取文档上下文"},
+		{name: "会话主题更新成功", toolName: "update_conversation_title", status: "success", wantTitle: "整理会话主题", wantSummary: "已提炼会话主题"},
 	}
 
 	for _, tt := range tests {

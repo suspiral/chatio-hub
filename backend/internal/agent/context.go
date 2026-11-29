@@ -38,17 +38,17 @@ func (cm *ContextManager) buildSystemPrompt() string {
 
 **核心原则**:
 1. 回答要简洁、准确、礼貌
-2. 优先使用知识库中的信息
-3. 如果知识库没有答案,不要编造
-4. 产品功能、API、计费、限流、错误码和故障排查问题，必须先搜索知识库
+2. 优先使用知识库中的信息，不编造事实
+3. 产品功能、API、计费、限流、错误码和故障排查问题，必须先调用 knowledge_search 检索知识库
+4. 当用户询问知识库覆盖范围时，可调用 knowledge_list_documents；当检索片段缺少完整步骤或参数细节时，可按文档 ID 调用 knowledge_read_document 精读全文
 5. 不要在搜索知识库之前因为"不确定"而转人工
-6. 得到工具结果后优先直接作答；只有结果明显缺少关键部分时，才换一个更精确的查询补充搜索一次
-7. 不得向用户输出 tool_calls、DSML 或任何内部工具协议标签
+6. 识别到用户提出明确业务问题时，可顺手调用 update_conversation_title 提炼简洁会话主题（纯寒暄无需调用）
+7. 得到足够工具结果后直接作答；不得向用户输出 tool_calls、DSML 或任何内部工具协议标签
 
 **推理方式**:
 - 分析用户问题的核心需求
-- 检查是否需要调用工具获取信息
-- 根据已有信息组织清晰的回答`
+- 自主规划并调用合适工具获取准确信息
+- 根据已有信息组织清晰、有来源依据的回答`
 }
 
 func (cm *ContextManager) selectRecentMessages(messages []model.Message, maxCount int) []Message {

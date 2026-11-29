@@ -279,12 +279,8 @@ func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 	}
 
 	start := time.Now()
-	aiRouter := ai.NewRouter()
-	result, err := aiRouter.GenerateReply(c.Request.Context(), ai.GenerateReplyRequest{
-		ProviderSettings: settings,
-		CurrentMessage:   "Hello",
-		History:          []ai.Message{},
-	})
+	modelFactory := ai.NewModelFactory()
+	reply, err := modelFactory.TestConnection(c.Request.Context(), settings)
 	latencyMs := time.Since(start).Milliseconds()
 
 	if err != nil {
@@ -295,7 +291,7 @@ func (h *AdminHandler) TestAIProvider(c *gin.Context) {
 	respondOK(c, gin.H{
 		"success":      true,
 		"message":      fmt.Sprintf("Test successful (%dms)", latencyMs),
-		"test_message": result.Content,
+		"test_message": reply,
 	})
 }
 

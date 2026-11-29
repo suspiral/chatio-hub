@@ -34,11 +34,10 @@ type Subscriber struct {
 type Broker struct {
 	subscribers map[string]map[*Subscriber]bool // 会话 ID 到订阅者集合
 	mu          sync.RWMutex
-	register    chan *Subscriber
-	unregister  chan *Subscriber
 	subscriber  messageSubscriber
 	ctx         context.Context
 	cancel      context.CancelFunc
+	retryBase   time.Duration
 }
 
 // NewBroker 创建并启动 SSE Broker
@@ -46,57 +45,24 @@ func NewBroker(subscriber messageSubscriber) *Broker {
 	ctx, cancel := context.WithCancel(context.Background())
 	broker := &Broker{
 		subscribers: make(map[string]map[*Subscriber]bool),
-		register:    make(chan *Subscriber),
-		unregister:  make(chan *Subscriber),
 		subscriber:  subscriber,
 		ctx:         ctx,
 		cancel:      cancel,
+		retryBase:   time.Second,
 	}
-	go broker.run()
-	go broker.subscribeToMessages()
+	if subscriber != nil {
+		go broker.subscribeToMessages()
+	}
 	return broker
-}
-
-// run 处理订阅者的注册与注销
-func (b *Broker) run() {
-	for {
-		select {
-		case <-b.ctx.Done():
-			return
-		case sub := <-b.register:
-			b.mu.Lock()
-			if b.subscribers[sub.ConversationID] == nil {
-				b.subscribers[sub.ConversationID] = make(map[*Subscriber]bool)
-			}
-			b.subscribers[sub.ConversationID][sub] = true
-			b.mu.Unlock()
-			slog.Info("sse subscriber registered",
-				"subscriber_id", sub.ID,
-				"conversation_id", sub.ConversationID,
-				"client_type", sub.ClientType)
-
-		case sub := <-b.unregister:
-			b.mu.Lock()
-			if subs, ok := b.subscribers[sub.ConversationID]; ok {
-				if _, exists := subs[sub]; exists {
-					delete(subs, sub)
-					close(sub.Events)
-					if len(subs) == 0 {
-						delete(b.subscribers, sub.ConversationID)
-					}
-				}
-			}
-			b.mu.Unlock()
-			slog.Info("sse subscriber unregistered",
-				"subscriber_id", sub.ID,
-				"conversation_id", sub.ConversationID)
-		}
-	}
 }
 
 // Subscribe 为指定会话创建订阅者
 func (b *Broker) Subscribe(conversationID, clientType, lastEventID string) *Subscriber {
-	ctx, cancel := context.WithCancel(b.ctx)
+	baseCtx := b.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(baseCtx)
 	sub := &Subscriber{
 		ID:             fmt.Sprintf("%s-%d", clientType, time.Now().UnixNano()),
 		ConversationID: conversationID,
@@ -108,22 +74,92 @@ func (b *Broker) Subscribe(conversationID, clientType, lastEventID string) *Subs
 		ctx:         ctx,
 		cancel:      cancel,
 	}
-	b.register <- sub
+
+	b.mu.Lock()
+	if b.subscribers == nil {
+		b.subscribers = make(map[string]map[*Subscriber]bool)
+	}
+	if b.subscribers[sub.ConversationID] == nil {
+		b.subscribers[sub.ConversationID] = make(map[*Subscriber]bool)
+	}
+	b.subscribers[sub.ConversationID][sub] = true
+	b.mu.Unlock()
+
+	slog.Info("sse subscriber registered",
+		"subscriber_id", sub.ID,
+		"conversation_id", sub.ConversationID,
+		"client_type", sub.ClientType)
 	return sub
 }
 
-// Unsubscribe 移除订阅者
+// Unsubscribe 移除订阅者。通过取消 context 通知读取端退出，
+// 不关闭 Events channel，避免与并发广播产生 send on closed channel。
 func (b *Broker) Unsubscribe(sub *Subscriber) {
-	sub.cancel()
-	b.unregister <- sub
+	if sub == nil {
+		return
+	}
+	if sub.cancel != nil {
+		sub.cancel()
+	}
+
+	removed := false
+	b.mu.Lock()
+	if subs, ok := b.subscribers[sub.ConversationID]; ok {
+		if _, exists := subs[sub]; exists {
+			delete(subs, sub)
+			removed = true
+			if len(subs) == 0 {
+				delete(b.subscribers, sub.ConversationID)
+			}
+		}
+	}
+	b.mu.Unlock()
+
+	if removed {
+		slog.Info("sse subscriber unregistered",
+			"subscriber_id", sub.ID,
+			"conversation_id", sub.ConversationID)
+	}
 }
 
-// subscribeToMessages 订阅消息事件并广播给 SSE 客户端
+// subscribeToMessages 订阅消息事件并广播给 SSE 客户端，断线后带指数退避自动重连
 func (b *Broker) subscribeToMessages() {
-	slog.Info("sse broker: 开始订阅消息事件")
+	const maxBackoff = 15 * time.Second
+	backoff := b.retryBase
+	if backoff <= 0 {
+		backoff = time.Second
+	}
 
-	if err := b.subscriber.SubscribeMessages(b.ctx, b.broadcastToConversation); err != nil {
-		slog.Error("sse broker: 订阅消息事件失败", "err", err)
+	for {
+		if b.ctx.Err() != nil {
+			return
+		}
+		slog.Info("sse broker: 开始订阅消息事件")
+		startedAt := time.Now()
+		err := b.subscriber.SubscribeMessages(b.ctx, b.broadcastToConversation)
+		if b.ctx.Err() != nil {
+			return
+		}
+		// 稳定运行超过 30 秒后重置退避时间，避免历史闪断影响后续恢复速度
+		if time.Since(startedAt) > 30*time.Second {
+			backoff = b.retryBase
+			if backoff <= 0 {
+				backoff = time.Second
+			}
+		}
+		slog.Error("sse broker: 订阅消息事件中断，准备重连", "err", err, "retry_after", backoff)
+
+		timer := time.NewTimer(backoff)
+		select {
+		case <-b.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		backoff *= 2
+		if backoff > maxBackoff {
+			backoff = maxBackoff
+		}
 	}
 }
 
@@ -147,6 +183,72 @@ func (b *Broker) broadcastToConversation(event messaging.MessageEvent) {
 	if eventType == "" {
 		// 兼容升级期间 Redis 中可能出现的旧格式消息。
 		eventType = messaging.MessageEventCreated
+	}
+
+	if eventType == messaging.MessageEventStep && event.Step != nil {
+		var widgetPayload, adminPayload []byte
+		var err error
+		for _, sub := range subList {
+			var payload []byte
+			if sub.ClientType == "widget" {
+				if widgetPayload == nil {
+					toolName, title, summary := service.SanitizeStreamStep(
+						event.Step.ToolName,
+						event.Step.Status,
+						event.Step.ResultCount,
+						false,
+					)
+					widgetPayload, err = json.Marshal(map[string]any{
+						"conversation_id": event.ConversationID,
+						"stream_id":       event.StreamID,
+						"step": map[string]any{
+							"step_id":     event.Step.StepID,
+							"tool_name":   toolName,
+							"title":       title,
+							"status":      event.Step.Status,
+							"summary":     summary,
+							"duration_ms": event.Step.DurationMS,
+						},
+					})
+					if err != nil {
+						slog.Error("sse broker: marshal widget step payload", "err", err)
+						continue
+					}
+				}
+				payload = widgetPayload
+			} else {
+				if adminPayload == nil {
+					toolName, title, summary := service.SanitizeStreamStep(
+						event.Step.ToolName,
+						event.Step.Status,
+						event.Step.ResultCount,
+						true,
+					)
+					adminPayload, err = json.Marshal(map[string]any{
+						"conversation_id": event.ConversationID,
+						"stream_id":       event.StreamID,
+						"step": map[string]any{
+							"step_id":     event.Step.StepID,
+							"tool_name":   toolName,
+							"title":       title,
+							"status":      event.Step.Status,
+							"summary":     summary,
+							"duration_ms": event.Step.DurationMS,
+						},
+					})
+					if err != nil {
+						slog.Error("sse broker: marshal admin step payload", "err", err)
+						continue
+					}
+				}
+				payload = adminPayload
+			}
+			b.sendToSubscribers([]*Subscriber{sub}, Event{
+				Event: string(eventType),
+				Data:  string(payload),
+			})
+		}
+		return
 	}
 
 	if eventType == messaging.MessageEventStarted ||
@@ -255,7 +357,19 @@ func (b *Broker) sendToSubscribers(subscribers []*Subscriber, event Event) {
 	}
 }
 
-// Close 关闭 Broker
+// Close 关闭 Broker 并取消所有活跃订阅连接
 func (b *Broker) Close() {
-	b.cancel()
+	if b.cancel != nil {
+		b.cancel()
+	}
+	b.mu.Lock()
+	for convID, subs := range b.subscribers {
+		for sub := range subs {
+			if sub.cancel != nil {
+				sub.cancel()
+			}
+		}
+		delete(b.subscribers, convID)
+	}
+	b.mu.Unlock()
 }

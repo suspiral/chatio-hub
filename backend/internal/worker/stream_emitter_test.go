@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"chatio-hub/backend/internal/agent"
+	"chatio-hub/backend/internal/messaging"
 	"chatio-hub/backend/internal/model"
 )
 
@@ -11,6 +13,7 @@ type recordedStreamEvent struct {
 	eventType string
 	sequence  int
 	delta     string
+	step      *messaging.StreamStep
 }
 
 type fakeMessagePublisher struct {
@@ -27,6 +30,12 @@ func (p *fakeMessagePublisher) PublishMessageCompleted(context.Context, string, 
 
 func (p *fakeMessagePublisher) PublishStreamStarted(context.Context, string, string) error {
 	p.events = append(p.events, recordedStreamEvent{eventType: "started"})
+	return nil
+}
+
+func (p *fakeMessagePublisher) PublishStreamStep(_ context.Context, _, _ string, step messaging.StreamStep) error {
+	copied := step
+	p.events = append(p.events, recordedStreamEvent{eventType: "step", step: &copied})
 	return nil
 }
 
@@ -85,5 +94,38 @@ func TestStreamEmitterResetDiscardsUnpublishedContent(t *testing.T) {
 	}
 	if publisher.events[2].delta != "安全回答" {
 		t.Fatalf("unexpected final delta: %+v", publisher.events[2])
+	}
+}
+
+func TestStreamEmitterPublishesStepAndAutoStarts(t *testing.T) {
+	publisher := &fakeMessagePublisher{}
+	emitter := newStreamEmitter(publisher, "conversation-1", "stream-1")
+	ctx := context.Background()
+
+	emitter.OnStep(ctx, agent.StreamStepEvent{
+		StepID:      "step-1",
+		ToolName:    "knowledge_search",
+		Status:      "running",
+		ResultCount: -1,
+	})
+	emitter.OnStep(ctx, agent.StreamStepEvent{
+		StepID:      "step-1",
+		ToolName:    "knowledge_search",
+		Status:      "success",
+		DurationMS:  42,
+		ResultCount: 3,
+	})
+
+	if len(publisher.events) != 3 {
+		t.Fatalf("expected started + 2 step events, got %+v", publisher.events)
+	}
+	if publisher.events[0].eventType != "started" {
+		t.Fatalf("first event = %q, want started", publisher.events[0].eventType)
+	}
+	if publisher.events[1].step == nil || publisher.events[1].step.Status != "running" {
+		t.Fatalf("second event = %+v", publisher.events[1])
+	}
+	if publisher.events[2].step == nil || publisher.events[2].step.Status != "success" || publisher.events[2].step.ResultCount != 3 {
+		t.Fatalf("third event = %+v", publisher.events[2])
 	}
 }
