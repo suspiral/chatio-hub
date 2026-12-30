@@ -44,9 +44,9 @@ echo "========================================="
 echo "  ✅ 完成!"
 echo "========================================="
 echo ""
-echo "GitHub 仓库: https://github.com/suuuuuu-1/chatio-hub"
+echo "GitHub 仓库: https://github.com/suspiral/chatio-hub"
 echo ""
 if [ -f .github/workflows/deploy.yml ]; then
     echo "🤖 GitHub Actions 将自动部署到服务器"
-    echo "查看进度: https://github.com/suuuuuu-1/chatio-hub/actions"
+    echo "查看进度: https://github.com/suspiral/chatio-hub/actions"
 fi

@@ -3,7 +3,7 @@
 面向网站接入场景的 AI 客服与知识库系统。项目使用 Go 和 React 实现可嵌入式客服 Widget、异步 Agent、Hybrid RAG、人工接管与实时消息推送，重点展示一条完整、可运行的全栈 AI 应用链路。
 
 - 在线演示：[chatiohub.com](https://chatiohub.com)
-- 开源仓库：[github.com/suuuuuu-1/chatio-hub](https://github.com/suuuuuu-1/chatio-hub)
+- 开源仓库：[github.com/suspiral/chatio-hub](https://github.com/suspiral/chatio-hub)
 - 开源协议：[MIT](LICENSE)
 
 ## 核心能力
@@ -71,7 +71,7 @@ PostgreSQL 是消息和任务结果的最终数据源。Redis Stream 负责可�
 ### 1. 获取代码
 
 ```bash
-git clone https://github.com/suuuuuu-1/chatio-hub.git
+git clone https://github.com/suspiral/chatio-hub.git
 cd chatio-hub
 cp .env.example .env
 ```

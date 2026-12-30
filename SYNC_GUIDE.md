@@ -99,7 +99,7 @@ chmod 600 ~/.ssh/authorized_keys
 
 #### 3. 私钥添加到 GitHub
 
-访问: https://github.com/suuuuuu-1/chatio-hub/settings/secrets/actions
+访问: https://github.com/suspiral/chatio-hub/settings/secrets/actions
 
 点击 **New repository secret**,添加:
 
@@ -120,7 +120,7 @@ git commit -m "test: 测试自动部署"
 git push origin main
 
 # 查看部署进度
-# https://github.com/suuuuuu-1/chatio-hub/actions
+# https://github.com/suspiral/chatio-hub/actions
 ```
 
 GitHub Actions 会自动:
@@ -164,7 +164,7 @@ bash scripts/quick-push.sh "feat: 添加某功能"
 
 ### 4. 自动部署
 - GitHub Actions 自动部署到服务器(约 1-2 分钟)
-- 查看进度: https://github.com/suuuuuu-1/chatio-hub/actions
+- 查看进度: https://github.com/suspiral/chatio-hub/actions
 
 ---
 
@@ -262,7 +262,7 @@ docker-compose up -d --build backend worker
    
    # 克隆代码
    cd /opt
-   git clone https://github.com/suuuuuu-1/chatio-hub.git
+   git clone https://github.com/suspiral/chatio-hub.git
    cd chatio-hub
    
    # 配置环境

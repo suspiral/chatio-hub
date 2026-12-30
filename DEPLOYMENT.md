@@ -31,7 +31,7 @@ ssh tencent-vps "cd /home/ubuntu/chatio-hub && git pull --ff-only origin main &&
 
 - **本地环境**: Windows 开发环境 (Docker Desktop)
 - **服务器环境**: 腾讯云 VPS (计划部署)
-- **代码仓库**: https://github.com/suuuuuu-1/chatio-hub.git
+- **代码仓库**: https://github.com/suspiral/chatio-hub.git
 - **当前分支**: main
 
 ---
@@ -133,7 +133,7 @@ chmod +x /usr/local/bin/docker-compose
 
 # 3. 克隆代码
 cd /opt
-git clone https://github.com/suuuuuu-1/chatio-hub.git
+git clone https://github.com/suspiral/chatio-hub.git
 cd chatio-hub
 
 # 4. 配置环境变量
